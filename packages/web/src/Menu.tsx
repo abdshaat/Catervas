@@ -9,7 +9,6 @@ import {
   MoreHorizontal,
   Play,
   RotateCw,
-  Settings2,
   Square,
   SquarePen,
   SquareTerminal,
@@ -285,7 +284,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           <MenuItem
             icon={<RotateCw size={14} />}
             disabled={changing}
-            onSelect={act(() => void store.lifecycle(agent.id, "restart"))}
+            onSelect={act(() => store.askRestart(agent.id))}
           >
             Restart
           </MenuItem>
@@ -334,9 +333,12 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
       <MenuItem icon={<Info size={14} />} onSelect={act(() => store.openSettings(agent.id, "details"))}>
         Details
       </MenuItem>
-      <MenuItem icon={<Settings2 size={14} />} onSelect={act(() => store.openSettings(agent.id, "general"))}>
-        Settings
-      </MenuItem>
+      {/* The page has one name everywhere: Customize. On a phone it is one of the views above. */}
+      <div className="contents max-sm:hidden">
+        <MenuItem icon={TAB_ICONS.customize} onSelect={act(() => store.openSettings(agent.id, "general"))}>
+          {AGENT_TAB_LABELS.customize}
+        </MenuItem>
+      </div>
       {agent.retired === undefined && (
         <MenuItem icon={<Copy size={14} />} onSelect={act(() => void store.duplicate(agent.id))}>
           Duplicate

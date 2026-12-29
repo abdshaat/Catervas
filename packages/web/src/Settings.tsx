@@ -52,6 +52,8 @@ import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
 import { skillLibrary } from "./skillLibrary";
 import { OpenedSkill, SkillLibrary } from "./Skills";
+import { choiceWarning, modeOf, modeWords } from "./modeWords";
+import { changesBuiltIn, forReading, ownPart, withOwnPart } from "./ownInstructions";
 import { parseSettings, preApproves, withSetting, type FormValue } from "./settingsForm";
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
@@ -78,17 +80,17 @@ const POLICIES: { id: ApprovalPolicy; title: string; detail: string }[] = [
   {
     id: "ask",
     title: "Ask every time",
-    detail: "It waits for your answer before any action that needs permission.",
+    detail: "Each question of the agent waits for your answer. Its mode decides what it asks about.",
   },
   {
     id: "auto-read",
     title: "Allow reading, ask for the rest",
-    detail: "Reading and searching files go ahead. Web pages, changes and commands wait for you.",
+    detail: "Questions about reading and searching files get a yes at once. The others wait for you.",
   },
   {
     id: "auto-all",
     title: "Allow everything",
-    detail: "It never waits for you.",
+    detail: "Each question gets a yes at once. The agent never waits for you.",
   },
 ];
 
@@ -109,7 +111,6 @@ export function Settings({
   startSection = "general",
   toolchains,
   github,
-  restartWaiting,
   onOpenSkills,
   askedAt = 0,
   confirmDelete = false,
@@ -119,7 +120,6 @@ export function Settings({
   startSection?: SectionId;
   toolchains: Toolchain[];
   /** True when a change was made that takes effect only when the agent next starts. */
-  restartWaiting: boolean;
   github: State["github"];
   /** Opens the agent's Skills tab. */
   onOpenSkills: () => void;
@@ -184,21 +184,6 @@ export function Settings({
       </nav>
       <div ref={sectionBody} className="min-h-0 flex-1 overflow-y-auto">
       <div className="max-w-3xl space-y-4 px-4 pt-4 pb-10 md:px-6">
-        {restartWaiting && agent.state === "running" && (
-          <div className="sticky top-0 z-10 -mt-4 bg-canvas pt-4 pb-2">
-          <div
-            role="status"
-            className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]"
-          >
-            <span className="min-w-0 flex-1">
-              Changes are waiting. They take effect when the agent restarts.
-            </span>
-            <Button variant="primary" onClick={() => void store.lifecycle(agent.id, "restart")}>
-              Restart now
-            </Button>
-          </div>
-          </div>
-        )}
         {show("details") && <Details agent={agent} />}
 
         {show("general") && agent.made && (
@@ -318,8 +303,9 @@ export function Settings({
           icon={<ConnectorsSymbol size={17} />}
           info="The agent's own program makes the connection and keeps the sign-in in this agent's own folder, so another workspace can use another account of the same service."
         >
+          <ConnectedServices agent={agent} />
           <OnItsTab
-            words={`Ask ${agent.name} in the chat to connect a service, such as Notion or Vercel. It gives you the sign-in link.`}
+            words={`Ask ${agent.name} in the chat to connect a service, such as Notion or Vercel. It gives you the sign-in link. Ask it there to remove one too.`}
             button="Open the chat"
             onOpen={() => void store.selectAgent(agent.id, "chat")}
           />
@@ -364,6 +350,8 @@ export function Settings({
               </label>
             ))}
           </fieldset>
+          <ModeOfNewThreads agent={agent} />
+          <AllowedForGood agent={agent} />
           {agent.approvals !== "auto-all" && preApproving && (
             <p className="notice mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]">
               <span className="min-w-0 flex-1">
@@ -976,17 +964,24 @@ function AddFileCard({
 }
 
 /** A file's text being changed, and saving it. */
-function useFileSave(agent: AgentView, file: HarnessFileView, onSaved: (files: HarnessFileView[]) => void) {
+function useFileSave(agent: AgentView, file: Pick<HarnessFileView, "id" | "content"> & { builtIn?: string | undefined }, onSaved: (files: HarnessFileView[]) => void) {
   // Unsaved writing lives outside the panel (drafts.ts), so it outlasts a change of section or a closed panel.
   const key = draftKey(agent.id, `file:${file.id}`);
-  const [draft, setDraftState] = useState<string | null>(() => readDraft(key));
+  // Where the text of Catervas stands in the file, the person writes only their own words beside it.
+  const { builtIn } = file;
+  const shown = (text: string) => (builtIn === undefined ? text : ownPart(text, builtIn));
+  const kept = shown(file.content ?? "");
+  const [draft, setDraftState] = useState<string | null>(() => {
+    const left = readDraft(key);
+    return left === null ? null : shown(left);
+  });
   const setDraft = (next: string | null) => {
-    keepDraft(key, next === null || next === (file.content ?? "") ? null : next);
+    keepDraft(key, next === null || next === kept ? null : next);
     setDraftState(next);
   };
   const [saved, setSaved] = useState(false);
-  const text = draft ?? file.content ?? "";
-  const changed = draft !== null && draft !== (file.content ?? "");
+  const text = draft ?? kept;
+  const changed = draft !== null && draft !== kept;
   return {
     text,
     changed,
@@ -998,7 +993,7 @@ function useFileSave(agent: AgentView, file: HarnessFileView, onSaved: (files: H
     discard: () => setDraft(null),
     /** Saves the draft, or the text given, such as the draft with a variable that was typed but not yet added. */
     save: async (override?: string) => {
-      const next = await store.saveHarnessFile(agent.id, encodeURIComponent(file.id), override ?? draft ?? "");
+      const next = await store.saveHarnessFile(agent.id, encodeURIComponent(file.id), override ?? (builtIn === undefined ? (draft ?? "") : withOwnPart(text, builtIn)));
       if (!next) return;
       onSaved(next);
       setDraft(null);
@@ -1276,7 +1271,10 @@ function InstructionsCard({
   /** True for a file the person added, such as RULES.md, which can be deleted. */
   removable?: boolean;
 }) {
-  const editing = useFileSave(agent, file, onSaved);
+  /** Whether the person changes the text of Catervas too, so that the box holds the whole file. */
+  const [whole, setWhole] = useState(() => changesBuiltIn(readDraft(draftKey(agent.id, `file:${file.id}`)), file.builtIn));
+  const builtIn = whole ? undefined : file.builtIn;
+  const editing = useFileSave(agent, { ...file, builtIn }, onSaved);
   return (
     <Section
       title={file.label}
@@ -1296,6 +1294,23 @@ function InstructionsCard({
             empty="Nothing written yet."
             onChange={editing.edit}
           />
+          {builtIn !== undefined && (
+            <details className="mt-3 text-[13px]">
+              <summary className="cursor-pointer text-ink-2">Catervas also tells it how to write to you</summary>
+              <div className="mt-2 max-h-80 overflow-y-auto rounded-md border border-line px-3.5 py-3">
+                <Markdown text={forReading(builtIn)} />
+              </div>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  if (editing.changed) editing.edit(withOwnPart(editing.text, builtIn));
+                  setWhole(true);
+                }}
+              >
+                Change this text
+              </Button>
+            </details>
+          )}
           <SaveRow
             changed={editing.changed}
             saved={editing.saved}
@@ -2248,6 +2263,108 @@ function SlackSection({ agent }: { agent: AgentView }) {
  * Agent program section left each agent's own settings for the workspace's). The model is never here: it comes from
  * the workspace's Model center and is chosen under the chat's message box.
  */
+/** The warning of a choice that is made, under its field. */
+function ChoiceNote({ choice }: { choice: { neverAsks?: boolean; warning?: string } | undefined }) {
+  const warning = choice && choiceWarning(choice);
+  return warning ? (
+    <p role="note" className="mt-1 text-[12px] text-wait-ink">
+      {warning}
+    </p>
+  ) : null;
+}
+
+/** The mode decides what the agent asks about, and the approvals decide who answers, so the two stand together. */
+function ModeOfNewThreads({ agent }: { agent: AgentView }) {
+  const mode = modeOf(agent);
+  const words = modeWords(agent);
+  if (!mode || words === null) return null;
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <label htmlFor="mode-of-new-threads" className="block text-[13px] font-medium">
+        Mode of new threads
+      </label>
+      <Chooser
+        look="field"
+        label="Mode of new threads"
+        id="mode-of-new-threads"
+        value={mode.value}
+        className="mt-1 w-72 max-w-full"
+        onChange={(next) => void store.setOption(agent.id, mode.id, next)}
+        choices={mode.choices.map((choice) => ({ ...choice, warning: choiceWarning(choice) ?? undefined }))}
+      />
+      <ChoiceNote choice={mode.choices.find((choice) => choice.value === mode.value)} />
+      <p className="mt-1.5 max-w-prose text-[12px] text-pretty text-ink-2">{words} A thread that is open keeps its own mode.</p>
+    </div>
+  );
+}
+
+/** What the person allowed for good in a question of the agent, with a way back for each. */
+function AllowedForGood({ agent }: { agent: AgentView }) {
+  const [rules, setRules] = useState<string[]>([]);
+  useEffect(() => {
+    let current = true;
+    setRules([]);
+    void store.allowedForGood(agent.id).then((found) => {
+      if (current) setRules(found);
+    });
+    return () => {
+      current = false;
+    };
+    // A question that was answered can have added one.
+  }, [agent.id, agent.activity]);
+  if (rules.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <p className="text-[13px] font-medium">Allowed for good</p>
+      <p className="mt-0.5 text-[12px] text-ink-2">In an answer, you told the agent not to ask about these again.</p>
+      <ul className="mt-1.5 divide-y divide-line">
+        {rules.map((rule) => (
+          <li key={rule} className="flex items-center gap-3 py-1.5">
+            <code className="min-w-0 flex-1 text-[12px] [overflow-wrap:anywhere]">{rule}</code>
+            <Button
+              dense
+              aria-label={`Ask me again about ${rule}`}
+              onClick={() =>
+                void store.askAgainFor(agent.id, rule).then((left) => {
+                  if (left) setRules(left);
+                })
+              }
+            >
+              Ask me again
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The services that the agent's own program has a connection for. Catervas reads their names and changes nothing. */
+function ConnectedServices({ agent }: { agent: AgentView }) {
+  const [services, setServices] = useState<{ name: string; at: string | null }[]>([]);
+  useEffect(() => {
+    let current = true;
+    setServices([]);
+    void store.services(agent.id).then((found) => {
+      if (current) setServices(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [agent.id, agent.activity]);
+  if (services.length === 0) return null;
+  return (
+    <ul className="mb-3 divide-y divide-line">
+      {services.map((service) => (
+        <li key={service.name} className="flex flex-wrap items-baseline gap-x-2 py-1.5 text-[13px]">
+          <span className="font-medium [overflow-wrap:anywhere]">{service.name}</span>
+          <span className="text-[12px] text-ink-3 [overflow-wrap:anywhere]">{service.at ?? "a program on the agent's computer"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function AgentProgramOptions({ agent }: { agent: AgentView }) {
   const harnessName = useHarnessName();
   if ((agent.setup?.length ?? 0) > 0) {
@@ -2262,7 +2379,7 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
         title={`${agent.name} · ${harnessName(agent.harness.id)}`}
         icon={<AgentProgramSymbol size={17} />}
         info={
-          "The agent program's own options for this agent. A change applies at once, in conversations already open as well as new ones. The mode and the effort can also be chosen under the message box in the chat. The model comes from the Model center above, and is chosen under the message box."
+          "The agent program's own options for this agent. A change is for new threads. A thread that is open keeps its own mode and effort, which you change under its message box. The model comes from the Model center above, and is chosen under the message box."
         }
       >
         {agent.options.length === 0 ? (
@@ -2283,20 +2400,14 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
                   value={option.value}
                   className="mt-1 w-72 max-w-full"
                   onChange={(next) => void store.setOption(agent.id, option.id, next)}
-                  choices={option.choices}
+                  choices={option.choices.map((choice) => ({ ...choice, warning: choiceWarning(choice) ?? undefined }))}
                 />
                 {option.choices.find((choice) => choice.value === option.value)?.description && (
                   <p className="mt-1 text-[12px] text-ink-3">
                     {option.choices.find((choice) => choice.value === option.value)!.description}
                   </p>
                 )}
-                {option.choices.find((choice) => choice.value === option.value)?.neverAsks && (
-                  <p role="note" className="mt-1 text-[12px] text-wait-ink">
-                    In this mode the agent acts without asking you first, so the Approvals setting no longer
-                    applies. That is reasonable for an agent in a container with a limited GitHub account, and
-                    much less so for one on this computer.
-                  </p>
-                )}
+                <ChoiceNote choice={option.choices.find((choice) => choice.value === option.value)} />
               </div>
             ))}
           </div>

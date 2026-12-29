@@ -23,7 +23,7 @@ You ask for the service in the chat, and the agent does the rest.
 4. Check which account the page shows, and approve.
 5. When the agent says that the connection works, open a new thread. The agent has the new tools there.
 
-You find the same hint in the agent's **Settings**, under **Access**. **Services** there opens the chat.
+You find the same hint in the agent's **Settings**, under **Access**. **Services** there lists the names of the services that the agent connected, and opens the chat.
 
 If your browser is on another device, such as a phone, the page after the sign-in does not open. Copy the address of that page and paste it in the chat. The agent then completes the sign-in. The address works one time only.
 
@@ -46,7 +46,7 @@ A connection belongs to one agent. If a workspace has two agents, ask each of th
 
 ### Sign out of a service
 
-Ask the agent to sign out of the service, or to remove the connection. This changes only that agent. To end the access at the service too, remove the app in your account there.
+Ask the agent in its chat to sign out of the service, or to remove the connection. The list under **Access**, **Services** then no longer names it. This changes only that agent. To end the access at the service too, remove the app in your account there.
 
 ### What the agent asks before it uses a service
 
@@ -275,7 +275,7 @@ To delete an agent's own skill, open its card and press **Delete**. A shared cop
 
 ### When a change to a skill takes effect
 
-A skill change reaches the agent the next time it starts. While the agent runs, the tab offers **Restart now**.
+A skill change reaches the agent the next time it starts. While the agent runs, a line above each page of the agent says that the change waits, and offers **Restart now**.
 
 ### The four skills every agent starts with
 

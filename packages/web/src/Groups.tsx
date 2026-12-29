@@ -59,7 +59,6 @@ export function Groups({
   skills,
   skillCatalog,
   github,
-  restartWaiting,
   sessions,
   onBack,
   alwaysBack = false,
@@ -75,8 +74,6 @@ export function Groups({
   /** The ready-made skills that ship with Catervas. */
   skillCatalog: SkillCatalogEntry[];
   github: State["github"];
-  /** Agents with a change that takes effect only when they next start. */
-  restartWaiting: Record<string, boolean>;
   /** Conversations the store holds, for the workspace's overview. */
   sessions: Record<string, SessionView[]>;
   onBack: () => void;
@@ -84,9 +81,9 @@ export function Groups({
   alwaysBack?: boolean;
 }) {
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0];
-  // Running agents with a change they have not picked up yet, such as a
+  // Running agents with a change that waits until the person restarts them, such as a
   // skill that was just added to their group.
-  const waiting = agents.filter((agent) => agent.state === "running" && restartWaiting[agent.id]);
+  const waiting = agents.filter((agent) => agent.state === "running" && agent.restartWaiting?.itself === false);
   if (group && !alwaysBack) {
     return (
       <Workspace
@@ -131,9 +128,7 @@ export function Groups({
               </span>
               <Button
                 variant="primary"
-                onClick={() => {
-                  for (const agent of waiting) void store.lifecycle(agent.id, "restart");
-                }}
+                onClick={() => store.askRestart(...waiting.map((agent) => agent.id))}
               >
                 Restart now
               </Button>
@@ -306,9 +301,7 @@ function Workspace({
             </span>
             <Button
               variant="primary"
-              onClick={() => {
-                for (const agent of waiting) void store.lifecycle(agent.id, "restart");
-              }}
+              onClick={() => store.askRestart(...waiting.map((agent) => agent.id))}
             >
               Restart now
             </Button>

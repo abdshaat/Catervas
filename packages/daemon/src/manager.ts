@@ -1,4 +1,6 @@
 import { CodeReview } from "./code-review.js";
+import { isModeOption, isNoFreer, modeIn, modeName } from "./thread-mode.js";
+import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, readSettings, savedPermissions, usesOwnAddress, withoutPermission, type ConnectedService } from "./program-settings.js";
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
@@ -442,8 +444,10 @@ const STILL_WORKING_STATUS = 423;
 
 /** Set once a Catervas without connectors of its own has started, so that agents from before start again one time. */
 const CONNECTORS_LEFT_KEY = "connectors-left";
-/** Where Catervas keeps that an agent still has to start again for a change of its account's connectors. */
+/** Where Catervas keeps that an agent still has to start again for a change of its connections: a text, or a list as JSON. */
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
+/** Where Catervas keeps the run of an agent, by its number, that began before a change which it takes only at a start. */
+const restartWaitingKey = (agentId: string) => `restart-waiting/${agentId}`;
 const PORT_BLOCK = 20;
 /** How long an agent on this computer waits for the ports that Docker holds. A well Docker answers in some 20 ms. */
 const DOCKER_PORTS_MS = 2_000;
@@ -522,11 +526,11 @@ function isModelOption(option: Pick<HarnessOption, "id" | "category">): boolean 
 }
 
 /**
- * Whether a harness option is one each thread keeps for itself: its model or its effort (owner, 19 December 2026).
- * A mode stays the agent's.
+ * Whether a harness option is one each thread keeps for itself: its model and its effort (owner, 19 December 2026),
+ * and its mode (owner, 29 December 2026). The agent's own is what a new thread opens with.
  */
 function isThreadOption(option: Pick<HarnessOption, "id" | "category">): boolean {
-  return isModelOption(option) || option.category === "thought_level" || (option.category == null && option.id === "effort");
+  return isModelOption(option) || isModeOption(option) || option.category === "thought_level" || (option.category == null && option.id === "effort");
 }
 
 /** Owns every agent's lifecycle. Each agent moves through it independently of the others. */
@@ -694,6 +698,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         chatQuestions: (agentId) => this.chatQuestions(agentId),
         offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
         offersChatGptConnectors: (spec) => this.offersChatGptConnectors(spec),
+        restartWaiting: (record, idle) => this.restartWaiting(record, idle),
+        usesOwnAddress: (spec) => this.usesOwnAddress(spec),
         get workspaces() {
           return workspaces();
         },
@@ -712,6 +718,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
         record: (agentId) => this.record(agentId),
         writeGitIdentity: (spec) => this.writeGitIdentity(spec),
+        waitForRestart: (agentId) => this.waitForRestart(agentId),
         attachSkillTo: (holder, name) => this.attachSkillTo(holder, name),
         detachSkillFrom: (holder, name) => this.detachSkillFrom(holder, name),
         views: this.views,
@@ -1747,6 +1754,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       skillsDir: agentPaths(spec.id, this.catervasHome).skills,
       save: (patch) => {
         this.store.updateSpec({ ...this.record(spec.id).spec, ...patch });
+        if (patch.skills) this.waitForRestart(spec.id);
         this.changed(spec.id);
       },
     };
@@ -2241,7 +2249,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const own = this.homeSkillDirs(agentId).get(name);
     if (own && !this.record(agentId).spec.skills.includes(name)) {
       removeAgentPlace(agentPaths(agentId, this.catervasHome).home, own.entry);
-      return this.changed(agentId);
+      this.waitForRestart(agentId);
+      return this.get(agentId);
     }
     this.detachSkillFrom(this.own(agentId), name);
     return this.get(agentId);
@@ -2270,6 +2279,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       holder.save({ skills: [...holder.skills, name] });
     }
     const instructions = this.addEcosystemInstructions(agentId, ecosystem);
+    if (instructions === "written") this.waitForRestart(agentId);
     // Kept with the agent, so that the Agents page can say which ecosystems each agent was given.
     const given = this.record(agentId).spec;
     if (!(given.ecosystems ?? []).includes(ecosystem.id)) this.store.updateSpec({ ...given, ecosystems: [...(given.ecosystems ?? []), ecosystem.id] });
@@ -2416,12 +2426,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Start a running agent again for a change of what it gets from the person's own account, a moment later, once for several changes. */
-  private restartForAccount(agentId: string, what: string, why?: "new-plan"): void {
+  private restartForAccount(agentId: string, what: string | string[], why?: "new-plan"): void {
+    const all = [what].flat();
     // A restart that already waits takes the new plan too.
     if (why === "new-plan" && this.accountRestarts.has(agentId)) return;
     clearTimeout(this.accountRestarts.get(agentId));
     // Written down until the restart: Catervas can stop before it, and the agent would go on with what is switched off.
-    this.store.setHostSetting(accountRestartKey(agentId), what);
+    this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(all));
     const timer = setTimeout(() => {
       this.accountRestarts.delete(agentId);
       if (this.detaching) return;
@@ -2429,7 +2440,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
       if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
-      void this.restartToConnect(agentId, [what]).catch(() => undefined);
+      void this.restartToConnect(agentId, all).catch(() => undefined);
     }, ACCOUNT_RESTART_WAIT_MS);
     timer.unref?.();
     this.accountRestarts.set(agentId, timer);
@@ -2910,7 +2921,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         sourceId = inUse.sourceId;
         const first = this.modelCenterSource(record.spec, adapter);
         if (first && first.source.id !== inUse.sourceId) why = "Started on this key. Its next message moves it to a ready key earlier in the order.";
-      } else if (running) why = "Started without a key from here. Its next message gives it one, when one is ready.";
+      } else if (running) why = "This agent runs without a key or a plan from its Model center. When you add one, the agent uses it from its next message.";
       else {
         const next = this.modelCenterSource(record.spec, adapter, true);
         sourceId = next?.source.id ?? null;
@@ -3163,6 +3174,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (started.state !== "running" || !stored) continue;
           const session = stored.epoch === started.epoch ? stored : await this.resume(started, stored);
           await this.checkModel(started, session);
+          await this.checkMode(session);
           // The person can cancel, write, disable the switch or stop the agent during any await above.
           // Claim only immediately before delivery. A daemon restart must never send the same continuation twice.
           if (!current() || !canUse(target) || this.record(agentId).stoppedBy === "person" || this.liveState(agentId).busy.has(sessionId)) continue;
@@ -3521,9 +3533,73 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * is left out: it is written again at every start, and is not the person's.
    */
   personHarnessFiles(agentId: string): HarnessFileView[] {
-    return this.harnessFiles(agentId).map((file) =>
-      file.content === null ? file : { ...file, content: withoutBriefing(file.content).replace(/^\n+/, "") },
-    );
+    return this.harnessFiles(agentId).map((file) => {
+      if (file.content === null) return file;
+      const content = withoutBriefing(file.content).replace(/^\n+/, "");
+      if (file.id !== "instructions" || !hasDefaultInstructions(content)) return { ...file, content };
+      // The text that Catervas put there is named, so that a page can show the person's own words apart from it. One
+      // that somebody changed is the person's.
+      const builtIn = fs.readFileSync(DEFAULT_INSTRUCTIONS_PATH, "utf8");
+      return { ...file, content, ...(content.includes(builtIn) && { builtIn }) };
+    });
+  }
+
+  // ---- what the agent's program keeps for itself (program-settings.ts) ---------------------
+
+  /** Reads a file by its place in the agent's home folder, or by its whole path in the project folder. */
+  private homeReader(agentId: string): (place: string) => string | null {
+    const paths = agentPaths(agentId, this.catervasHome);
+    return (place) => this.harnessFileText(path.isAbsolute(place) ? paths.workspace : paths.home, path.isAbsolute(place) ? place : path.join(paths.home, place), null);
+  }
+
+  /** The services that the agent connected with its own program: names and places, never a key. */
+  services(agentId: string): ConnectedService[] {
+    const { spec } = this.record(agentId);
+    const { workspace } = agentPaths(spec.id, this.catervasHome);
+    const read = this.homeReader(agentId);
+    // In a container the program sees its project folder elsewhere, and names it so in its own file.
+    const seen = this.runtime(spec).view(spec).workspace;
+    return connectedServices(spec.harness.id, (place) => read(place.startsWith(seen) ? path.join(workspace, path.relative(seen, place)) : place), seen);
+  }
+
+  private savedPermissionsFile(agentId: string): { root: string; file: string; program: string; content: unknown } | null {
+    const program = this.record(agentId).spec.harness.id;
+    const kept = SAVED_PERMISSIONS[program];
+    if (!kept) return null;
+    const root = agentPaths(agentId, this.catervasHome)[kept.in];
+    const file = path.join(root, kept.place);
+    const text = this.harnessFileText(root, file, null);
+    return { root, file, program, content: text !== null && file.endsWith(".json") ? readSettings(text) : text };
+  }
+
+  /** What the person allowed the agent's program for good, with "do not ask again", as the program wrote it down. */
+  allowedForGood(agentId: string): string[] {
+    const kept = this.savedPermissionsFile(agentId);
+    return kept ? savedPermissions(kept.program, kept.content) : [];
+  }
+
+  /** Take one of these permissions away. A running program possibly read them at its start, so the change waits for the next one. */
+  askAgainFor(agentId: string, rule: string): string[] {
+    const kept = this.savedPermissionsFile(agentId);
+    const without = kept && withoutPermission(kept.program, kept.content, rule);
+    if (!kept || without === null) throw new CatervasError(404, "The agent has no such permission any more.");
+    try {
+      writeAgentFile(kept.root, kept.file, typeof without === "string" ? without : `${JSON.stringify(without, null, 2)}\n`, 0o600);
+    } catch (error) {
+      if (!(error instanceof UnsafePlace)) throw error;
+      throw new CatervasError(400, "This file's folder leads outside the agent's own folder.");
+    }
+    this.waitForRestart(agentId);
+    return this.allowedForGood(agentId);
+  }
+
+  /** The agents whose own settings name a model address, as far as somebody looked. Read again at a start and at a save. */
+  private readonly ownAddress = new Map<string, boolean>();
+
+  private usesOwnAddress(spec: AgentSpec): boolean {
+    let own = this.ownAddress.get(spec.id);
+    if (own === undefined) this.ownAddress.set(spec.id, (own = usesOwnAddress(spec.harness.id, this.homeReader(spec.id))));
+    return own;
   }
 
   /** Save a file the person edited, keeping Catervas's note at its top where there was one. */
@@ -3550,6 +3626,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw new CatervasError(400, "That is too much text for this file.");
     }
     if (content.trim() === "") {
+      this.ownAddress.delete(agentId);
       removeAgentPlace(paths.home, file.path);
       return this.harnessFiles(agentId);
     }
@@ -3574,6 +3651,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const problem = file.format === "toml" ? tomlProblem(content) : yamlProblem(content);
       if (problem !== null) throw new CatervasError(400, `${file.label} was not saved, because ${problem}`);
     }
+    this.ownAddress.delete(agentId);
     // Written beside the file and then moved into place, so the harness never
     // reads half a file and a link put there in the meantime is not followed.
     try {
@@ -4435,12 +4513,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             : { accountId: this.github.account(input.githubAccountId).id },
       }),
     };
+    // A mode set here is a person's choice as much as one picked in the chat, and it is one for new threads.
+    const modes = record.options.filter(isModeOption);
+    if (modes.some((option) => spec.settings[option.id] !== record.spec.settings[option.id])) this.modeChosen(record);
     this.store.updateSpec(spec);
+    // What the agent is given only at a start.
+    const atStart = ({ approvals, toolchains, runtime, prTemplate, makesAgents }: AgentSpec) => JSON.stringify([approvals, toolchains, runtime, prTemplate, makesAgents === true]);
+    if (atStart(spec) !== atStart(record.spec)) this.waitForRestart(id);
     // The name on its commits follows the account, or, with no account, the agent's own name.
     if (input.githubAccountId !== undefined || spec.name !== record.spec.name) this.writeGitIdentity(spec);
-    // A mode set here is a person's choice as much as one picked in the chat.
-    const modes = record.options.filter((option) => option.category === "mode");
-    if (modes.some((option) => spec.settings[option.id] !== record.spec.settings[option.id])) this.modeChosen(id);
     // The workspace's page names the agent the goal is handed to.
     if (spec.group && (spec.name !== record.spec.name || spec.jobsOnly !== record.spec.jobsOnly)) this.notices.refresh(spec.group.groupId);
     // An agent that now only runs jobs is stopped, unless one of its runs is going; the run stops it when it ends.
@@ -4465,15 +4546,44 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * A person picked the agent's mode. The time is kept, so that a conversation
-   * picked up later knows this choice came after any change its harness made
-   * by itself, and the mode shown is the agent's own again. It is not kept in
-   * the history: while the agent runs, its runner numbers the history, and an
-   * entry of Catervas's own would take a number the runner is about to use.
+   * A person is about to change the agent's mode, which is the one that new threads open in. Each thread that has none
+   * of its own yet is first given the one it has now, so that a freer mode of the agent never reaches it. `record` is
+   * the agent as it was before the change.
    */
-  private modeChosen(id: string): void {
-    this.live.get(id)?.changedByHarness.clear();
+  private modeChosen(record: AgentRecord): void {
+    const { id } = record.spec;
+    const mode = modeIn(record.options);
+    const askMode = getAdapter(record.spec.harness.id)?.askMode;
+    if (!mode) return;
+    const agents = this.sessionSettings(record)[mode.id] ?? (askMode?.option === mode.id ? askMode.value : undefined);
+    // Threads from before each kept its mode: what the harness moved them to stands only in the history.
+    const left = new Map<string | null, string>();
+    for (const { sessionId, ts, event } of this.store.recentEventsOfType(id, "options.update", 200)) {
+      const to = event.type === "options.update" ? modeIn(event.options)?.value : undefined;
+      if (to && ts > (record.modeChosenAt ?? 0) && !left.has(sessionId)) left.set(sessionId, to);
+    }
+    const kept = this.store.allSessionChoices(id);
+    for (const session of this.store.listSessions(id)) {
+      const now = left.get(session.id) ?? agents;
+      if (now !== undefined && kept.get(session.id)?.[mode.id] === undefined) this.store.setSessionChoice(id, session.id, mode.id, now);
+    }
     this.store.setModeChosenAt(id, Date.now());
+  }
+
+  /** A change of a running agent that it takes only at its next start. Kept until then, so that every page can say so. */
+  waitForRestart(id: string): void {
+    const record = this.store.getAgent(id);
+    if (record?.state !== "running" && record?.state !== "starting") return;
+    this.store.setHostSetting(restartWaitingKey(id), String(record.epoch));
+    this.changed(id);
+  }
+
+  /** Whether a running agent has a change that waits for its next start, and whether Catervas starts it again itself. */
+  restartWaiting({ spec, state, epoch }: AgentRecord, idle: boolean): { itself: boolean } | undefined {
+    if (state !== "running") return undefined;
+    // A quiet agent is started again a moment later, which nobody has to read about.
+    if (this.restartWhenIdle.has(spec.id) || (!idle && this.accountRestarts.has(spec.id))) return { itself: true };
+    return this.store.hostSetting(restartWaitingKey(spec.id)) === String(epoch) ? { itself: false } : undefined;
   }
 
   /**
@@ -4491,10 +4601,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Change one of the harness's options for the agent. It becomes the agent's
-   * choice for new conversations. A mode is also applied at once to every
-   * conversation open in the agent's current run. A model or an effort is not:
-   * each thread keeps its own (owner, 19 December 2026), and a thread changes
-   * it with `setSessionOption`.
+   * choice for new conversations. A model, an effort and a mode reach no thread
+   * that is there already: each keeps its own (owner, 19 and 29 December 2026),
+   * and a thread changes it with `setSessionOption`. Any other option is also
+   * applied at once to every conversation open in the agent's current run.
    */
   async setOption(id: string, optionId: string, value: string): Promise<AgentView> {
     const record = this.record(id);
@@ -4502,8 +4612,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!option || !option.choices.some((choice) => choice.value === value)) {
       throw new CatervasError(400, "That choice is not one this agent's program offers.");
     }
+    if (isModeOption(option)) this.modeChosen(record);
     this.store.updateSpec({ ...record.spec, settings: { ...record.spec.settings, [optionId]: value } });
-    if (option.category === "mode") this.modeChosen(id);
     if (isThreadOption(option)) {
       // What the agent shows for a new conversation follows the new choice at once.
       this.store.setOptions(id, record.options.map((each) => (each.id === optionId ? { ...each, value } : each)));
@@ -4597,6 +4707,80 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
+   * Before each message: the thread is in the mode that holds for it, or in a stricter one. A program that stays in a
+   * freer mode gets no message, because it would do without a question what the person wants to be asked about.
+   */
+  private async checkMode({ agentId, id, harnessSessionId }: SessionRecord): Promise<void> {
+    const record = this.record(agentId);
+    const reported = modeIn(this.liveState(agentId).threadOptions.get(id));
+    const known = reported ?? modeIn(record.options);
+    if (!known) return;
+    const own = this.threadSettings(record, id)[known.id];
+    const wanted = own ?? this.sessionSettings(record, this.store.getSession(agentId, id) ?? undefined)[known.id];
+    if (wanted === undefined || reported?.value === wanted) return;
+    // The mode that asks is Catervas's own word for every thread. A program without one of that name asks in its own way.
+    if (own === undefined && record.spec.settings[known.id] === undefined && !known.choices.some((choice) => choice.value === wanted)) return;
+    const now = (await this.giveMode(record, id, harnessSessionId, known.id, wanted)) ?? reported?.value;
+    if (now === wanted) return;
+    if (now !== undefined && isNoFreer(getAdapter(record.spec.harness.id)?.askMode, wanted, now)) {
+      // A model can have fewer modes. The thread then shows the stricter one that it is in.
+      if (own !== undefined) this.store.setSessionChoice(agentId, id, known.id, now);
+      return;
+    }
+    const stays = now === undefined ? "did not say which mode it is in" : `stays in the mode “${modeName(known, now)}”`;
+    throw new CatervasError(412, `Message paused. The mode of this thread is “${modeName(known, wanted)}”, but the program of ${record.spec.name} ${stays}. Choose a mode before you continue.`);
+  }
+
+  /** Give a mode to a thread that is open, and answer the one that the program then says it is in. */
+  private async giveMode(record: AgentRecord, sessionId: string, harnessSessionId: string, configId: string, value: string): Promise<string | undefined> {
+    const reply = (await this.client(record.spec.id)
+      .request("session.setOption", { sessionId: harnessSessionId, configId, value })
+      .catch(() => null)) as { options?: HarnessOption[] } | null;
+    this.noteThreadChoices(record, sessionId, reply?.options);
+    return modeIn(reply?.options)?.value;
+  }
+
+  /**
+   * Change the mode of one thread alone. It reaches an open thread at once, also in the middle of a reply, because a
+   * person who wants to be asked does not want to wait for the end of the work. When the program does not take it, a
+   * stricter one is kept all the same, and `checkMode` holds the next message back until the thread is in it.
+   */
+  private async setThreadMode(agentId: string, sessionId: string, option: HarnessOption, value: string): Promise<SessionView> {
+    const key = `${agentId}/${sessionId}`;
+    // A thread that opens or closes at this moment was given its mode already, so the new one comes after that.
+    await this.reaching.get(agentId)?.catch(() => undefined);
+    await this.resuming.get(key)?.catch(() => undefined);
+    await this.goingToRest.get(key);
+    const record = this.record(agentId);
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+    if (record.state === "running" && this.live.get(agentId)?.client && session.epoch === record.epoch) {
+      const before = modeIn(this.liveState(agentId).threadOptions.get(sessionId))?.value ?? this.sessionSettings(record, session)[option.id];
+      const now = (await this.giveMode(record, sessionId, session.harnessSessionId, option.id, value)) ?? before;
+      if (now !== value) {
+        if (now !== undefined && isNoFreer(getAdapter(record.spec.harness.id)?.askMode, now, value)) this.store.setSessionChoice(agentId, sessionId, option.id, value);
+        this.changed(agentId);
+        throw new CatervasError(409, `The program of ${record.spec.name} did not take the mode “${modeName(option, value)}”${now === undefined ? "" : ` and stays in “${modeName(option, now)}”`}. Choose a mode again before your next message.`);
+      }
+    }
+    this.store.setSessionChoice(agentId, sessionId, option.id, value);
+    this.changed(agentId);
+    return this.views.sessionView(this.record(agentId), session);
+  }
+
+  /** The harness moved a thread to another mode by itself, such as out of plan mode once the person approved its plan. */
+  private noteModeOfHarness(record: AgentRecord, sessionId: string, options: readonly HarnessOption[]): void {
+    const mode = modeIn(options);
+    // While a thread is picked up, its program goes from a mode of its own to the thread's.
+    if (!mode?.value || this.resuming.has(`${record.spec.id}/${sessionId}`)) return;
+    const before = modeIn(this.live.get(record.spec.id)?.threadOptions.get(sessionId))?.value
+      ?? this.threadSettings(record, sessionId)[mode.id]
+      ?? this.sessionSettings(record)[mode.id];
+    // A list that comes for another reason holds the mode too, and is no change of it.
+    if (before !== undefined && before !== mode.value) this.store.setSessionChoice(record.spec.id, sessionId, mode.id, mode.value);
+  }
+
+  /**
    * Change the model or the effort of one thread alone (owner, 19 December 2026: one thread on Opus while another
    * runs on Sonnet). The choice is kept with the thread, so that it opens on it again after a restart, and an open
    * thread gets it at once. No other thread changes and nothing restarts. A thread whose reply is still being written
@@ -4611,8 +4795,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const offered = (Math.abs(session.epoch) === record.epoch && this.live.get(agentId)?.threadOptions.get(sessionId)) || record.options;
     const option = offered.find((each) => each.id === optionId);
     if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
-      throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
+      throw new CatervasError(400, "That choice is not a mode, a model or an effort this agent's program offers.");
     }
+    if (isModeOption(option)) return this.setThreadMode(agentId, sessionId, option, value);
     this.refuseWhileWriting(record, sessionId);
     if (this.checkingModel.has(sessionId)) throw new CatervasError(412, "Wait for the model check to finish.");
     const model = isModelOption(option);
@@ -4661,7 +4846,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Keep the model and the effort that a thread runs on, as its harness reports them, so that each thread shows and
-   * keeps its own. The model that a program reports while it runs on a key of the Model center is not kept, because the
+   * keeps its own. A mode is not kept here: it can be one that nobody chose, and would then hold against a later
+   * choice for the agent. The model that a program reports while it runs on a key of the Model center is not kept, because the
    * same name possibly means nothing on another key.
    */
   private noteThreadChoices(record: AgentRecord, sessionId: string, options: readonly HarnessOption[] | undefined): void {
@@ -4669,7 +4855,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.liveState(record.spec.id).threadOptions.set(sessionId, [...options]);
     const saved = this.store.sessionChoices(record.spec.id, sessionId);
     for (const option of options) {
-      if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
+      if (!isThreadOption(option) || isModeOption(option) || typeof option.value !== "string" || option.value === "") continue;
       if (isModelOption(option) && (saved[MODEL_CHECK] || this.modelInUse.has(record.spec.id) ||
         ["claude-code", "codex"].includes(record.spec.harness.id))) continue;
       this.store.setSessionChoice(record.spec.id, sessionId, option.id, option.value);
@@ -4686,6 +4872,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   start(id: string): Promise<AgentView> {
     return this.startOnSource(id);
+  }
+
+  /**
+   * Claude Code's setting that keeps the instructions in the folders above the agent's own away from it. In a
+   * container there is nothing above them.
+   */
+  private withoutInstructionsAbove(spec: AgentSpec): { claudeMdExcludes?: string[] } {
+    if (spec.runtime.type !== "local") return {};
+    const { workspace } = agentPaths(spec.id, this.catervasHome);
+    let real = workspace;
+    try {
+      real = fs.realpathSync(workspace);
+    } catch {
+      // The start makes the folder when it is not there.
+    }
+    return { claudeMdExcludes: [...new Set([workspace, real].flatMap(instructionsAbove))] };
   }
 
   /** A fingerprint of the connections that an agent gets at a start, to tell whether a later choice changed them. It holds no secret. */
@@ -4737,6 +4939,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.collectLeftovers(record);
         const epoch = this.store.bumpEpoch(id);
         this.live.delete(id);
+        this.ownAddress.delete(id);
         const paths = agentPaths(id, this.catervasHome);
         const view = runtime.view(spec);
         const launch = await adapter.materialize({
@@ -4788,7 +4991,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           startSeq: this.store.maxSeq(id),
           mcpServers: this.mcpServers(spec),
           ...(adapter.briefing === "session" && { systemPrompt: note }),
-          ...(claude && { programSettings: claude.settings, programServers: claude.servers }),
+          ...(claude && { programSettings: { ...claude.settings, ...this.withoutInstructionsAbove(spec) }, programServers: claude.servers }),
           install: adapter.docker?.install(detected.version) ?? [],
         });
         // This start was given the tool a job's run reports through.
@@ -4822,8 +5025,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // A connector changed while it started. Most often this start has the change already, and another start would
         // only cut off a message on its way. The restart comes after this start, because it waits for the same lock.
         const changed = this.restartWhenIdle.get(id);
-        if (changed && this.connectionsOf(this.record(id).spec, planId, detected.version) === given) this.restartWhenIdle.delete(id);
-        else if (changed) void this.restartToConnect(id, changed).catch(() => undefined);
+        if (changed && this.connectionsOf(this.record(id).spec, planId, detected.version) !== given) void this.restartToConnect(id, changed).catch(() => undefined);
+        else this.restartDone(id);
       } catch (error) {
         this.restartWhenIdle.delete(id);
         this.live.get(id)?.client?.close();
@@ -4903,7 +5106,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.start(id);
   }
 
-  /** A new plan reached an agent. It starts on it, and a task that goes on is carried on or ended first. */
+  /** A new plan reached an agent. It starts on it, once a task that goes on has ended. */
   async startOnNewPlan(id: string): Promise<void> {
     if (this.store.getAgent(id)?.state === "running") await this.restartToConnect(id, ["new-plan"]);
     else await this.start(id);
@@ -5005,15 +5208,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Restart a running agent so that it picks up changed connections, and let
-   * every task it was in the middle of carry on. Before stopping it notes the
-   * conversations with a turn still open. After starting it writes in each
-   * one, which picks the conversation up again in the harness and tells the
-   * agent to go on from where it was stopped.
-   *
-   * A harness that cannot pick a conversation up again would lose the task,
-   * so for such an agent the restart waits until no turn is open and no
-   * conversation waits on a command left running or a wake-up.
+   * Restart a running agent so that it picks up changed connections. A restart
+   * stops every program that the agent started, so one that nobody asked for
+   * waits until no turn is open, no question is, no message is on its way, and
+   * no conversation waits on a command left running or a wake-up (owner, 29
+   * December 2026). The person can restart the agent before that. What waits is
+   * written down, because Catervas itself can start again before the end of a
+   * long task. A message that comes while the agent stops is carried on after it.
    */
   private restartToConnect(id: string, connectors: string[]): Promise<void> {
     const running = this.connectionRestarts.get(id);
@@ -5031,17 +5232,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.restartWhenIdle.delete(id);
       return Promise.resolve();
     }
-    const live = this.liveState(id);
     const waiting = [...new Set([...(this.restartWhenIdle.get(id) ?? []), ...connectors])];
-    const open = [...live.busy];
-    const waits = this.waitingAfterReply(id);
-    if ((open.length > 0 || waits.length > 0) && !live.canResume) {
+    if (!this.isQuiet(id)) {
       this.restartWhenIdle.set(id, waiting);
+      this.store.setHostSetting(accountRestartKey(id), JSON.stringify(waiting));
+      this.changed(id);
       return Promise.resolve();
     }
-    this.restartWhenIdle.delete(id);
+    this.restartDone(id);
     const state = { again: [] as string[], done: Promise.resolve() };
-    state.done = this.restartNow(id, waiting, open, waits, state.again);
+    state.done = this.restartNow(id, waiting, state.again);
     this.connectionRestarts.set(id, state);
     return state.done;
   }
@@ -5064,8 +5264,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  private async restartNow(id: string, waiting: string[], open: string[], waits: string[], again: string[]): Promise<void> {
+  /** Whether nothing goes on in a running agent that a restart would cut off. */
+  private isQuiet(id: string): boolean {
+    if (this.liveState(id).busy.size > 0 || this.waitingAfterReply(id).length > 0 || this.askingAfterReply(id).length > 0) return false;
+    return ![...this.delivering.keys()].some((key) => key.startsWith(`${id}/`));
+  }
+
+  /** The restart that waited for the end of the agent's work, once nothing goes on in it any more. */
+  private restartIfQuiet(id: string): void {
+    const waiting = this.restartWhenIdle.get(id);
+    if (waiting && !this.detaching && this.isQuiet(id)) void this.restartToConnect(id, waiting).catch(() => undefined);
+  }
+
+  /** No restart waits for the end of the agent's work any more. */
+  private restartDone(id: string): void {
+    this.restartWhenIdle.delete(id);
+    // One that begins a moment from now keeps its note.
+    if (!this.accountRestarts.has(id) && this.store.hostSetting(accountRestartKey(id))) this.store.setHostSetting(accountRestartKey(id), "");
+  }
+
+  private async restartNow(id: string, waiting: string[], again: string[]): Promise<void> {
     try {
+      // Read again at the last moment: a message can have come in since the look that found the agent quiet.
+      const open = [...this.liveState(id).busy];
+      const waits = this.waitingAfterReply(id);
       this.interruptedByCatervas(id, open, carryOnMessage(waiting));
       this.interruptedByCatervas(id, waits, carryOnWaitingMessage("connect", waiting));
       await this.endTurns(id, open);
@@ -5101,11 +5323,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
-      this.store.setHostSetting(accountRestartKey(id), "");
+      for (const key of [accountRestartKey(id), restartWaitingKey(id)]) if (this.store.hostSetting(key)) this.store.setHostSetting(key, "");
       this.chatgptConnectors.forget(id);
       // The account ids that an agent from before 28 December 2026 kept of a ChatGPT plan it lost.
       if (this.store.hostSetting(`model-center-reopen/${id}`) !== null) this.store.setHostSetting(`model-center-reopen/${id}`, "[]");
       this.live.delete(id);
+      this.ownAddress.delete(id);
       this.store.deleteAgent(id);
       this.emptyJournalSoon();
       this.jobs.onRemoved(id);
@@ -5235,7 +5458,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // without any would send the person to a page for connectors that is gone, because it was told of it.
           if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
-          if (owed) this.restartForAccount(spec.id, owed);
+          // A text is from an older Catervas.
+          if (owed) this.restartForAccount(spec.id, owed.startsWith("[") ? (JSON.parse(owed) as string[]) : owed);
           // A connection that the person changed before it was reached.
           const changed = late ? this.restartWhenIdle.get(spec.id) : undefined;
           if (changed) void this.restartToConnect(spec.id, changed).catch(() => undefined);
@@ -5428,6 +5652,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.record(agentId);
     const client = this.client(agentId);
     const settings = this.sessionSettings(record);
+    // A mode that somebody chose stays with the thread. The one that Catervas or the program starts in is not noted.
+    const modeId = modeIn(record.options)?.id ?? getAdapter(record.spec.harness.id)?.askMode?.option;
+    let chosenMode = modeId === undefined ? undefined : typeof record.spec.settings[modeId] === "string" ? settings[modeId] : undefined;
+    const replaced = choices.inPlaceOf === undefined ? null : this.store.getSession(agentId, choices.inPlaceOf);
+    if (replaced && modeId !== undefined) {
+      const mode = this.threadSettings(record, replaced.id)[modeId] ?? this.modeLeftByHarness(agentId, replaced.id)?.find((option) => option.id === modeId)?.value;
+      if (mode) settings[modeId] = chosenMode = mode;
+    }
     // The options are learnt from the harness, so the very first conversation may not know them yet.
     if (choices.effort !== undefined) this.withEffort(record, settings, choices.effort);
     const modelKnown = choices.model !== undefined && this.withChoice(record, settings, "model", choices.model);
@@ -5466,7 +5698,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let options = opened.options;
     const initial = options?.find(isModelOption);
     const saved = settings[initial?.id ?? "model"];
-    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved);
+    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved, namedModel(record.spec.harness.id, this.homeReader(agentId)));
     if (!modelKnown && requested !== undefined && requested !== initial?.value && initial?.choices.some(item => item.value === requested)) {
       const reply = (await client
         .request("session.setOption", { sessionId: harnessSessionId, configId: initial.id, value: requested })
@@ -5488,8 +5720,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The newest conversation opens with the agent's own choices. One opened with
     // an effort of its own leaves the options shown for the agent as they were,
     // so that the agent does not seem to have been set to that effort.
-    this.liveState(agentId).changedByHarness.clear();
-    if (Array.isArray(options) && options.length > 0 && ((choices.effort === undefined && choices.model === undefined) || record.options.length === 0)) {
+    if (Array.isArray(options) && options.length > 0 && ((choices.effort === undefined && choices.model === undefined && !replaced) || record.options.length === 0)) {
       this.store.setOptions(agentId, options);
       this.changed(agentId);
     }
@@ -5518,10 +5749,51 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     this.noteThreadChoices(record, session.id, options);
+    if (modeId !== undefined && chosenMode !== undefined) this.store.setSessionChoice(agentId, id, modeId, chosenMode);
     this.liveState(agentId).sessions.set(harnessSessionId, session.id);
     this.liveState(agentId).awake.set(session.id, Date.now());
     this.threadNews.add(agentId, session.id);
     return this.views.sessionView(record, session);
+  }
+
+  private readonly learning = new Map<string, Promise<AgentView>>();
+
+  /**
+   * Learn the modes, the models and the efforts of a running agent that opened no thread yet, so that the person can
+   * choose before the first message. The program says them only when a conversation opens, so one is opened and
+   * closed at once. It is no thread: nobody wrote in it, and the program keeps no record of it.
+   */
+  learnOptions(agentId: string): Promise<AgentView> {
+    const going = this.learning.get(agentId);
+    if (going) return going;
+    const learn = (async () => {
+      const record = this.record(agentId);
+      const live = this.live.get(agentId);
+      if (record.state !== "running" || !live?.client || record.options.length > 0) return this.get(agentId);
+      const client = live.client;
+      let opened: { sessionId: string; options?: HarnessOption[] };
+      try {
+        opened = await this.threadRest.open(() => client.request("session.new", { settings: this.sessionSettings(record), conversation: newId("ses") }));
+      } catch {
+        // The first thread meets the same fault, and says it to the person.
+        return this.get(agentId);
+      }
+      live.deleted.add(opened.sessionId);
+      if (live.canRest) void client.request("session.rest", { sessionId: opened.sessionId }, REST_TIMEOUT_MS).catch(() => undefined);
+      // A thread that opened in the meantime said the same.
+      if (this.record(agentId).options.length === 0 && Array.isArray(opened.options) && opened.options.length > 0) {
+        const { id: program } = record.spec.harness;
+        this.store.setOptions(agentId, opened.options.map((option) => {
+          if (!isModelOption(option)) return option;
+          const saved = record.spec.settings[option.id];
+          const model = startingModel(program, option.choices, typeof saved === "string" ? saved : undefined, namedModel(program, this.homeReader(agentId)));
+          return option.choices.some((choice) => choice.value === model) ? { ...option, value: model! } : option;
+        }));
+      }
+      return this.changed(agentId);
+    })().finally(() => this.learning.delete(agentId));
+    this.learning.set(agentId, learn);
+    return learn;
   }
 
   /**
@@ -5572,7 +5844,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const ofRun = this.store.runSession(agentId, session.id) !== null && record.options.length > 0;
       if (Array.isArray(loaded.options) && loaded.options.length > 0 && !ofRun) {
         this.store.setOptions(agentId, this.keepAgentChoices(record, loaded.options));
-        this.noteHarnessChoices(record, this.liveState(agentId), loaded.options);
       }
       this.noteThreadChoices(record, session.id, loaded.options);
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
@@ -5662,7 +5933,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     } finally {
       const left = this.delivering.get(key)! - 1;
       if (left > 0) this.delivering.set(key, left);
-      else this.delivering.delete(key);
+      else {
+        this.delivering.delete(key);
+        this.restartIfQuiet(message[0]);
+      }
     }
   }
 
@@ -5774,6 +6048,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     await this.checkModel(record, session);
+    await this.checkMode(session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
     const send = () => this.sendToRunner(agentId, session.harnessSessionId, sent, automatic);
     await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
@@ -5820,6 +6095,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (text.trim() === "" && uploads.length === 0) throw new CatervasError(400, "Write a message to send.");
     const sent = await this.withFiles(record.spec, text, this.uploads.claim(agentId, uploads));
     await this.checkModel(record, stored);
+    await this.checkMode(stored);
     let answer: { outcome?: SteerOutcome } | undefined;
     try {
       answer = await this.client(agentId).request("session.steer", { sessionId: stored.harnessSessionId, text: sent });
@@ -6627,7 +6903,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       deleted: new Set(),
       ackPending: false,
       commands: [],
-      changedByHarness: new Map(),
       threadOptions: new Map(),
       remoteCommands: new RemoteCommands((id) => this.eventsOfCall(agentId, id)),
       lastToolCall: new Map(),
@@ -6647,13 +6922,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const stored of this.store.recentEventsOfType(agentId, "commands.update", 1)) {
       this.track(agentId, live, stored);
     }
-    // A mode the harness moved to by itself, so that the mode in effect is still
-    // shown after Catervas itself has restarted.
     const record = this.store.getAgent(agentId);
     // An agent that went on while Catervas was away still has its threads open.
     if (record?.epoch) for (const session of this.store.listSessions(agentId)) if (session.epoch === record.epoch) live.awake.set(session.id, session.lastActiveAt ?? session.createdAt);
-    const left = this.modeLeftByHarness(agentId);
-    if (record && left) this.noteHarnessChoices(record, live, left);
     this.live.set(agentId, live);
     // A question Catervas asked before it last stopped can no longer be answered:
     // whoever was waiting for the answer is gone. It is closed, unanswered. An agent
@@ -6797,18 +7068,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.store.maxSeq(agentId) - this.store.seqOffset(agentId);
   }
 
-  /** Remember which of the harness's modes now differ from the agent's own choice, so the dashboard shows the one in effect. */
-  private noteHarnessChoices(record: AgentRecord, live: Live, options: HarnessOption[]): void {
-    for (const option of options) {
-      if (option.category !== "mode") continue;
-      const chosen = record.spec.settings[option.id];
-      if (typeof chosen === "string" && chosen !== option.value) live.changedByHarness.set(option.id, option.value);
-      else live.changedByHarness.delete(option.id);
-    }
-  }
-
   /**
-   * A thread's options as the harness reports them, with the agent's own model and effort kept in place of the
+   * A thread's options as the harness reports them, with the agent's own mode, model and effort kept in place of the
    * thread's: the agent's choice, or else the value the agent showed before. What one thread runs on is not what a
    * new thread opens with.
    */
@@ -6830,10 +7091,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (stored.event.type === "options.update" && stored.sessionId !== null) {
       const record = this.store.getAgent(agentId);
       if (record) {
-        // A thread's model and effort are that thread's own, so the agent keeps showing its own for new threads.
+        // A thread's mode, model and effort are that thread's own, so the agent keeps showing its own for new threads.
         this.store.setOptions(agentId, this.keepAgentChoices(record, stored.event.options));
-        this.noteHarnessChoices(record, live, stored.event.options);
-        if (this.store.getSession(agentId, stored.sessionId)) this.noteThreadChoices(record, stored.sessionId, stored.event.options);
+        if (this.store.getSession(agentId, stored.sessionId)) {
+          this.noteModeOfHarness(record, stored.sessionId, stored.event.options);
+          this.noteThreadChoices(record, stored.sessionId, stored.event.options);
+        }
       }
     }
     const report = stored.event.type === "model.report" ? stored.event.model :
@@ -6876,10 +7139,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (news) this.notices.onEvent(agentId, news);
     this.allowCatervasTool(agentId, stored);
     // A restart that was waiting for the agent's task to end can happen now.
-    const waiting = this.restartWhenIdle.get(agentId);
-    if (waiting && live.busy.size === 0 && waitingSessions(live, Date.now()).length === 0) {
-      void this.restartToConnect(agentId, waiting).catch(() => undefined);
-    }
+    this.restartIfQuiet(agentId);
   }
 
   /**

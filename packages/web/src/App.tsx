@@ -1,3 +1,4 @@
+import { RestartDialog, RestartNotice } from "./RestartNotice";
 import {
   ChevronRight,
   LoaderCircle,
@@ -283,6 +284,7 @@ export function App() {
       <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"} ${railHidden && !noRail ? "sidebar-hidden" : ""}`}>
         <ConnectionLine state={state} />
         <UpdateNotice />
+        <RestartDialog />
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
@@ -327,7 +329,6 @@ export function App() {
             skills={state.skills}
             skillCatalog={state.skillCatalog}
             github={state.github}
-            restartWaiting={state.restartWaiting}
             sessions={state.sessions}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
@@ -364,7 +365,6 @@ export function App() {
             events={state.events[agent.id] ?? []}
             skills={state.skills}
             skillCatalog={state.skillCatalog}
-            restartWaiting={state.restartWaiting[agent.id] === true}
             tab={agentTab}
             onTab={(tab) => store.showAgentTab(tab)}
             onBack={() => setNarrow("list")}
@@ -618,13 +618,11 @@ function AgentPage({
   events,
   skills,
   skillCatalog,
-  restartWaiting,
   tab,
   onTab: setTab,
   onBack,
 }: {
   onBack: () => void;
-  restartWaiting: boolean;
   skills: SkillInfo[];
   skillCatalog: SkillCatalogEntry[];
   /** The open tab, kept by the page above so Settings can lead to the Skills tab. */
@@ -755,13 +753,14 @@ function AgentPage({
           </div>
         </header>
 
+        <RestartNotice agent={agent} />
         <div ref={tabPanel} id="agent-view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="flex min-h-0 flex-1 flex-col">
           {tab === "jobs" && !agent.group ? (
             <AgentJobsView agent={agent} agents={[agent]} />
           ) : tab === "terminal" ? (
             <Terminal agent={agent} />
           ) : tab === "customize" ? (
-            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} />
+            <CustomizePage agent={agent} onOpenSkills={() => setTab("skills")} />
           ) : tab === "claude-connectors" && agent.claudeConnectors ? (
             <ClaudeConnectors key={agent.id} agent={agent} />
           ) : tab === "chatgpt-connectors" && agent.chatgptConnectors ? (
@@ -769,7 +768,7 @@ function AgentPage({
           ) : tab === "loops" ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (
-            <SkillsPage key={agent.id} agent={agent} shelf={skills} catalog={skillCatalog} restartWaiting={restartWaiting} />
+            <SkillsPage key={agent.id} agent={agent} shelf={skills} catalog={skillCatalog} />
           ) : (
             <>
               {/* On a phone, and beside two sidebars on a small screen, the header has no room for the conversation, so it keeps its own bar there. */}
@@ -804,11 +803,9 @@ const TAB_LABELS = AGENT_TAB_LABELS;
  */
 function CustomizePage({
   agent,
-  restartWaiting,
   onOpenSkills,
 }: {
   agent: AgentView;
-  restartWaiting: boolean;
   onOpenSkills: () => void;
 }) {
   const state = useCatervas();
@@ -829,7 +826,6 @@ function CustomizePage({
       confirmDelete={ask.confirmDelete}
       toolchains={state.toolchains}
       github={state.github}
-      restartWaiting={restartWaiting}
       onOpenSkills={onOpenSkills}
     />
   );

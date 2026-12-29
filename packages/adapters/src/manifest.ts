@@ -103,6 +103,8 @@ export const HarnessManifest = z.object({
       value: z.string(),
       /** The choices in which the harness acts without asking anyone. */
       neverAsks: z.array(z.string()).optional(),
+      /** All its choices, the one that lets the agent do least by itself first. See HarnessAdapter.askMode. */
+      order: z.array(z.string()).optional(),
     })
     .optional(),
   /** The effort levels a job's run can be given. See HarnessAdapter.effort. */

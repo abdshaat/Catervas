@@ -49,6 +49,8 @@ You cannot move an agent into a workspace later, and only agents in a workspace 
 
 [Workspaces](/guide/workspaces#several-agents-in-one-workspace) explains what the agents of one workspace share.
 
+The menu shows a name for the agent, made from the name of the workspace. You can change it there, and also later.
+
 If the program that you want is not in the list, it is not installed or Catervas cannot find it. Run `scripts/catervas.sh doctor` to see why.
 
 ## 2. Choose where it runs
@@ -71,7 +73,7 @@ Catervas makes the copy one time only. What the agent learns or changes after th
 
 ## 4. Give it a model
 
-The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. For Gemini, paste a Gemini API key from Google AI Studio. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
+The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. The box there also says where the agent runs, when that is this computer. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. For Gemini, paste a Gemini API key from Google AI Studio. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
 
 ## 5. Talk to it
 

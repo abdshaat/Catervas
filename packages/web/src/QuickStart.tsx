@@ -319,6 +319,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
                   {WORDS.button(program)}
                 </Button>
                 <p className="text-[12px] text-balance text-ink-3">{WORDS.after(program)}</p>
+                <p className="text-[12px] text-balance text-ink-3">{WORDS.where}</p>
               </div>
             )
           )}

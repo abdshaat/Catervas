@@ -78,6 +78,8 @@ export const QUICK_WORDS = {
   after: (program: StartProgram) =>
     program.plan === "google" ? "Next, enter your Gemini API key from Google AI Studio. Your first message stays in the chat until you send it." :
     `${program.prepare === "install" ? `Catervas installs ${program.program} from ${program.maker}. Then your` : program.prepare === "update" ? `Catervas updates ${program.program}. Then your` : "Your"} browser opens, and you approve there. Your agent thinks with your own ${program.name} plan.`,
+  /** Under that: this page asks for no place, so it says which one the agent gets. */
+  where: "Your agent runs on this computer as you, so it can read your files. You can make other agents that run in a container.",
   steps: {
     prepare: (program: Pick<StartProgram, "prepare" | "program">) =>
       program.prepare === "install" ? `Install ${program.program}` : program.prepare === "update" ? `Update ${program.program}` : "Prepare your agent",

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PhoneJob, PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
 import { phoneConnections, artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
 import { LEFT, queueOf } from "../phoneQueue";
-import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread, type Waiting } from "../phoneWords";
+import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, waitingWords, whenWords, type PhoneThread, type Waiting } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
@@ -34,6 +34,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
   if (!agent) return <PlaceOf title="Agent">{away ? <Away /> : loaded ? <Calm title="This agent is not here" words={`It was deleted, or it left ${computer}.`} /> : <Spinner />}</PlaceOf>;
   const runs = agent.state === "running" || agent.state === "starting";
   const trouble = agent.retired ?? agent.error;
+  const waiting = waitingWords(agent);
   return (
     <>
       <Bar title={agent.name} below={online ? agentState(agent).words : <Connection />}>
@@ -46,6 +47,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
         <div className="d-column">
           <Problem />
           {away && <Away />}
+          {waiting !== null && <p className="d-trouble">{waiting}</p>}
           {trouble && (
             <p className="d-trouble">
               <Icon name="alert" size={20} />
