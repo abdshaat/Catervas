@@ -76,7 +76,7 @@ A rule assigns an agent to pull requests into one branch. For example, a rule fo
 
 Each repository has its own rules. For example, select `development` for `catervas/website` and `dev/docs` for `catervas/docs`. Each rule can use a different agent. The form keeps the branch and instructions separate for each repository.
 
-Warning: Check the repository and model costs before you add a rule. Each new revision can send code to your model provider and incur charges. This includes drafts and contributions from forks.
+Warning: Check the repository and model costs before you add a rule. Both locations send code, pull request text and selected issue text to your model provider. Drafts, contributions from forks and edits to the title or description can also incur charges.
 
 1. In **Settings**, select **Code review**.
 2. Choose the workspace and a connected repository.
@@ -87,6 +87,14 @@ Warning: Check the repository and model costs before you add a rule. Each new re
 7. Choose **This computer** or **GitHub Actions**.
 
 The agent uses a separate review profile. It reads code as text and cannot run commands from the pull request. Reviews do not use the agent’s chat history, connected services or personal subscriptions.
+
+### Give the reviewer the purpose of the change
+
+Explain the expected result in the title or description of the pull request. For example, “An order of exactly 40 units qualifies for the discount.” A test for that case also helps. Put rules that apply to every pull request for this branch in **Review instructions**.
+
+To include requirements from an issue, write `Fixes #42` in the description or use the GitHub issue link. Catervas reads up to three issues in the same repository. It does not follow links inside an issue. If GitHub denies access, the summary tells you that some issues were unavailable. No additional setup is necessary for a review without issues.
+
+Catervas uses the first 6,000 characters of the description and up to 2,000 characters from each issue description. A change to the title or the part of the description that Catervas reads starts a new review. An edit to an issue alone does not start a review.
 
 You can also ask an agent in a conversation. Name each repository and target branch, the reviewer, the provider and the model. For example, “Assign Willow to review pull requests into `development` in `catervas/website` and `dev/docs` in `catervas/docs`. Use OpenAI and `gpt-5-mini` on this computer.” Unless you gave the agent full access, Catervas asks for approval for each rule.
 
@@ -124,11 +132,18 @@ Each workflow contains the review code from the day you added the rule. To use n
 
 The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
 
-The reviewer skips minor suggestions and style preferences. A second pass checks each claim against the changed line. It can reject a report, but it cannot add a new one. Catervas checks that the evidence matches the code. Each review shows at most three distinct issues, with the most serious first. If the reviewer confirms more, the summary gives the total.
+The reviewer skips minor suggestions and style preferences. A second pass checks each claim against the changed line and looks for evidence that disproves it. It can reject a report, but it cannot add a new one. Catervas checks that the evidence matches the code. Each review shows at most three distinct issues, with the most serious first. The check shows any additional confirmed issues.
 
 After a new commit, Catervas checks the 100 most recent line comments. If the same reviewer already wrote the same comment on that line, Catervas keeps the original comment. The check still reports the issue.
 
-A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The reviewer reads the changes and selected context. It can also read excerpts from up to four tests on the target branch that match the changed file names. It does not run tests.
+A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The summary tells you which extra sources the reviewer used. It does not run tests.
+
+The reviewer reads the changes and can also use the following sources.
+
+- The first 4,000 characters of `AGENTS.md` at the root of the target branch.
+- Code near the edits in up to 12 files, with a total limit of 32,000 characters.
+- Excerpts from up to four tests and three unchanged files that the JavaScript or TypeScript code imports.
+- Original code near suspected defects in up to four files, from the last common commit of the two branches.
 
 If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.
 
