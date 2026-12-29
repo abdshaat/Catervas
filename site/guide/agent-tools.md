@@ -4,7 +4,7 @@ description: The tools that Catervas gives an agent in a workspace, grouped by t
 
 # Workspace tools
 
-Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`.
+Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`. An agent that you let make agents gets a third connection, `catervas-agents`.
 
 This page lists the tools, so that a person knows what an agent can do and an agent knows which tool fits a request. Each tool's own description, which the agent reads when it looks the tool up, gives the full details.
 
@@ -23,6 +23,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A reviewer for pull requests | `list_code_reviews` and `save_code_review` for each repository and target branch |
+| A new agent for one job | `save_agent`, in an agent that the person lets make agents |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
 
 ## catervas-workspace
@@ -170,3 +171,13 @@ The board, its cards, epics and the software factory left Catervas. Their tools 
 | `finish_step` | Reports that a step of a job is finished, with its result. Only in a run of a job. |
 | `save_loop` | Writes or changes a loop on the agent's Loops tab. The person starts it. |
 | `list_loops` | Lists the agent's loops and how each stands. |
+
+## catervas-agents
+
+Only an agent with [Can make agents](/guide/first-agent#let-an-agent-make-other-agents) switched on gets this connection. It is off for each new agent, so it adds no text to the requests of the others.
+
+| Tool | What it does |
+| --- | --- |
+| `read_agents` | Lists the agents of the workspace, with the program, the state and the purpose of each. It reads one agent in full, and it tells which requests still wait for the person. |
+| `find_agent_parts` | Finds the installed programs with their known models, the ecosystems, and the skills that fit given words. |
+| `save_agent` | Makes an agent for one job, or changes one that was made this way. It sets the role, the ecosystem, the skills, the connectors, a loop, the model, the effort, the kinds of tools that the agent goes without, and the approvals. Catervas asks the person first, except when the calling agent has full access. |

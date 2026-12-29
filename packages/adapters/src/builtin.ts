@@ -53,6 +53,13 @@ const MANIFESTS: HarnessManifestInput[] = [
         description: "What this agent is told at the start of every conversation.",
       },
       {
+        // Written by packages/daemon/src/agent-profile.ts, which also names it in the settings file.
+        path: "{{profile}}/.claude/agents/catervas-role.md",
+        label: "Role",
+        description: "Who this agent is and how it works. It takes the place of Claude Code's own instructions for programmers.",
+        onlyIfThere: true,
+      },
+      {
         path: "{{profile}}/.claude/settings.json",
         label: "Settings",
         description: "Claude Code's own settings file for this agent.",
@@ -222,6 +229,13 @@ const MANIFESTS: HarnessManifestInput[] = [
     skillsDir: "{{profile}}/.gemini/antigravity-cli/skills",
     files: [
       { path: "{{profile}}/.gemini/GEMINI.md", label: "Instructions", description: "Instructions for every Gemini thread." },
+      {
+        // Written by packages/daemon/src/agent-profile.ts. Antigravity CLI cuts a longer file at some 24,000 bytes.
+        path: "{{profile}}/.gemini/config/rules/catervas-role.md",
+        label: "Role",
+        description: "Who this agent is and how it works.",
+        onlyIfThere: true,
+      },
       {
         path: "{{profile}}/.gemini/antigravity-cli/settings.json",
         label: "Settings",

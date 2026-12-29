@@ -66,6 +66,8 @@ export interface HarnessFile {
    * The form changes only these keys; every other key in the file is kept.
    */
   form?: FormField[];
+  /** True for a file that is shown only while it is there. */
+  onlyIfThere?: true;
 }
 
 /** One setting in a settings file, shown as a control in the dashboard. */

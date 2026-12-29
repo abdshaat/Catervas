@@ -33,7 +33,7 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Catervas offers to install the program if necessary. Gemini needs a Google AI Studio key and runs outside Docker.
 - Each conversation with an agent is a thread. The agent records each request of the person, and a thread is settled when every request is finished. A request that changes code settles only when its pull request is merged.
 - Each project gets a workspace. A workspace keeps its own GitHub account, skills, pages, threads and agents. Nothing from one workspace reaches another.
-- A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and its own connections to services. Use `hand_to_agent` to give another agent in the workspace a task in a separate thread.
+- A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and its own connections to services. Use `hand_to_agent` to give another agent in the workspace a task in a separate thread. If you have the tool `save_agent`, the person lets you make agents for one job each.
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
 - Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/abdshaat/Catervas). They start it with `scripts/start.sh`. There is no other way to install it.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.

@@ -1,8 +1,9 @@
 /**
- * The inventory of the system tools an agent is given: for every tool the workspace and jobs connections expose,
+ * The inventory of the system tools an agent is given: for every tool the workspace, jobs and agents connections expose,
  * which part of Catervas owns it and what it is for. It is read from the tools themselves, so a tool cannot be added
  * without an owner.
  */
+import { AGENTS_TEXT } from "../src/agents-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
 import type { McpTool } from "../src/mcp-server.js";
 import { REMOVED_TOOLS, workspaceTools } from "../src/workspace-mcp.js";
@@ -10,7 +11,7 @@ import { REMOVED_TOOLS, workspaceTools } from "../src/workspace-mcp.js";
 export interface ToolEntry {
   name: string;
   /** The connection that offers it. */
-  connection: "catervas-workspace" | "catervas-jobs";
+  connection: "catervas-workspace" | "catervas-jobs" | "catervas-agents";
   /** The part of Catervas that owns it. */
   owner: string;
   /** What it is for: the first sentence of its own description. */
@@ -21,6 +22,8 @@ const OWNERS: readonly [RegExp, string][] = [
   [/_request(s)?$|^hand_to_agent$/, "Threads"],
   // Documents and design systems, through one set of tools (plan "Artifacts", 19 December 2026).
   [/artifact/, "Artifacts"],
+  // Agents that an agent makes for one job (owner, 29 December 2026).
+  [/^(read_agents|find_agent_parts|save_agent)$/, "Agents"],
   // Pages and lessons for agents, in the Context center (owner, 20 December 2026).
   [/guide|context_change/, "Context center"],
   [/design_system/, "Design System"],
@@ -42,6 +45,7 @@ export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
     ...workspaceTools().map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
+    ...AGENTS_TEXT.tools.map((tool) => ({ tool, connection: "catervas-agents" as const })),
   ];
   return exposed.map(({ tool, connection }) => ({ name: tool.name, connection, owner: ownerOf(tool.name), purpose: firstSentence(tool.description) }));
 }

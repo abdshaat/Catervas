@@ -107,6 +107,8 @@ export class ManagerViews {
       approvals: spec.approvals,
       autostart: spec.autostart,
       jobsOnly: spec.jobsOnly === true,
+      ...(spec.makesAgents === true && { makesAgents: true as const }),
+      ...(spec.made && { made: { by: spec.made.by, at: spec.made.at, purpose: spec.made.purpose } }),
       ...(this.host.offersClaudeConnectors(spec) && { claudeConnectors: true as const }),
       ...(this.host.offersChatGptConnectors(spec) && { chatgptConnectors: true as const }),
       skills: spec.skills,
