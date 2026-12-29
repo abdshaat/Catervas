@@ -6,13 +6,13 @@
 
 /** How long a card is there before it takes an answer. */
 const DRAWN_MS = 500;
-/** How long the cards rest after an answer, or after one of them moved. */
+/** How long all cards rest after an answer, and how long one rests after it moved. */
 const MOVED_MS = 1_500;
 /** While a page opens, its cards find their place. */
 export const OPENS_MS = 1_000;
 
 export interface Rests {
-  /** An answer was given, its card just left, or a card moved without the person. */
+  /** An answer was given, or its card just left. For the rests of one card: it moved without the person. */
   begin(now?: number): void;
   /** Calls each time that they begin to rest, until the function that it gives back is called. */
   heard(hear: () => void): () => void;
@@ -35,5 +35,5 @@ export function makeRests(): Rests {
   };
 }
 
-/** One for the whole page, because the next card can be in another list. */
+/** One for the whole page, because the next card can be in another list. Each card has its own besides, for its moves. */
 export const rests = makeRests();

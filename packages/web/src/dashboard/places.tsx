@@ -134,7 +134,7 @@ function WaitingHere() {
         const answer = said.find(({ key }) => key === each.key);
         if (answer)
           return (
-            <Done key={each.key} no={answer.no}>
+            <Done key={each.key} no={answer.no} fresh>
               <span className="d-done-words">{answer.words}</span>
               {answer.about && <code>{answer.about}</code>}
               <small>{answer.title}</small>
@@ -143,7 +143,7 @@ function WaitingHere() {
         // Answered somewhere else, or the agent took it back.
         if (!waits)
           return (
-            <Done key={`${each.key} left`} no quiet>
+            <Done key={`${each.key} left`} no>
               <span className="d-done-words">{LEFT}</span>
               <small>{titleOf(each)}</small>
             </Done>

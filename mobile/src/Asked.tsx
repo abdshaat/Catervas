@@ -1,29 +1,35 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View, type LayoutChangeEvent } from "react-native";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { plainPageNames } from "../../packages/web/src/markdownLogic";
-import { OPENS_MS, rests } from "../../packages/web/src/phoneRest";
+import { makeRests, OPENS_MS, rests } from "../../packages/web/src/phoneRest";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
 import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "./words";
 
+/** The rests of the card that the answers are in, after a move of that card. The other cards take answers meanwhile. */
+const OwnRests = createContext(rests);
+
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, children }: { head?: ReactNode; children: ReactNode }) {
   const colours = useColours();
+  const [ownRests] = useState(makeRests);
   const place = useRef<{ y: number; drawnAt: number } | null>(null);
   // In a list, what leaves above the card moves it under a finger. In a thread it stands at the end.
   const placed = ({ nativeEvent }: LayoutChangeEvent) => {
     const { y } = nativeEvent.layout;
-    if (head && place.current && Math.abs(y - place.current.y) > 4 && Date.now() - place.current.drawnAt > OPENS_MS) rests.begin();
+    if (head && place.current && Math.abs(y - place.current.y) > 4 && Date.now() - place.current.drawnAt > OPENS_MS) ownRests.begin();
     place.current = { y, drawnAt: place.current?.drawnAt ?? Date.now() };
   };
   return (
     <View onLayout={placed} style={{ marginHorizontal: 16, marginBottom: 12, paddingTop: head ? 6 : 16, paddingBottom: 16, borderRadius: 12, borderWidth: 1, borderColor: colours.line, backgroundColor: colours.raised }}>
       {head}
-      <View style={{ paddingHorizontal: 16 }}>{children}</View>
+      <View style={{ paddingHorizontal: 16 }}>
+        <OwnRests.Provider value={ownRests}>{children}</OwnRests.Provider>
+      </View>
     </View>
   );
 }
@@ -41,24 +47,26 @@ function Asks({ children }: { children: string }) {
 
 /** Whether a card still rests, which its dim answers show, and whether it takes an answer now. */
 function useRests() {
+  const own = useContext(OwnRests);
   const [drawnAt] = useState(Date.now);
   const [dim, setDim] = useState(true);
+  const leftNow = () => Math.max(rests.left(drawnAt), own.left(drawnAt));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       clearTimeout(timer);
-      const left = rests.left(drawnAt);
+      const left = leftNow();
       setDim(left > 0);
       if (left > 0) timer = setTimeout(look, left);
     };
     look();
-    const gone = rests.heard(look);
+    const gone = [rests.heard(look), own.heard(look)];
     return () => {
       clearTimeout(timer);
-      gone();
+      for (const stop of gone) stop();
     };
   }, []);
-  return { dim, takes: () => rests.left(drawnAt) === 0 };
+  return { dim, takes: () => leftNow() === 0 };
 }
 
 /** An action that waits for the person's yes. The agent's program gives the answers and their words. */

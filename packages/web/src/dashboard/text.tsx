@@ -90,9 +90,12 @@ const MOST_STAYING = 16;
 /** The first column, which names the rows, stays in sight while the others move. */
 function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {
   const letters = columnLetters(block);
-  const cell = (at: number) => ({ minWidth: `calc(${letters[at]} * 0.56em + 24px)`, ...(block.align[at] && { textAlign: block.align[at] }) });
+  const names = (letters[0] ?? 0) <= MOST_STAYING;
+  const room = (at: number) => `${letters[at]} * 0.56em + 24px`;
+  // Beside a first column that stays, no other one is wider than the rest of a phone's screen. Its start stays in sight.
+  const cell = (at: number) => ({ minWidth: names && at > 0 ? `min(${room(at)}, 100vw - 40px - (${room(0)}))` : `calc(${room(at)})`, ...(block.align[at] && { textAlign: block.align[at] }) });
   return (
-    <div className="d-md-table" data-sideways data-names={(letters[0] ?? 0) <= MOST_STAYING || undefined} tabIndex={0} onScroll={({ currentTarget }) => currentTarget.toggleAttribute("data-moved", currentTarget.scrollLeft > 2)}>
+    <div className="d-md-table" data-sideways data-names={names || undefined} tabIndex={0} onScroll={({ currentTarget }) => currentTarget.toggleAttribute("data-moved", currentTarget.scrollLeft > 2)}>
       <table>
         <thead>
           <tr>

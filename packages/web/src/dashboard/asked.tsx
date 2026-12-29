@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
 import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords, type ToolItem } from "../phoneWords";
-import { OPENS_MS, rests } from "../phoneRest";
+import { makeRests, OPENS_MS, rests } from "../phoneRest";
 import { stepLine } from "../phoneSteps";
 import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
@@ -13,9 +13,14 @@ import { Button, Dot, Icon, Spinner } from "./parts";
 import { askedGiven, readStep } from "./reading";
 import { Text } from "./text";
 
+/** The rests of the card that the answers are in, after a move of that card. The other cards take answers meanwhile. */
+const OwnRests = createContext(rests);
+
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, label, children }: { head?: ReactNode; label: string; children: ReactNode }) {
   const card = useRef<HTMLElement>(null);
+  const [ownRests] = useState(makeRests);
+  const inList = head !== undefined;
   // What comes in or leaves above the card can move it under a finger. The person moves it only with the page.
   useEffect(() => {
     const own = card.current!;
@@ -23,8 +28,10 @@ export function AskCard({ head, label, children }: { head?: ReactNode; label: st
     if (!field) return;
     const drawnAt = Date.now();
     const place = () => {
-      const seen = own.getBoundingClientRect().top;
-      return { seen, onPage: seen - field.getBoundingClientRect().top + field.scrollTop };
+      const { top: seen, bottom } = own.getBoundingClientRect();
+      const view = field.getBoundingClientRect();
+      const middle = view.top + view.height / 2;
+      return { seen, onPage: seen - view.top + field.scrollTop, read: seen <= middle && bottom >= middle };
     };
     let at = place();
     let waits = 0;
@@ -33,10 +40,15 @@ export function AskCard({ head, label, children }: { head?: ReactNode; label: st
       waits = 0;
       if (!own.isConnected) return;
       const now = place();
-      if (Date.now() - drawnAt > OPENS_MS && Math.abs(now.onPage - at.onPage) > 4 && Math.abs(now.seen - at.seen) > 4) rests.begin();
+      if (Date.now() - drawnAt > OPENS_MS && Math.abs(now.onPage - at.onPage) > 4 && Math.abs(now.seen - at.seen) > 4) ownRests.begin();
       at = now;
     };
-    const sizes = new ResizeObserver(() => (waits ||= requestAnimationFrame(look)));
+    const sizes = new ResizeObserver(() => {
+      // In a list, the card in the middle of the screen stays there when one above it leaves. After an answer of the
+      // person the next card moves up instead.
+      if (inList && at.read && own.isConnected && Date.now() - drawnAt > OPENS_MS && rests.left(Number.NEGATIVE_INFINITY) === 0) field.scrollTop += place().seen - at.seen;
+      waits ||= requestAnimationFrame(look);
+    });
     sizes.observe(own.parentElement!);
     const moved = () => void (waits === 0 && (at = place()));
     field.addEventListener("scroll", moved, { passive: true });
@@ -49,7 +61,9 @@ export function AskCard({ head, label, children }: { head?: ReactNode; label: st
   return (
     <section ref={card} className="d-ask" aria-label={label}>
       {head}
-      <div className="d-ask-body">{children}</div>
+      <div className="d-ask-body">
+        <OwnRests.Provider value={ownRests}>{children}</OwnRests.Provider>
+      </div>
     </section>
   );
 }
@@ -63,24 +77,26 @@ const Asks = ({ children }: { children: string }) => (
 
 /** Whether a card still rests, which its dim answers show, and whether it takes an answer now. */
 function useRests() {
+  const own = useContext(OwnRests);
   const [drawnAt] = useState(Date.now);
   const [dim, setDim] = useState(true);
+  const leftNow = () => Math.max(rests.left(drawnAt), own.left(drawnAt));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       clearTimeout(timer);
-      const left = rests.left(drawnAt);
+      const left = leftNow();
       setDim(left > 0);
       if (left > 0) timer = setTimeout(look, left);
     };
     look();
-    const gone = rests.heard(look);
+    const gone = [rests.heard(look), own.heard(look)];
     return () => {
       clearTimeout(timer);
-      gone();
+      for (const stop of gone) stop();
     };
   }, []);
-  return { dim, takes: () => rests.left(drawnAt) === 0 };
+  return { dim, takes: () => leftNow() === 0 };
 }
 
 /** The answer in words, whether it was a no, and the command or the file that it was about. */

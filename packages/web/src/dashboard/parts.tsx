@@ -136,11 +136,11 @@ export function Row({ title, before, detail, after, label, onPress }: { title: s
 }
 
 /** What the person answered, in the place where the question was. */
-export function Done({ children, no, quiet }: { children: ReactNode; no?: boolean; /** It is not from the person, so the page does not go to it. */ quiet?: boolean }) {
+export function Done({ children, no, fresh }: { children: ReactNode; no?: boolean; /** The person gave the answer just now, so the page goes to it. An old answer in a thread must not move the page. */ fresh?: boolean }) {
   const line = useRef<HTMLDivElement>(null);
-  // It is much lower than the card that it stands for. It stays in sight, so that the next card shows from its beginning.
+  // A fresh one is much lower than the card that it stands for. It stays in sight, so that the next card shows from its beginning.
   useLayoutEffect(() => {
-    if (!quiet) line.current!.scrollIntoView({ block: "nearest" });
+    if (fresh) line.current!.scrollIntoView({ block: "nearest" });
   }, []);
   return (
     <div ref={line} role="status" className="d-done" data-no={no || undefined}>
