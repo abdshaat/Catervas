@@ -1,7 +1,7 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { BookOpen, Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
-import type { AgentView, GroupView, WorkspaceThread } from "@catervas/daemon";
+import type { AgentView, GroupView, SessionView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ChatItem } from "./chatLogic";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
@@ -11,11 +11,12 @@ import { LOGOS } from "./logos";
 import { goneWords, itemCardLook, KIND_WORD, leftCatervas, useItemNow } from "./ChangedItemCard";
 import { ServiceLogo } from "./Catalog";
 import { SkillCard } from "./SkillCard";
+import { ChangesRows } from "./PullRequestChanges";
 import { store, useCatervas } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
 import { DetailPill, OtherPullRequests, RequestRow } from "./Threads";
-import { REASON_WORDS } from "./threadsLogic";
+import { REASON_WORDS, type conversationPulls } from "./threadsLogic";
 import { Button, SymbolTile } from "./ui";
 import { guidesOf } from "./workspaceItems";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
@@ -202,6 +203,10 @@ export function ChatPanel({
   overview,
   subagents = [],
   thread = null,
+  pulls = [],
+  branch,
+  openChanges = null,
+  onOpenChanges,
   openSubagent = null,
   onOpenSubagent,
   onClose,
@@ -218,6 +223,12 @@ export function ChatPanel({
    * 2026), or null while it is not known, as for an agent in no workspace.
    */
   thread?: WorkspaceThread | null;
+  /** The pull requests of the conversation, and the branch it pushed that has none yet. */
+  pulls?: ReturnType<typeof conversationPulls>;
+  branch?: SessionView["branch"];
+  /** The address of the pull request whose changes are open beside the chat. */
+  openChanges?: string | null;
+  onOpenChanges?: (url: string) => void;
   /** The one whose thread is open beside the chat. */
   openSubagent?: string | null;
   onOpenSubagent?: (id: string) => void;
@@ -272,6 +283,11 @@ export function ChatPanel({
               {thread.state.detail && <DetailPill detail={thread.state.detail} needsYou={thread.state.reason === "needs-you"} />}
             </p>
           )}
+        </Section>
+      )}
+      {(pulls.length > 0 || branch) && onOpenChanges && (
+        <Section title={pulls.length > 0 ? "Changed files" : "On GitHub"}>
+          <ChangesRows pulls={pulls} branch={branch} openUrl={openChanges} onOpen={onOpenChanges} />
         </Section>
       )}
       {subagents.length > 0 && onOpenSubagent && (

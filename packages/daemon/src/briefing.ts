@@ -23,13 +23,8 @@ export interface BriefingFacts {
   ports: { start: number; end: number } | null;
   /** The name of the workspace the agent belongs to, if any. */
   group: string | null;
-  /** The GitHub account git acts as, if any. */
+  /** The GitHub account git acts as, if any. Only an agent in no workspace reads it here: the others get it with their messages. */
   github: string | null;
-  /**
-   * The repositories, as "owner/name", the person chose for the agent to work on with that account. Left out or
-   * null when it may work on every repository the account reaches.
-   */
-  repositories?: string[] | null;
   /** The id of the agent's program, such as "claude-code", which connects it to outside services. */
   program: string;
   /** What Catervas once connected the agent to, before its own connectors left. */
@@ -224,24 +219,21 @@ export function briefing(facts: BriefingFacts): string {
       "  to your thread.",
     );
   }
-  if (facts.github) {
+  if (facts.group) {
+    // Nothing that can change while the agent runs: a program such as Claude Code keeps this text in its threads, so the
+    // account and the repositories come with the messages (github-note.ts).
+    add(
+      "- A note of Catervas at the end of a message says which GitHub account and repositories you have. The",
+      "  newest one holds, and read_workspace_overview says it too. When no note names an account, you have",
+      "  none. With an account, git and the `gh` command are signed in, so use `gh` to open pull requests.",
+      "  Never write a token into a file or into a remote's address.",
+    );
+  } else if (facts.github) {
     add(
       `- Git makes commits as the GitHub account ${facts.github}, and Catervas hands git the sign-in when it`,
       "  needs one. The `gh` command is signed in as the same account, so use it to open pull requests.",
       "  Never write a token into a file or into a remote's address.",
     );
-    if (facts.repositories && facts.repositories.length > 0) {
-      add(
-        `- The person connected these repositories for you to work on: ${facts.repositories.join(", ")}.`,
-        "  Catervas gives git and `gh` the sign-in only for them. If the work needs another repository, ask the",
-        "  person to connect it in Catervas, on the GitHub button at the top of the workspace's page.",
-      );
-    } else if (facts.repositories) {
-      add(
-        "- The person has connected no repositories for you yet, so git and `gh` get no sign-in. If the work",
-        "  needs one, ask the person to connect it in Catervas, on the GitHub button at the top of the workspace's page.",
-      );
-    }
   } else {
     add(
       "- You have no GitHub account. If the work needs one, ask the person to connect one in this",

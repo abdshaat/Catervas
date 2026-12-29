@@ -200,4 +200,41 @@ describe("what the list of conversations says about each one", () => {
     store.setSessionRemote(agent.id, session.id, { ...kept, pullRequest: { ...kept.pullRequest, checkedAt: 0 } });
     await eventually(session.id, (now) => now.pullRequest?.state === "merged");
   });
+
+  it("names a pushed branch that has no pull request yet, until it has one", async () => {
+    const session = await client.newSession(agent.id);
+    const shell = (command: string, output: string) => client.ask(agent.id, session.id, `shell-late ${JSON.stringify({ command, output })}`);
+    const pushed = (branch: string) => `remote: \nremote: Create a pull request for '${branch}' on GitHub by visiting:        \nremote:      https://github.com/catervas/site/pull/new/${branch}        \nremote: \n * [new branch]      ${branch} -> ${branch}`;
+    await shell("git push -u origin tax/france", pushed("tax/france"));
+    expect(await one(session.id)).toMatchObject({ pushed: true, pullRequest: null, branch: { name: "tax/france", url: "https://github.com/catervas/site/pull/new/tax/france" } });
+    // The next push to the same branch says nothing about a pull request.
+    await shell("git push", "   1a2b3c4..5d6e7f8  tax/france -> tax/france");
+    expect((await one(session.id)).branch?.name).toBe("tax/france");
+    await shell("gh pr create --fill", "https://github.com/catervas/site/pull/21");
+    expect(await one(session.id)).toMatchObject({ pullRequest: { number: 21 } });
+    expect((await one(session.id)).branch).toBeUndefined();
+    // A branch that the agent deleted again waits for nothing.
+    await shell("git push -u origin try", pushed("try"));
+    expect((await one(session.id)).branch?.name).toBe("try");
+    await shell("git push origin --delete try", "To https://github.com/catervas/site.git\n - [deleted]         try");
+    expect((await one(session.id)).branch).toBeUndefined();
+  });
+
+  it("finds the pull request that somebody opened on GitHub for the pushed branch", async () => {
+    const account = await signInAs("catervas-finder");
+    const finder = await client.createAgent();
+    await client.call("PATCH", `/api/agents/${finder.id}`, { githubAccountId: account.id });
+    const session = await client.newSession(finder.id);
+    const now = async () => (await client.call<SessionView[]>("GET", `/api/agents/${finder.id}/sessions`)).find((each) => each.id === session.id)!;
+    await client.ask(finder.id, session.id, `shell-late ${JSON.stringify({ command: "git push -u origin menu", output: "remote: Create a pull request for 'menu' on GitHub by visiting:\nremote:      https://github.com/catervas/site/pull/new/menu" })}`);
+    expect((await now()).branch?.name).toBe("menu");
+    github.branchPulls.set("catervas/site:menu", { html_url: "https://github.com/catervas/site/pull/22", number: 22, state: "open", draft: false, created_at: new Date().toISOString() });
+    // What GitHub said is taken as true for a minute; the test does not wait that long.
+    const store = (client.daemon as unknown as { manager: { store: { setSessionRemote: Function; getSession: Function } } }).manager.store;
+    const kept = store.getSession(finder.id, session.id).remote;
+    store.setSessionRemote(finder.id, session.id, { ...kept, branch: { ...kept.branch, checkedAt: 0 } });
+    for (let tries = 0; tries < 100 && (await now()).pullRequest === null; tries++) await sleep(20);
+    expect(await now()).toMatchObject({ pullRequest: { number: 22, state: "open" } });
+    expect((await now()).branch).toBeUndefined();
+  });
 });
