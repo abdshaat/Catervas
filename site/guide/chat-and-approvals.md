@@ -82,6 +82,8 @@ Each attached file shows above the message box as a small chip. The chip shows a
 
 When you send, Catervas saves each file with that agent's own project files. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
 
+Catervas keeps attached files out of git, the program that sends code to GitHub. As a result, an attached contract or list of customers does not go to GitHub together with the code. If you want an attached file in the project, such as a logo, ask the agent to copy the file into the project.
+
 Most AI models cannot play a video. For a video, Catervas tells the agent to save still pictures from it and to look at those. The agent does this with **ffmpeg**, a free program for video. If ffmpeg is not on your computer, the agent tells you, and it installs ffmpeg only if you agree. Still pictures have no sound, so the agent possibly does not know what people say in the video.
 
 In the chat, your message shows the same chips under your words. You can send files with no text, and a message with no files works as before. If you attach a file but never send it, Catervas removes the file after a day.

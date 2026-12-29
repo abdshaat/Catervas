@@ -37,7 +37,7 @@ function attached(agent: AgentView): string[] {
   if (!fs.existsSync(folder)) return [];
   return fs
     .readdirSync(folder)
-    .flatMap((each) => fs.readdirSync(path.join(folder, each)).map((name) => path.join(folder, each, name)))
+    .flatMap((each) => fs.readdirSync(path.join(folder, each)).filter((name) => name !== ".gitignore").map((name) => path.join(folder, each, name)))
     .sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
 }
 
