@@ -25,7 +25,7 @@ beforeAll(async () => {
     if (signIn.status === "done") {
       await client.call("PATCH", "/api/groups/" + group.id, { githubAccountId: signIn.account!.id });
       await client.call("PUT", "/api/groups/" + group.id + "/repositories", { repositories: [rule.repository] });
-      agentId = (await client.createAgent({ groupId: group.id, name: "Reviewer", start: false })).id;
+      agentId = (await client.createAgent({ groupId: group.id, name: "Reviewer", approvals: "auto-all" })).id;
       return;
     }
     await sleep(30);
@@ -135,6 +135,70 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
     await client.call("PUT", route, { id, action: "retry" });
     await vi.waitFor(() => expect(reviews).toEqual(["1".repeat(40), "3".repeat(40)]));
     expect(await client.call("PUT", route, { id, action: "remove" })).toMatchObject({ rules: [] });
+  } finally {
+    request.mockRestore();
+  }
+});
+
+it("lets an agent select separate development branches and keeps identical pull numbers and commits apart", async () => {
+  const second = "catervas-agent/billing";
+  const group = route.slice(0, route.lastIndexOf("/"));
+  await client.call("PUT", group + "/repositories", { repositories: [rule.repository, second] });
+  const connector = (await client.connectors(agentId)).find(c => c.name === "catervas-workspace")!;
+  const tool = async (name: string, args: object = {}) => {
+    const response = await fetch(connector.url, {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json",
+        authorization: connector.headers.find(h => h.name === "Authorization")!.value },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const { result } = await response.json() as any;
+    if (result.isError) throw Error(result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const manager = client.daemon.manager;
+  const { github } = manager as unknown as { github: import("../src/github.js").GitHub };
+  if (!manager.modelCenter.read(agentId).sources.length) manager.modelCenter.addKey(agentId, { key: "sk-stand-in-for-review" });
+  const writes: string[] = [];
+  const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path, method = "GET") => {
+    if (path.startsWith("/user/installations")) return { installations: [
+      { account: { login: "catervas-agent" }, permissions: { checks: "write", pull_requests: "write", contents: "read" } },
+    ] };
+    const repo = path.startsWith("/repos/" + second + "/") ? second : rule.repository;
+    const target = repo === second ? "dev/billing" : "development";
+    const pull = { number: 7, state: "open", head: { sha: "a".repeat(40) }, base: { ref: target, sha: "b".repeat(40) }, changed_files: 1 };
+    if (method !== "GET") {
+      if (path.endsWith("/reviews")) writes.push(path);
+      return { id: 33 };
+    }
+    if (path.endsWith("/branches/" + encodeURIComponent(target))) return {};
+    if (path.includes("/pulls?")) {
+      if (!path.includes("base=" + encodeURIComponent(target))) throw Error("Wrong target");
+      return [pull, { ...pull, number: 8, base: { ref: "main" } }];
+    }
+    if (path.endsWith("/pulls/7")) return pull;
+    if (path.includes("/files?")) return [{ filename: "index.ts", patch: "@@ -0,0 +1 @@\n+export const total = 1;", additions: 1, deletions: 0 }];
+    if (path.includes("/reviews?")) return [];
+    if (path.includes("/check-runs?")) return { check_runs: [] };
+    if (path.includes("/contents/")) return {};
+    throw Error(path);
+  });
+  try {
+    const initial = await tool("list_code_reviews");
+    expect(initial.repositories.sort()).toEqual([second, rule.repository]);
+    expect(initial.agents).toContainEqual({ id: agentId, name: "Reviewer" });
+    const input = { ...rule, mode: "local", agentId };
+    await expect(tool("save_code_review", { ...input, repository: "someone/unconnected" })).rejects.toThrow(/connected/);
+    await tool("save_code_review", input);
+    await tool("save_code_review", { ...input, repository: second, branch: "dev/billing" });
+    await vi.waitFor(() => expect(writes.sort()).toEqual([
+      "/repos/catervas-agent/billing/pulls/7/reviews", "/repos/catervas-agent/docs/pulls/7/reviews",
+    ]));
+    const { rules } = await tool("list_code_reviews");
+    expect(rules).toHaveLength(2);
+    const first = rules.find((r: any) => r.repository === rule.repository);
+    expect(await client.call("PUT", route, { id: first.id, action: "remove" })).toMatchObject({
+      rules: [{ repository: second, branch: "dev/billing" }],
+    });
   } finally {
     request.mockRestore();
   }

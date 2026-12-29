@@ -137,3 +137,36 @@ it("reads relevant unchanged tests from the target revision, without other proje
   expect(reads).toEqual(["/contents/test/total.test.ts?ref=" + f.pull.base.sha]);
   expect(input).toContain("expect(total([5])).toEqual(5)");
 });
+
+it("keeps twenty style suggestions out of both the review and the check result", async () => {
+  const f = fixture();
+  const noise = Array.from({ length: 20 }, (_, i) => ({ ...finding, severity: "low", cause: "Rename variable " + i }));
+  await runReview(profile, 5, f.pull.head.sha, f.api, async () => JSON.stringify({ findings: noise }));
+  expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toEqual([]);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
+it("ranks twenty verified reports, collapses paraphrases and publishes at most three", async () => {
+  const f = fixture();
+  const api = async (path: string, method = "GET", body?: unknown) => {
+    if (path.includes("/files?")) return [{ filename: finding.path, additions: 20, deletions: 0,
+      patch: "@@ -0,0 +1,20 @@\n" + Array.from({length:20}, (_,i) => "+value(" + i + ");").join("\n") }];
+    return f.api(path, method, body);
+  };
+  const reports = Array.from({length:20}, (_,i) => ({ ...finding, line: i+1, cause: "The loop skips item " + i, severity: i === 19 ? "high" : "medium", impact: "Item " + i + " is missing." }));
+  reports.splice(1, 0, { ...reports[0]!, cause: "The first item is missing." });
+  await runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify({ findings: reports }));
+  const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
+  expect(review.comments.map((c: any) => c.line)).toEqual([20, 1, 2]);
+  expect(review.body).toMatch(/20 confirmed issues/);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
+});
+
+it("does not promote a style claim into a defect or publish a different claim on the same line", async () => {
+  const f = fixture();
+  let pass = 0;
+  await runReview(profile, 5, f.pull.head.sha, f.api, async () => JSON.stringify({
+    findings: [pass++ ? { ...finding, cause: "Use a shorter name." } : finding],
+  }));
+  expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toEqual([]);
+});
