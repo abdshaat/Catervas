@@ -24,7 +24,8 @@ const found = <K extends ChatItem["kind"]>(items: ChatItem[], kind: K) => items.
 const agent = { id: "ag_1", name: "alice", workspacePath: "/home/ann/agents/ag_1/workspace", pendingPermissions: [] } as unknown as AgentView;
 const words = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 const card = (item: ChatItem) => renderToStaticMarkup(createElement(Permission, { item: item as Extract<ChatItem, { kind: "permission" }>, agent, sessionId: "s1" }));
-const row = (item: ChatItem) => words(renderToStaticMarkup(createElement(Tool, { item: item as Extract<ChatItem, { kind: "tool" }>, agent, sessionId: "s1" })));
+/** The line of a step, without what a click on it opens. */
+const row = (item: ChatItem) => words(renderToStaticMarkup(createElement(Tool, { item: item as Extract<ChatItem, { kind: "tool" }>, agent, sessionId: "s1" })).split("</summary>")[0]!);
 const step = (choice: string | null | undefined, name = "npm test", kind: "execute" | "other" | "edit" = "execute"): AgentEvent[] => [
   { type: "tool.call", id: "t1", name, kind, input: {} },
   { type: "permission.request", id: "p1", tool: name, toolKind: kind, toolCallId: "t1", options },

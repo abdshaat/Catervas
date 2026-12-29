@@ -25,7 +25,7 @@ type Present = { text: string | null } | "unread" | "outside";
 /** What a person reads where the lines cannot be compared. Each one says what a yes can overwrite. */
 const NOT_COMPARED = {
   unread: "Catervas could not compare this with the file that is there now. If the file exists, the agent writes over all of it.",
-  outside: "This file is outside the project folder, so Catervas does not show what it holds now. If the file exists, the agent writes over all of it.",
+  outside: "This file is outside the project, so Catervas does not show what it holds now. If the file exists, the agent writes over all of it.",
 };
 
 /** A change that names no old text: the file is new, or the agent writes over the whole of it. Only the file tells which. */
