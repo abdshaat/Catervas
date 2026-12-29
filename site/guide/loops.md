@@ -6,7 +6,7 @@ A loop sits between the two other ways an agent works by itself. A job wakes up 
 
 ## The Loops tab
 
-Open an agent and press **Loops**, beside **Skills** at the top of its page. On a screen narrower than 1280 pixels, the tabs show only their symbols. The agent's loops come first:
+Open an agent and press **Loops**, beside **Skills** at the top of its page. When the bar has less room, some or all tabs show only their symbols. The agent's loops come first:
 
 - **Running now** or **Waiting for you** is at the top. It holds the loop that runs, or the loop that needs your answer.
 - **Other loops** holds the rest. The loop that you used last is first. The list shows six loops, and **Show all** shows the rest.
