@@ -1,3 +1,4 @@
+export type { ReviewSettings } from "./code-review.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -558,6 +559,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
     manager.exports.start(options.exportCheckMs);
     // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments.
+    manager.codeReview.start(options.pullRequestCheckMs);
     manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
     // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
     manager.threadPullRequests.start();

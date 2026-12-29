@@ -1,0 +1,88 @@
+import { expect, it } from "vitest";
+import { runReview, type ReviewProfile } from "../src/review-engine.js";
+
+const profile: ReviewProfile = { agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
+const finding = { path: "src/total.ts", line: 12, severity: "high", cause: "The loop skips the first item.",
+  impact: "A single item gives zero.", fix: "Start at index zero." };
+
+function fixture() {
+  const pull = { number: 5, state: "open", head: { sha: "ab".repeat(20) }, base: { ref: "main", sha: "cd".repeat(20) }, changed_files: 1 };
+  const posts: { path: string; body: any }[] = [];
+  let calls = 0;
+  const api = async (path: string, method = "GET", body?: unknown) => {
+    if (method !== "GET") {
+      posts.push({ path, body });
+      return { id: 42 };
+    }
+    if (path === "/pulls/5") return pull;
+    if (path.startsWith("/pulls/5/files")) return [{ filename: finding.path, status: "modified", additions: 1, deletions: 1, patch: "@@ -11,2 +11,2 @@\n const total = 0;\n-for (let i=0; i<n; i++)\n+for (let i=1; i<n; i++)" }];
+    if (path.includes("/reviews")) return [];
+    if (path.includes("/check-runs")) return { check_runs: [] };
+    if (path.startsWith("/contents/")) return { content: Buffer.from("function total() {}").toString("base64") };
+    throw Error(path);
+  };
+  const ask = async () => {
+    calls++;
+    return JSON.stringify({ findings: [finding, finding] });
+  };
+  return { pull, api, posts, ask, count: () => calls };
+}
+
+it("verifies issues and posts one comment per defect on the reviewed commit", async () => {
+  const f = fixture();
+  await runReview(profile, 5, f.pull.head.sha, f.api, f.ask);
+  expect(f.count()).toBe(2);
+  const review = f.posts.find(p => p.path === "/pulls/5/reviews")!.body;
+  expect(review).toMatchObject({ commit_id: f.pull.head.sha, event: "COMMENT", comments: [{ path: finding.path, line: 12, side: "RIGHT" }] });
+  expect(review.comments[0].body).toContain(finding.impact);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
+});
+
+it("skips another target and cancels a review when the head changes", async () => {
+  const f = fixture();
+  await runReview({ ...profile, branch: "release" }, 5, f.pull.head.sha, f.api, f.ask);
+  expect(f.posts).toEqual([]);
+  await runReview(profile, 5, f.pull.head.sha, f.api, async () => {
+    f.pull.head.sha = "ef".repeat(20);
+    return f.ask();
+  });
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("cancelled");
+});
+
+it("never reports success for malformed output or a missing patch", async () => {
+  for (const missing of [false, true]) {
+    const f = fixture();
+    if (missing) f.pull.changed_files = 2;
+    await expect(runReview(profile, 5, f.pull.head.sha, f.api, async () => "bad")).rejects.toThrow();
+    expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+  }
+});
+
+it("keeps untrusted instructions out of the shell and runs the hosted reviewer without a checkout", async () => {
+  const { reviewWorkflow } = await import("../src/review-workflow.js");
+  const { runInNewContext } = await import("node:vm");
+  const f = fixture();
+  const instructions = "CATERVAS_REVIEW\n" + "$" + "{{ github.token }}\nexample";
+  const workflow = reviewWorkflow({ ...profile, instructions });
+  expect(workflow).not.toContain(instructions);
+  const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
+  const env = { GH_TOKEN: "github", MODEL_KEY: "model", GITHUB_API_URL: "https://api.github.com", GITHUB_REPOSITORY: "catervas/site" };
+  const failures: string[] = [];
+  const prompts: string[] = [];
+  await runInNewContext(program, {
+    require: () => ({ readFileSync: () => JSON.stringify({ pull_request: f.pull }) }),
+    Buffer, AbortSignal, process: { env }, console: { error: (s: string) => failures.push(s) },
+    fetch: async (url: string, options: RequestInit) => {
+      if (url.startsWith("https://api.openai.com/")) {
+        prompts.push(JSON.parse(String(options.body)).messages[0].content);
+        return Response.json({ choices: [{ message: { content: '{"findings":[]}' } }] });
+      }
+      return Response.json(await f.api(url.slice("https://api.github.com/repos/catervas/site".length),
+        options.method, options.body ? JSON.parse(String(options.body)) : undefined));
+    },
+  });
+  expect(failures).toEqual([]);
+  expect(prompts[0]).toContain(instructions);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
