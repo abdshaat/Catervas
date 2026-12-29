@@ -118,3 +118,22 @@ it("does not post an unsupported location or claim a clean review", async () => 
   expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
   expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
 });
+
+it("reads relevant unchanged tests from the target revision, without other project files", async () => {
+  const f = fixture();
+  const reads: string[] = [];
+  const api = async (path: string, method = "GET", body?: unknown) => {
+    if (path.startsWith("/git/trees/")) return { tree: [
+      { path: "test/total.test.ts", type: "blob" }, { path: "test/orders.test.ts", type: "blob" },
+    ] };
+    if (path.startsWith("/contents/test/")) {
+      reads.push(path);
+      return { encoding: "base64", content: Buffer.from("expect(total([5])).toEqual(5)").toString("base64") };
+    }
+    return f.api(path, method, body);
+  };
+  let input = "";
+  await runReview(profile, 5, f.pull.head.sha, api, async prompt => { input = prompt; return '{"findings":[]}'; });
+  expect(reads).toEqual(["/contents/test/total.test.ts?ref=" + f.pull.base.sha]);
+  expect(input).toContain("expect(total([5])).toEqual(5)");
+});
