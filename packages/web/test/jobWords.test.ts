@@ -41,7 +41,7 @@ describe("a run in the list of a job", () => {
   it("opens in place on Every run when it has no conversation (F106)", () => {
     const code = drawn(list, "EveryRun", { jobs: [job([run()])], onClose: () => undefined });
     expect(code).toContain("Back up");
-    expect(code).not.toContain("disabled");
+    expect(code).not.toContain('disabled=""');
     expect(code).toContain('aria-expanded="false"');
     const chat = drawn(list, "EveryRun", { jobs: [job([run({ sessionId: "ses_1" })])], onClose: () => undefined });
     expect(chat).toContain("Back up");

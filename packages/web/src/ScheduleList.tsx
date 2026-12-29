@@ -558,11 +558,11 @@ export function EveryRun({ jobs, agents = [], onClose }: { jobs: JobSummary[]; a
                 className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-hover"
               >
                 <i aria-hidden className={`size-2 shrink-0 rounded-full ${MARK_TONE[bar]}`} />
-                <span className="w-24 shrink-0 text-ink-2">{BAR_WORDS[bar]}</span>
+                <span className="w-20 shrink-0 text-ink-2 sm:w-24">{BAR_WORDS[bar]}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{job.name}</span>
                 {run.chatDeleted && <span className="shrink-0 text-[12px] text-ink-3">Conversation deleted</span>}
                 <span className="tabular shrink-0 text-[12px] text-ink-3">{wakeWords(new Date(run.at))}</span>
-                <span className="tabular w-24 shrink-0 text-right text-[12px] text-ink-3/75">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
+                <span className="tabular hidden w-24 shrink-0 text-right text-[12px] text-ink-3/75 sm:block">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
               </button>
               {shown?.runId === run.runId && (
                 <div className="px-1.5 pt-1 pb-2.5 sm:pl-6">
