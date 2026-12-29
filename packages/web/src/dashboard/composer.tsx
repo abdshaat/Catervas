@@ -78,6 +78,7 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
       {slash.above}
       <div
         className="d-box-field"
+        data-full={text !== "" || files.length > 0 || undefined}
         onClick={(event) => event.target === event.currentTarget && box.current?.focus()}
         onDragOver={(event) => takesFiles && event.preventDefault()}
         onDrop={(event) => {
@@ -101,8 +102,7 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
             if (!off) slash.submit();
           }}
         />
-        <div className="d-box-row">
-          <AddButton
+        <AddButton
             onFiles={attach}
             takesFiles={takesFiles}
             onCommands={
@@ -114,8 +114,8 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
                 : null
             }
           />
-          <ModelButton agent={agent} session={session} />
-          <span className="d-box-gap" />
+        <ModelButton agent={agent} session={session} />
+        <div className="d-box-ends">
           {onStop && (
             <button type="button" className="d-stop-button" aria-label="Stop the reply" disabled={!online} {...keepsKeyboard} onClick={onStop}>
               <span className="d-stop" />

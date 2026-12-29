@@ -105,7 +105,9 @@ describe("the steps of a reply", () => {
     expect(stepsWords([tool("execute")])).toBe("Ran 1 command");
     expect(stepsWords([tool("other", "mcp__catervas-workspace__create_page")])).toBe("Made a page");
     expect(stepsWords([tool("read"), tool("other", "mcp__catervas-workspace__create_page"), tool("other", "mcp__catervas-workspace__edit_page")])).toBe("Read 1 file, 2 other steps");
-    expect(stepsWords([tool("execute"), { ...tool("execute"), status: "failed" }])).toBe("Ran 2 commands, 1 did not work");
+    expect(stepsWords([tool("execute"), { ...tool("execute"), status: "failed" }])).toBe("Ran 2 commands, 1 failed");
+    expect(stepsWords([tool("read"), tool("search", 'grep -rn "readFile" src'), tool("search", "Find `**/*.ts`")])).toBe("Read 1 file, searched the files");
+    expect(stepsWords([tool("fetch", "Fetch https://catervas.com"), tool("fetch", 'Search "prices"')])).toBe("Searched the web, read 1 web page");
   });
   it("are never told as done before the person said yes", () => {
     const options = [{ id: "yes", label: "Yes", kind: "allow_once" as const }, { id: "no", label: "No", kind: "reject_once" as const }];

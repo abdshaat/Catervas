@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, u
 import { isCommandText } from "@catervas/core";
 import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown, type ToolItem } from "../phoneWords";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown, type ToolItem } from "../phoneWords";
 import { Approval, AskCard, Questions } from "./asked";
 import { fits, giveBack, MessageBox, useDraft } from "./composer";
 import { useAway, useDeskOf, useShared } from "./context";
@@ -11,6 +11,7 @@ import { Away, AwayNote, Bar, Connection, Problem } from "./frame";
 import { AboutSheet, ChangesSheet, GivenFile, SentFile, StepSheet } from "./look";
 import { useMenu, type MenuItem } from "./menu";
 import { AgentCato, Calm, Copy, Done, Dot, Icon, IconButton, Spinner } from "./parts";
+import { nowLine, stepLine, type StepLine as OneLine } from "../phoneSteps";
 import { changedNames, clockWords, tookWords, withEnds, type TurnEnd } from "./reading";
 import { open, push, topOf } from "./route";
 import type { BoxFile } from "./sending";
@@ -69,6 +70,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
   const shown = useMemo(() => withEnds(withSteps(items.filter(visible), askedSteps(events ?? [])), events ?? [], items), [items, events]);
   const now = items.findLast((item): item is ToolItem => item.kind === "tool" && (item.status === "running" || item.status === "waiting"));
+  const began = busy ? events?.findLast(({ event }) => event.type === "turn.start")?.ts : undefined;
   const place = useMemo(() => ({ agentId, session }), [agentId, session]);
   /** The step that an approval is about, whose change the person reads before the answer. */
   const stepOf = (id: string) => {
@@ -164,13 +166,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
                 <Questions agentId={agentId} sessionId={session} id={each.id} questions={each.questions} />
               </AskCard>
             ))}
-            {works && asks === 0 && (
-              <p role="status" className="d-works">
-                <Dot tone="working" />
-                <span>{!online ? `Waiting for ${computer}` : `${agent.name} is working`}</span>
-                {online && now && <small>{now.toolKind === "execute" || now.toolKind === "edit" || now.toolKind === "read" ? now.name : stepWords(now)}</small>}
-              </p>
-            )}
+            {works && asks === 0 && <Works agentId={agentId} waitsFor={online ? null : computer} now={now ? nowLine(now) : null} since={busy ? began : undefined} />}
           </div>
         </div>
         {below && (
@@ -278,6 +274,29 @@ function useReading(key: string, first: number | undefined, asks: string, earlie
   return { scroller, content, below, toEnd, toAsk };
 }
 
+/** What the agent does at this moment, and for how long it works. Its Cato is awake meanwhile. */
+export function Works({ agentId, waitsFor, now, since }: { agentId: string; /** The computer, while it cannot be reached. */ waitsFor: string | null; now: OneLine | null; since?: number | undefined }) {
+  const [at, setAt] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setAt(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  // The clock of the phone can stand a little behind the one of the computer.
+  const took = since === undefined ? 0 : at - since;
+  return (
+    <div className="d-works">
+      <AgentCato id={agentId} size={26} alive />
+      <p>
+        <span role="status" className="d-works-words">
+          {waitsFor !== null ? `Waiting for ${waitsFor}` : (now?.words ?? "Thinking")}
+        </span>
+        {waitsFor === null && now?.exact && <code>{now.exact}</code>}
+      </p>
+      {took >= 1_000 && <small aria-hidden>{tookWords(took)}</small>}
+    </div>
+  );
+}
+
 /** Thoughts stay on the computer's screen, and what waits for an answer has its card at the bottom. */
 function visible(item: ChatItem): boolean {
   if (item.kind === "thought" || item.kind === "asked-card") return false;
@@ -314,9 +333,12 @@ function Made({ title, detail, onPress }: { title: string; detail: string; onPre
   );
 }
 
+/** What a step came to, where it was not simply done. */
+const stepState = (tool: ToolItem) => (tool.asked === "waits" ? "Waits for your answer" : tool.asked ? "Not run" : didNotWork(tool) ? "Did not work" : null);
+
 /**
- * The steps between two messages as one line, which opens in its place. Each step opens a sheet with what went in and what
- * came out. A line of one step opens that sheet at once.
+ * The steps between two messages as one quiet line, which opens in its place. Each step opens a sheet with what went in
+ * and what came out. A line of one step opens that sheet at once.
  */
 function StepLine({ tools }: { tools: ToolItem[] }) {
   const [isOpen, setOpen] = useState(false);
@@ -328,26 +350,39 @@ function StepLine({ tools }: { tools: ToolItem[] }) {
   return (
     <div className="d-steps">
       <button type="button" aria-expanded={one ? undefined : isOpen} aria-haspopup={one ? "dialog" : undefined} onClick={() => (one ? setLooks(tools[0]!.key) : setOpen(!isOpen))}>
-        <Icon name="list" size={18} />
-        <span>{stepsWords(tools)}</span>
-        <Icon name={one ? "next" : "down"} size={18} />
+        <span>
+          {stepsWords(tools)}
+          <Icon name="next" size={18} />
+        </span>
       </button>
       {tool && <StepSheet agentId={agentId} session={session} tool={tool} onGone={() => setLooks(null)} />}
       {isOpen && (
         <ul>
           {tools.map((tool) => {
-            // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
-            const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
-            const words = `${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`;
+            const { icon, words, exact } = stepLine(tool);
+            const state = stepState(tool);
+            const inside = (
+              <>
+                <Icon name={icon} size={18} />
+                <span>
+                  <span className="d-step-words">
+                    {/* The symbol says that a command ran, and the command says the rest. */}
+                    {icon === "terminal" && exact !== null ? <span className="sr-only">{words}</span> : words}
+                    {exact !== null && " "}
+                    {exact !== null && <code>{exact}</code>}
+                  </span>
+                  {state && <small>{state}</small>}
+                </span>
+              </>
+            );
             return (
-              <li key={tool.key} data-exact={exact || undefined} data-bad={didNotWork(tool) || undefined}>
+              <li key={tool.key} data-bad={didNotWork(tool) || undefined}>
                 {can ? (
                   <button type="button" aria-haspopup="dialog" onClick={() => setLooks(tool.key)}>
-                    <span>{words}</span>
-                    <Icon name="next" size={16} />
+                    {inside}
                   </button>
                 ) : (
-                  <span>{words}</span>
+                  <div>{inside}</div>
                 )}
               </li>
             );

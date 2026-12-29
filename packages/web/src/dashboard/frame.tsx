@@ -40,7 +40,7 @@ export function Bar({ title, below, bare, children }: { title?: string; below?: 
         {title !== undefined && <h1>{title}</h1>}
         {below && <div className="d-bar-below">{below}</div>}
       </div>
-      {children}
+      {children && <div className="d-bar-tools">{children}</div>}
     </header>
   );
 }

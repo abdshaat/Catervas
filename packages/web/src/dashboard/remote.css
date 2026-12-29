@@ -21,6 +21,8 @@ html:has(.desk-wait) {
   --d-shade: rgb(20 22 26 / 0.1);
   --d-box-shade: rgb(20 22 26 / 0.07);
   --d-merge: #7951ca;
+  --d-code-string: #22744a;
+  --d-code-word: #7a3fb8;
   --d-left: env(safe-area-inset-left, 0px);
   --d-right: env(safe-area-inset-right, 0px);
   --d-bottom: env(safe-area-inset-bottom, 0px);
@@ -38,6 +40,8 @@ html:has(.desk-wait) {
   --d-shade: rgb(0 0 0 / 0.4);
   --d-box-shade: rgb(0 0 0 / 0.25);
   --d-merge: #8e6dd2;
+  --d-code-string: #8fd0a5;
+  --d-code-word: #c5a3f5;
   --color-raised: #1d2024;
 }
 html[data-keyboard] .desk {
@@ -124,6 +128,10 @@ html[data-keyboard] .desk {
   flex-direction: column;
   min-width: 0;
 }
+.d-main {
+  /* What lies over the page, such as the shade beside the open sidebar, also lies over its bar. */
+  isolation: isolate;
+}
 .d-screen {
   background: var(--color-canvas);
 }
@@ -188,8 +196,8 @@ html[data-keyboard] .desk {
 .d-side-list h2 {
   margin: 22px 0 4px;
   padding: 0 12px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 400;
   color: var(--color-ink-3);
 }
 .d-side-list > p {
@@ -208,7 +216,7 @@ html[data-keyboard] .desk {
   font-weight: 500;
   color: var(--color-ink-2);
 }
-.d-line > span:not(.d-dot, .d-count) {
+.d-line-words {
   flex: 1;
 }
 .d-line > small {
@@ -223,7 +231,7 @@ html[data-keyboard] .desk {
   color: var(--color-ink);
 }
 .d-space strong,
-.d-line > span:not(.d-dot, .d-count),
+.d-line-words,
 .d-foot-words > span,
 .d-bar h1,
 .d-bar-below > span,
@@ -279,23 +287,54 @@ html[data-keyboard] .desk {
 
 /* The bar at the top of each screen. */
 .d-bar {
+  position: relative;
+  z-index: 2;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 56px;
-  padding: env(safe-area-inset-top, 0px) calc(8px + var(--d-right)) 0 calc(8px + var(--d-left));
-  border-bottom: 1px solid var(--d-line);
+  gap: 10px;
+  min-height: 60px;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) calc(12px + var(--d-right)) 6px calc(12px + var(--d-left));
+  background: var(--color-canvas);
 }
-.d-bar[data-bare] {
-  border-color: transparent;
+/* What scrolls goes softly out of sight under the bar, and in the same way above the message box. */
+.d-bar::after,
+.d-box::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 18px;
+  background: linear-gradient(var(--color-canvas), transparent);
+  pointer-events: none;
+}
+.d-box::before {
+  top: auto;
+  bottom: 100%;
+  transform: scaleY(-1);
+}
+/* The round buttons of the bar lie on the page. Two of them share one shape. */
+.d-bar > .d-icon-button,
+.d-menu-button,
+.d-bar-tools {
+  border-radius: 22px;
+  background: var(--color-raised);
+  box-shadow: 0 0 0 1px var(--d-line), 0 2px 10px var(--d-box-shade);
+}
+.d-bar-tools {
+  flex-shrink: 0;
+  display: flex;
+}
+.d-bar-tools:not(:has(button)) {
+  display: none;
 }
 .d-bar-words {
   flex: 1;
   min-width: 0;
 }
 .d-bar h1 {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 22px;
   letter-spacing: -0.2px;
@@ -467,26 +506,18 @@ html[data-keyboard] .desk {
   border-radius: 50%;
   background: var(--d-line-strong);
 }
+/* Work is a ring that turns, in the same room as the other marks need with the space around them. */
 .d-dot[data-tone="working"] {
-  background: var(--color-work);
+  width: 14px;
+  height: 14px;
+  margin: -3px;
+  border: 2px solid var(--d-line-strong);
+  border-top-color: var(--color-work);
+  background: none;
+  animation: d-turn 900ms linear infinite;
 }
-.d-dot[data-tone="working"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--color-work);
-  animation: d-beat 1.6s ease-out infinite;
-}
-@keyframes d-beat {
-  from {
-    opacity: 0.4;
-  }
-  70%,
-  to {
-    opacity: 0;
-    transform: scale(2.5);
-  }
+.d-dot[data-tone="news"] {
+  background: var(--color-focus);
 }
 .d-dot[data-tone="waiting"] {
   background: var(--color-wait);
@@ -526,10 +557,10 @@ html[data-keyboard] .desk {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 26px 0 6px;
+  margin: 26px 0 4px;
   padding: 0 20px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 20px;
   color: var(--color-ink-3);
 }
@@ -540,15 +571,14 @@ html[data-keyboard] .desk {
 .d-row {
   position: relative;
   width: 100%;
-  min-height: 64px;
+  min-height: 62px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 20px;
+  gap: 14px;
+  padding: 9px 20px;
   text-decoration: none;
   color: inherit;
 }
-.d-row + .d-row::before,
 .d-device + .d-device::before {
   content: "";
   position: absolute;
@@ -571,7 +601,6 @@ html[data-keyboard] .desk {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-weight: 500;
   line-height: 22px;
 }
 .d-row-detail {
@@ -586,6 +615,10 @@ html[data-keyboard] .desk {
 }
 .d-row-after {
   flex-shrink: 0;
+  min-width: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 14px;
   color: var(--color-ink-3);
 }
@@ -831,6 +864,8 @@ html[data-keyboard] .desk {
 
 /* The message box: what is attached, the words, and one row of buttons. */
 .d-box {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
   width: 100%;
   max-width: 784px;
@@ -838,13 +873,39 @@ html[data-keyboard] .desk {
   padding: 6px calc(10px + var(--d-right)) max(var(--d-bottom), 10px) calc(10px + var(--d-left));
 }
 .d-box-field {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: "above above above" auto "files files files" auto "words words words" auto "add model ends" auto / auto 1fr auto;
+  align-items: center;
   padding: 6px;
-  border-radius: 24px;
+  border-radius: 26px;
   background: var(--color-raised);
   box-shadow: 0 0 0 1px var(--d-line), 0 4px 20px var(--d-box-shade);
   cursor: text;
+}
+/* One row until the person writes, so that the thread has the room. */
+.d-box-field:not([data-full], :focus-within) {
+  grid-template-areas: "above above above" "files files files" "add words ends";
+  grid-template-rows: auto auto auto;
+}
+.d-box-field:not([data-full], :focus-within) > .d-model {
+  display: none;
+}
+.d-box-field > textarea {
+  grid-area: words;
+}
+.d-box-field > .d-files {
+  grid-area: files;
+}
+.d-box-field > .d-choice-of-agent {
+  grid-area: above;
+}
+.d-box-field > .d-box-button {
+  grid-area: add;
+}
+.d-box-field > .d-model {
+  grid-area: model;
+  justify-self: start;
+  margin-left: 6px;
 }
 .d-box-field:focus-within {
   box-shadow: 0 0 0 1px var(--d-line-strong), 0 4px 20px var(--d-box-shade);
@@ -872,14 +933,10 @@ html[data-keyboard] .desk {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.d-box-row {
+.d-box-ends {
+  grid-area: ends;
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.d-box-gap {
-  flex: 1;
 }
 .d-box-button,
 .d-stop-button,
@@ -893,7 +950,8 @@ html[data-keyboard] .desk {
   border-radius: 50%;
 }
 .d-box-button {
-  color: var(--color-ink-2);
+  background: var(--d-bubble);
+  color: var(--color-ink);
 }
 .d-box-button::after,
 .d-send::after,
@@ -908,11 +966,13 @@ html[data-keyboard] .desk {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 10px;
+  max-width: 100%;
+  padding: 0 10px 0 14px;
   border-radius: 20px;
+  background: var(--d-bubble);
   font-size: 15px;
   font-weight: 500;
-  color: var(--color-ink-2);
+  color: var(--color-ink);
   white-space: nowrap;
 }
 .d-model > span {
@@ -1564,19 +1624,6 @@ html[data-keyboard] .desk {
   margin-top: 22px;
   font-size: 28px;
 }
-.d-news {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: var(--color-focus);
-}
-.d-line > .d-news {
-  flex: none;
-  margin: 0;
-}
 .d-row mark {
   background: none;
   font-weight: 600;
@@ -1619,11 +1666,9 @@ html[data-keyboard] .desk {
 .d-talk {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  /* A short thread stands at the bottom, near the message box. */
+  gap: 20px;
   min-height: 100%;
-  justify-content: flex-end;
-  padding: 14px 0;
+  padding: 14px 0 20px;
 }
 .d-talk > .d-nothing {
   margin: auto;
@@ -1640,7 +1685,7 @@ html[data-keyboard] .desk {
   max-width: 84%;
   margin: 0 16px;
   padding: 10px 15px;
-  border-radius: 20px 20px 6px 20px;
+  border-radius: 22px;
   background: var(--d-bubble);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1669,27 +1714,50 @@ html[data-keyboard] .desk {
 .d-mine[data-command] {
   font: 15px/1.42 var(--font-mono);
 }
-.d-works,
 .d-asks {
   display: flex;
   align-items: center;
-  gap: 10px;
 }
 .d-works {
-  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
   padding: 0 20px;
-  font-size: 15px;
-  color: var(--color-ink-3);
 }
-/* What it does at this moment. */
-.d-works > small {
-  flex-basis: 100%;
+.d-works > p {
+  flex: 1;
   min-width: 0;
-  margin: -6px 0 0 18px;
+}
+.d-works code {
+  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font: 13px/19px var(--font-mono);
+  color: var(--color-ink-3);
+}
+.d-works > small {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-3);
+}
+/* A light goes over the words while the agent works. */
+.d-works-words {
+  background: linear-gradient(100deg, var(--color-ink-3) 38%, var(--color-ink) 50%, var(--color-ink-3) 62%) 100% 0 / 280% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: d-light 2.4s linear infinite;
+}
+@keyframes d-light {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
 }
 .d-sent-files {
   display: flex;
@@ -1818,76 +1886,73 @@ a.d-made {
   color: var(--color-ink-3);
 }
 .d-steps {
-  padding: 0 16px;
+  margin-block: -6px;
 }
 .d-steps > button {
-  position: relative;
   max-width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--d-line);
-  border-radius: 18px;
-  font-size: 14px;
+  padding: 0 20px;
   color: var(--color-ink-3);
-}
-.d-steps > button::after {
-  content: "";
-  position: absolute;
-  inset: -6px;
 }
 .d-steps > button > span {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.d-steps > button > .d-icon:last-child {
+.d-steps > button .d-icon {
+  display: inline-block;
+  margin: 0 0 3px 3px;
+  vertical-align: middle;
   transition: transform 180ms var(--ease-out);
 }
-.d-steps > button[aria-expanded="true"] > .d-icon:last-child {
-  transform: rotate(180deg);
+.d-steps > button[aria-expanded="true"] .d-icon {
+  transform: rotate(90deg);
 }
 .d-steps ul {
+  margin: 2px 16px 8px;
+  padding: 4px 0;
+  border: 1px solid var(--d-line);
+  border-radius: 16px;
+  animation: d-show 180ms;
+}
+.d-steps li > :is(button, div) {
+  width: 100%;
+  min-height: 44px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 10px 0 0 18px;
-  padding-left: 14px;
-  border-left: 1px solid var(--d-line);
-  font-size: 14px;
+  gap: 10px;
+  padding: 11px 14px;
+  font-size: 15px;
+  line-height: 22px;
   color: var(--color-ink-2);
 }
-.d-steps li > span,
-.d-steps li > button > span {
+.d-steps li .d-icon {
+  margin-top: 2px;
+  color: var(--color-ink-3);
+}
+.d-steps li > * > span {
+  flex: 1;
+  min-width: 0;
+}
+/* The words and what they are about, in at most two lines. The sheet shows it whole. */
+.d-step-words {
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.d-steps li > button {
-  width: 100%;
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+.d-step-words > code {
+  font: 13px/22px var(--font-mono);
+  color: var(--color-ink);
 }
-.d-steps li > button > span {
-  flex: 1;
-  min-width: 0;
-}
-.d-steps li > button > .d-icon {
+.d-steps li small {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--color-ink-3);
 }
-.d-steps ul:has(button) {
-  gap: 0;
-}
-.d-steps li[data-exact] {
-  font: 13px/1.5 var(--font-mono);
-}
-.d-steps li[data-bad] {
+.d-steps li[data-bad] small {
   color: var(--color-fail);
 }
 .d-plan {
@@ -2025,45 +2090,83 @@ a.d-made {
   touch-action: pan-x pan-y pinch-zoom;
   scrollbar-width: none;
 }
-.d-md pre {
-  padding: 13px;
-  border-radius: 12px;
-  background: var(--d-bubble);
-  font: 13px/20px var(--font-mono);
-  overflow-wrap: normal;
-}
-/* The button stands over the first line of the code, on the colour of the block. */
+/* Code: its language and the button that copies it, and under them the lines. */
 .d-code {
-  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--d-line);
+  border-radius: 14px;
+  background: var(--color-sidebar);
 }
-.d-code > pre {
-  padding-right: 48px;
-}
-.d-code > .d-copy {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  border-radius: 12px;
-  background: var(--d-bubble);
+.d-code > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 2px 0 14px;
+  font-size: 13px;
   color: var(--color-ink-3);
 }
+.d-md pre {
+  padding: 2px 14px 14px;
+  font: 13px/21px var(--font-mono);
+  overflow-wrap: normal;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.d-md pre[data-commands] {
+  white-space: pre-wrap;
+}
+.desk [data-kind="comment"] {
+  color: var(--color-ink-3);
+}
+.desk [data-kind="string"] {
+  color: var(--d-code-string);
+}
+.d-code [data-kind="word"] {
+  color: var(--d-code-word);
+}
+/* The lines after the first one of a long command stand a little further in. */
+.d-command-line {
+  display: inline-block;
+  max-width: 100%;
+  padding-left: 1.6em;
+  text-indent: -1.6em;
+  vertical-align: top;
+}
+.d-command-word {
+  display: inline-block;
+  max-width: 100%;
+  text-indent: 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+/* A table moves sideways where its words need more room. A shade at a side says that there is more. */
 .d-md-table {
   border: 1px solid var(--d-line);
-  border-radius: 12px;
+  border-radius: 14px;
+  background:
+    linear-gradient(90deg, var(--color-canvas) 40%, transparent) 0 0 / 32px 100% no-repeat local,
+    linear-gradient(-90deg, var(--color-canvas) 40%, transparent) 100% 0 / 32px 100% no-repeat local,
+    linear-gradient(90deg, var(--d-shade), transparent) 0 0 / 12px 100% no-repeat scroll,
+    linear-gradient(-90deg, var(--d-shade), transparent) 100% 0 / 12px 100% no-repeat scroll;
 }
 .d-md-table table {
   min-width: 100%;
   font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
 .d-md-table :is(th, td) {
-  min-width: 76px;
-  max-width: 230px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   text-align: left;
   vertical-align: top;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+.d-md-table :is(th, td):first-child {
+  padding-left: 14px;
 }
 .d-md-table th {
-  background: var(--color-sidebar);
   font-weight: 600;
 }
 .d-md-table td {
@@ -2184,12 +2287,11 @@ a.d-made {
   flex-basis: 100%;
 }
 .d-answers > .d-button[data-lasting] {
-  place-items: center start;
   font-size: 15px;
   color: var(--color-ink-2);
 }
-.d-answers > .d-button[data-lasting] .d-button-words {
-  text-align: left;
+.d-answers .d-button-words {
+  text-wrap: balance;
 }
 .d-question {
   display: flex;
@@ -2577,11 +2679,14 @@ a.d-made {
   overflow-wrap: anywhere;
 }
 
+.desk .d-steps > button:active {
+  color: var(--color-ink);
+}
 /* A press shows at once under a finger, and a mouse sees what it is on. */
 .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-box-button, .d-model, .d-panel > button, .d-stop-button):active:not(:disabled) {
   background: var(--color-active);
 }
-.desk :is(.d-row, .d-artifact, .d-ask-head, .d-steps > button, .d-steps li > button, .d-option, .d-made:is(button, a), .d-sent-file):active,
+.desk :is(.d-row, .d-artifact, .d-ask-head, .d-steps li > button, .d-option, .d-made:is(button, a), .d-sent-file):active,
 .desk .d-button:not([data-kind="primary"]):active:not(:disabled) {
   background: var(--d-press);
 }
@@ -2589,7 +2694,7 @@ a.d-made {
   opacity: 0.8;
 }
 @media (hover: hover) {
-  .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact, .d-ask-head, .d-steps > button, .d-steps li > button, .d-made:is(button, a), .d-box-button, .d-model, .d-stop-button, .d-panel > button, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
+  .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact, .d-ask-head, .d-steps li > button, .d-made:is(button, a), .d-box-button, .d-model, .d-stop-button, .d-panel > button, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
     background: var(--color-hover);
   }
 }

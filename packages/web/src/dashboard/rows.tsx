@@ -1,25 +1,23 @@
 import type { ReactNode } from "react";
-import { ago, threadState, type PhoneThread } from "../phoneWords";
+import { ago, threadState, type PhoneThread, type Tone } from "../phoneWords";
 import { useDeskOf } from "./context";
 import { isNews, useDesk } from "./desk";
-import { AgentCato, Icon, Row, StateMark } from "./parts";
+import { Dot, Icon, News, Row } from "./parts";
 import { push } from "./route";
+
+/** The states that have a mark of their own in a list. */
+export const LOUD: Tone[] = ["waiting", "working", "merge"];
 
 /** A thread in a list. It opens the thread, whose Back leads to the list again. */
 export function ThreadRow({ thread, agent, detail, quiet, at = thread.lastActiveAt }: { thread: PhoneThread; /** Whether the row names the agent, where the list holds more than one. */ agent?: boolean; detail?: ReactNode; /** Leaves out the state, where the heading says it. */ quiet?: boolean; /** The time to show, where it is not the one of the last change. */ at?: number }) {
   const state = threadState(thread.state);
   const news = useDesk(useDeskOf(), (now) => isNews(thread, now.seen));
+  const loud = LOUD.includes(state.tone);
   return (
     <Row
       title={thread.title?.trim() || "New thread"}
-      before={agent && <AgentCato id={thread.agentId} />}
-      detail={detail ?? (quiet || (state.tone === "quiet" && !thread.state.settled) ? undefined : <StateMark {...state} dot={!thread.state.settled} />)}
-      after={
-        <>
-          {news && <span className="d-news" role="img" aria-label="Something new" />}
-          {ago(at, Date.now())}
-        </>
-      }
+      detail={detail ?? [!quiet && loud ? state.words : "", agent ? thread.agentName : "", ago(at, Date.now())].filter(Boolean).join(" · ")}
+      after={loud ? <Dot tone={state.tone} /> : news ? <News /> : detail != null && ago(at, Date.now())}
       onPress={() => push({ at: "thread", agent: thread.agentId, session: thread.sessionId })}
     />
   );

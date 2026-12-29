@@ -1,9 +1,10 @@
 import { useLocalSearchParams } from "expo-router";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { isCommandText } from "@catervas/core";
 import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
+import { nowLine, stepLine } from "../../../../packages/web/src/phoneSteps";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
 import { Approval, AskCard, Questions } from "../../../src/Asked";
@@ -17,7 +18,7 @@ import { useSlash } from "../../../src/Slash";
 import { FONT, useColours } from "../../../src/theme";
 import { tick } from "../../../src/touch";
 import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../../../src/words";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown } from "../../../src/words";
 
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export default function Thread() {
@@ -132,12 +133,7 @@ export default function Thread() {
               </View>
             )}
             {works && permissions.length + questions.length === 0 && (
-              <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20 }}>
-                <Dot tone="working" />
-                <Words size={15} tone="ink3">
-                  {`${agent?.name ?? "The agent"} is working`}
-                </Words>
-              </View>
+              <Works agentId={agentId} items={items} />
             )}
           </View>
         }
@@ -202,42 +198,66 @@ function Made({ title, detail }: { title: string; detail: string }) {
   );
 }
 
-/** The steps between two messages as one line, which opens in its place. */
+/** The steps between two messages as one quiet line, which opens in its place. */
 function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"] }) {
   const colours = useColours();
   const [open, setOpen] = useState(false);
   const words = stepsWords(tools);
   return (
-    <View style={{ paddingHorizontal: 16, gap: 10 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={words}
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        hitSlop={6}
-        style={({ pressed }) => ({ alignSelf: "flex-start", maxWidth: "100%", minHeight: 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 18, borderWidth: 1, borderColor: colours.line, backgroundColor: pressed ? colours.press : "transparent" })}
-      >
-        <Icon name="list" size={18} />
-        <Words size={14} tone="ink3" style={{ flexShrink: 1 }}>
+    <View style={{ paddingHorizontal: 20, gap: 6 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} hitSlop={8} style={({ pressed }) => ({ alignSelf: "flex-start", maxWidth: "100%", minHeight: 28, flexDirection: "row", alignItems: "center", gap: 4, opacity: pressed ? 0.6 : 1 })}>
+        <Words tone="ink3" style={{ flexShrink: 1 }}>
           {words}
         </Words>
-        <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
-          <Icon name="down" size={18} />
-        </View>
+        <Icon name={open ? "down" : "next"} size={18} />
       </Pressable>
       {open && (
-        <View style={{ gap: 8, marginLeft: 18, paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: colours.line }}>
+        <View style={{ marginHorizontal: -4, paddingVertical: 4, borderRadius: 14, borderCurve: "continuous", borderWidth: 1, borderColor: colours.line }}>
           {tools.map((tool) => {
             // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
-            const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
+            const line = stepLine(tool);
+            const bad = didNotWork(tool);
+            const state = tool.asked === "waits" ? "Waits for your answer" : tool.asked ? "Not run" : bad ? "Failed" : null;
             return (
-              <Words key={tool.key} size={14} tone={didNotWork(tool) ? "problem" : "ink2"} lines={4} style={exact ? { fontFamily: FONT.mono, fontSize: 13 } : undefined}>
-                {`${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`}
-              </Words>
+              <View key={tool.key} style={{ flexDirection: "row", gap: 12, paddingHorizontal: 14, paddingVertical: 10 }}>
+                <View style={{ paddingTop: 1 }}>
+                  <Icon name={line.icon} size={18} tone={bad ? "problem" : "ink3"} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Words size={15} tone="ink2" lines={3}>
+                    {line.exact !== null && line.words === "Ran" ? "" : `${line.words} `}
+                    {line.exact !== null && <Text style={{ fontFamily: FONT.mono, fontSize: 13 }}>{line.exact}</Text>}
+                  </Words>
+                  {state !== null && (
+                    <Words size={13} tone={bad ? "problem" : "ink3"}>
+                      {state}
+                    </Words>
+                  )}
+                </View>
+              </View>
             );
           })}
         </View>
       )}
+    </View>
+  );
+}
+
+/** What the agent does now, beside its Cato: its last step while that runs. */
+function Works({ agentId, items }: { agentId: string; items: readonly ChatItem[] }) {
+  const last = items.at(-1);
+  const line = last?.kind === "tool" && (last.status === "running" || last.status === "waiting") ? nowLine(last) : null;
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20 }}>
+      <AgentCato id={agentId} size={28} />
+      <View style={{ flex: 1 }}>
+        <Words tone="ink3">{line?.words ?? "Thinking"}</Words>
+        {line?.exact && (
+          <Words size={13} tone="ink3" lines={1} style={{ fontFamily: FONT.mono }}>
+            {line.exact}
+          </Words>
+        )}
+      </View>
     </View>
   );
 }

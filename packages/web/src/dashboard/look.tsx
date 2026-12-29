@@ -9,7 +9,7 @@ import { Button, Copy, Icon, Spinner, StateMark } from "./parts";
 import { changesOf, countLines, readStep, type Given, type TurnEnd } from "./reading";
 import { push } from "./route";
 import { Sheet, useRead } from "./sheet";
-import { Text } from "./text";
+import { Command, Text } from "./text";
 
 /** What a person sees when they look closer at a part of a thread: a step, the changes, a file, and what it is about. */
 
@@ -23,14 +23,14 @@ function Problem({ words, onAgain }: { words: string; onAgain: () => void }) {
 }
 
 /** A block of letters of the same width, as a program printed them. */
-function Printed({ title, text }: { title: string; text: string }) {
+function Printed({ title, text, command }: { title: string; text: string; command?: boolean }) {
   return (
     <section className="d-printed">
       <header>
         <h3>{title}</h3>
         <Copy text={text} label={`Copy: ${title}`} />
       </header>
-      <pre>{text}</pre>
+      <pre>{command ? <Command text={text} /> : text}</pre>
     </section>
   );
 }
@@ -95,7 +95,7 @@ export function Lines({ added, removed, deleted }: { added: number; removed: num
 export function GivenParts({ given, all }: { given: Given; all?: boolean }) {
   return (
     <>
-      {given.command !== null && <Printed title="Command" text={given.command} />}
+      {given.command !== null && <Printed title="Command" text={given.command} command />}
       <Changes changes={given.changes} {...(all && { all })} />
       {given.others.map(([name, value]) =>
         value.length <= 200 && !value.includes("\n") ? (

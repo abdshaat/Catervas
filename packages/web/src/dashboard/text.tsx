@@ -1,6 +1,7 @@
-import { memo, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 import { listNumbers, parseBlocks, type Block, type Inline } from "../markdownLogic";
 import { Copy, Icon } from "./parts";
+import { codeParts, columnLetters, isCommands, languageName } from "../phoneText";
 
 /** What an agent wrote, in the sizes of the phone app (mobile/src/MarkdownText.tsx). It makes no HTML from the text. */
 
@@ -26,6 +27,92 @@ function parts(content: Inline[]): ReactNode {
         );
     }
   });
+}
+
+/** A command whose lines end only between its words, so that "--file" never stands in two pieces. It copies as it is. */
+export function Command({ text, language = "sh" }: { text: string; language?: string }) {
+  return text.split("\n").map((line, index) => (
+    <Fragment key={index}>
+      {index > 0 && "\n"}
+      <span className="d-command-line">
+        {codeParts(line, language).map((part, at) => (
+          <Fragment key={at}>
+            {part.text.split(/(\s+)/).map((word, place) =>
+              word.trim() === "" ? (
+                word
+              ) : (
+                <span key={place} className="d-command-word" data-kind={part.kind}>
+                  {word}
+                </span>
+              ),
+            )}
+          </Fragment>
+        ))}
+      </span>
+    </Fragment>
+  ));
+}
+
+/** A block of code with its language and a button that copies it. Commands show whole, and other code moves sideways. */
+function Code({ text, language }: { text: string; language: string }) {
+  const commands = isCommands(language);
+  const parts = useMemo(() => (commands ? [] : codeParts(text, language)), [text, language, commands]);
+  return (
+    <div className="d-code">
+      <header>
+        <span>{languageName(language)}</span>
+        <Copy text={text} label="Copy the code" size={17} />
+      </header>
+      <pre data-sideways={commands ? undefined : true} data-commands={commands || undefined} tabIndex={0}>
+        <code>
+          {commands ? (
+            <Command text={text} language={language} />
+          ) : (
+            parts.map((part, index) =>
+              part.kind === "plain" ? (
+                part.text
+              ) : (
+                <span key={index} data-kind={part.kind}>
+                  {part.text}
+                </span>
+              ),
+            )
+          )}
+        </code>
+      </pre>
+    </div>
+  );
+}
+
+function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {
+  const letters = columnLetters(block);
+  const cell = (at: number) => ({ minWidth: `calc(${letters[at]} * 0.56em + 24px)`, ...(block.align[at] && { textAlign: block.align[at] }) });
+  return (
+    <div className="d-md-table" data-sideways tabIndex={0}>
+      <table>
+        <thead>
+          <tr>
+            {block.header.map((words, at) => (
+              <th key={at} style={cell(at)}>
+                {parts(words)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((row, index) => (
+            <tr key={index}>
+              {block.header.map((_, at) => (
+                <td key={at} style={cell(at)}>
+                  {parts(row[at] ?? [])}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function Part({ block }: { block: Block }) {
@@ -66,37 +153,9 @@ function Part({ block }: { block: Block }) {
       );
     }
     case "code":
-      return (
-        <div className="d-code">
-          <pre data-sideways tabIndex={0}>
-            <code>{block.text}</code>
-          </pre>
-          <Copy text={block.text} label="Copy the code" size={17} />
-        </div>
-      );
+      return <Code text={block.text} language={block.language} />;
     case "table":
-      return (
-        <div className="d-md-table" data-sideways tabIndex={0}>
-          <table>
-            <thead>
-              <tr>
-                {block.header.map((cell, at) => (
-                  <th key={at}>{parts(cell)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, index) => (
-                <tr key={index}>
-                  {block.header.map((_, at) => (
-                    <td key={at}>{parts(row[at] ?? [])}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
+      return <Table block={block} />;
     case "rule":
       return <hr />;
   }

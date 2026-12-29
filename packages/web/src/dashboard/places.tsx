@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PhoneJob, PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
 import { phoneConnections, artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
-import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread, type Tone } from "../phoneWords";
+import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
@@ -103,11 +103,11 @@ export function WaitingOnYou() {
   const cards = [...waiting, ...said].sort((a, b) => b.askedAt - a.askedAt);
   // The list of threads follows an answer about a second later, so a thread that was answered is not named meanwhile.
   const others = needsYou(all, waitingOf(agents)).filter((thread) => !said.some((each) => each.thread === thread.sessionId));
-  const rows = (list: PhoneThread[]) => list.map((thread) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" || !thread.state.detail ? thread.agentName : thread.state.detail} />);
-  const group = (words: string, tone: Tone, list: PhoneThread[]) =>
+  const rows = (list: PhoneThread[]) => list.map((thread) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" ? undefined : (thread.state.detail ?? undefined)} />);
+  const group = (words: string, list: PhoneThread[]) =>
     list.length > 0 && (
       <section>
-        <Heading mark={<Dot tone={tone} />}>{words}</Heading>
+        <Heading>{words}</Heading>
         {rows(list)}
       </section>
     );
@@ -164,9 +164,9 @@ export function WaitingOnYou() {
           ))}
         </section>
       )}
-      {group("Working", "working", threadsOf(all, "working"))}
-      {group("Waiting for merge", "merge", threadsOf(all, "merge"))}
-      {group("Idle", "quiet", threadsOf(all, "idle").slice(0, IDLE_SHOWN))}
+      {group("Working", threadsOf(all, "working"))}
+      {group("Waiting for merge", threadsOf(all, "merge"))}
+      {group("Idle", threadsOf(all, "idle").slice(0, IDLE_SHOWN))}
     </PlaceOf>
   );
 }
@@ -202,7 +202,7 @@ export function Settled() {
           <section key={day.label}>
             <Heading>{day.label}</Heading>
             {day.threads.map((thread) => (
-              <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent at={settledAt(thread)} detail={cameTo(thread.requests) ?? thread.agentName} />
+              <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent at={settledAt(thread)} detail={cameTo(thread.requests)} />
             ))}
           </section>
         ))}
