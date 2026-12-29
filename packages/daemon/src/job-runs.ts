@@ -272,6 +272,8 @@ interface Going {
   /** A message that could not be sent yet, because the person was being answered in the run's conversation. */
   pending: string | null;
   turnStartedAt: number;
+  /** Since when the agent waits for the person's Yes to a step of its work. That time is not work. Null while it works. */
+  asksSince: number | null;
   /** The last error line in the run's conversation during the reply now open, if any. */
   lastError: string | null;
 }
@@ -449,7 +451,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         const open = run.progress.sessionId !== null && this.host.busy(agentId).includes(run.progress.sessionId);
         this.memory(run).turnOpen = open;
         this.memory(run).turnStartedAt = this.now();
-        if (open) this.armWorkTimer(run);
+        if (open && this.waitsForYes(run) !== null) this.pauseWork(run);
+        else if (open) this.armWorkTimer(run);
         else void this.queue.add(agentId, () => this.resume(run));
       } else if (run.state === "waiting" && run.dueAt !== null && this.now() - run.dueAt > this.limits.catchUpMs) {
         // It never began before Catervas went down, and its wake-up is too old to catch up on now.
@@ -506,7 +509,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     if (kind === "work") {
       void this.queue.add(agentId, async () => {
         const memory = this.going.get(run.id);
-        if (!this.runs.has(run.id) || run.state !== "running" || !memory?.turnOpen) return;
+        // A question that came at the same moment stops the clock, and its answer starts it again.
+        if (!this.runs.has(run.id) || run.state !== "running" || !memory?.turnOpen || memory.asksSince !== null) return;
         if (run.progress.sessionId) await this.host.endTurn(agentId, run.progress.sessionId).catch(() => undefined);
         if (run.progress.loop && this.runs.has(run.id) && run.state === "running") return this.loopLimitMidStep(run);
         const hours = this.limits.workMs / 3_600_000;
@@ -913,8 +917,29 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** How long the agent has worked in a run, with the reply it is writing now. A run's own count grows only as each reply ends. */
   workedMs(run: JobRunRecord): number {
+    return run.progress.workMs + this.workOfTurn(run);
+  }
+
+  /** How long the agent worked on the reply now open, without the time that a question waited for the person. */
+  private workOfTurn(run: JobRunRecord): number {
     const memory = this.going.get(run.id);
-    return run.progress.workMs + (memory?.turnOpen ? Math.max(0, this.now() - memory.turnStartedAt) : 0);
+    return memory?.turnOpen ? Math.max(0, (memory.asksSince ?? this.now()) - memory.turnStartedAt) : 0;
+  }
+
+  /** The agent waits for the person's Yes, which can take a night: its work is not counted until they answer. */
+  private pauseWork(run: JobRunRecord): void {
+    const memory = this.memory(run);
+    memory.asksSince ??= this.now();
+    this.wakeups.clear(`work:${run.id}`);
+  }
+
+  /** The person answered every question of the reply: its work counts again. */
+  private resumeWork(run: JobRunRecord): void {
+    const memory = this.memory(run);
+    if (memory.asksSince === null) return;
+    memory.turnStartedAt += Math.max(0, this.now() - memory.asksSince);
+    memory.asksSince = null;
+    if (memory.turnOpen) this.armWorkTimer(run);
   }
 
   /** How every job stands. */
@@ -1104,7 +1129,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const run = this.current(agentId);
     if (event.type === "permission.resolved" || (event.type === "permission.request" && event.auto !== true)) {
       // The Schedule list and the Loops tab say that a run waits for the person, from the question to its answer.
-      if (run && sessionId !== null && sessionId === run.progress.sessionId) this.changed();
+      if (run && sessionId !== null && sessionId === run.progress.sessionId) {
+        if (this.waitsForYes(run) !== null) this.pauseWork(run);
+        else this.resumeWork(run);
+        this.changed();
+      }
       if (event.type === "permission.resolved") return;
     }
     if (event.type === "error") {
@@ -1212,7 +1241,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private memory(run: JobRunRecord): Going {
     let memory = this.going.get(run.id);
     if (!memory) {
-      memory = { turnOpen: false, turn: 0, pending: null, turnStartedAt: this.now(), lastError: null };
+      memory = { turnOpen: false, turn: 0, pending: null, turnStartedAt: this.now(), asksSince: null, lastError: null };
       this.going.set(run.id, memory);
     }
     return memory;
@@ -1566,6 +1595,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         memory.turn += 1;
         memory.turnOpen = true;
         memory.turnStartedAt = this.now();
+        memory.asksSince = null;
         memory.lastError = null;
         this.store.saveRun(run);
         const first = opened || progress.firstWaits === true;
@@ -1574,7 +1604,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
           delete progress.firstWaits;
           this.store.saveRun(run);
         }
-        this.armWorkTimer(run);
+        // The agent can have asked before Catervas heard that the message was sent.
+        if (memory.asksSince === null) this.armWorkTimer(run);
         this.changed();
         return;
       } catch (error) {
@@ -1616,7 +1647,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private armWorkTimer(run: JobRunRecord): void {
     const loop = run.progress.loop;
     // A loop's limit of work is its own, counted from when the person last said to go on.
-    const left = loop ? Math.max(0, loop.fromWorkMs + loop.workMs - run.progress.workMs) : Math.max(0, this.limits.workMs - run.progress.workMs);
+    const left = Math.max(0, (loop ? loop.fromWorkMs + loop.workMs : this.limits.workMs) - this.workedMs(run));
     this.wakeups.set(`work:${run.id}`, this.now() + left);
   }
 
@@ -1628,8 +1659,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     // Another message has been sent since: this is word of an earlier reply.
     if (turn !== memory.turn) return;
     if (memory.turnOpen) {
+      run.progress.workMs += this.workOfTurn(run);
       memory.turnOpen = false;
-      run.progress.workMs += Math.max(0, this.now() - memory.turnStartedAt);
     }
     this.wakeups.clear(`work:${run.id}`);
     if (run.progress.result) return this.advance(run);
@@ -1903,7 +1934,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private async loopLimitMidStep(run: JobRunRecord): Promise<void> {
     const memory = this.memory(run);
     if (memory.turnOpen) {
-      run.progress.workMs += Math.max(0, this.now() - memory.turnStartedAt);
+      run.progress.workMs += this.workOfTurn(run);
       memory.turnOpen = false;
     }
     // Word of the reply that was just stopped is not acted on.
