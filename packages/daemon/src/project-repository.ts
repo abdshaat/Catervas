@@ -8,7 +8,7 @@ import { CatervasError } from "./errors.js";
  * The repository of an agent whose project folder is still empty. The person chose the repositories of the workspace,
  * and an agent began without any of them: it had to find that out and copy one by itself (user test of 28 December
  * 2026). So Catervas puts a workspace's only repository into the empty folder before the first message arrives. With
- * several, the chat asks which one. A folder that holds anything belongs to the person and is never touched.
+ * several, the chat asks which one until the person's first message; from then on only the agent is told. A folder that holds anything belongs to the person and is never touched.
  */
 
 /** What the chat says about the repository of an agent whose project folder is empty. */
@@ -50,14 +50,16 @@ export interface ProjectRepositoriesHost {
   chosen(agentId: string): readonly string[];
   /** The agent's project folder on this computer. */
   folder(agentId: string): string;
+  /** Whether the agent has had a message of the person, in any thread. */
+  hasHeard(agentId: string): boolean;
   /** Run COPY_SCRIPT in the agent's project folder, as the agent, for this repository and this new folder. */
-  copy(agentId: string, fullName: string, into: string): Promise<{ code: number | null; output: string; timedOut?: boolean }>;
+  copy(agentId: string, fullName: string, into: string, signal: AbortSignal): Promise<{ code: number | null; output: string; timedOut?: boolean }>;
   /** The agent's view changed. */
   changed(agentId: string): void;
 }
 
 export class ProjectRepositories {
-  private readonly copies = new Map<string, { fullName: string; done: Promise<void> }>();
+  private readonly copies = new Map<string, { fullName: string; done: Promise<void>; stop: AbortController }>();
   private readonly failures = new Map<string, { fullName: string; reason: string; at: number }>();
 
   constructor(
@@ -65,8 +67,16 @@ export class ProjectRepositories {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** What the chat of this agent says, or nothing when there is nothing to say. */
+  /**
+   * What the chat of this agent says, or nothing when there is nothing to say. The question which repository it works
+   * on ends with the person's first message: an agent that does no work on code would show it for ever.
+   */
   view(agentId: string): ProjectRepository | undefined {
+    const now = this.stateOf(agentId);
+    return now?.state === "choose" && this.host.hasHeard(agentId) ? undefined : now;
+  }
+
+  private stateOf(agentId: string): ProjectRepository | undefined {
     const copying = this.copies.get(agentId);
     if (copying) return { state: "copying", fullName: copying.fullName };
     const chosen = this.host.chosen(agentId);
@@ -85,7 +95,7 @@ export class ProjectRepositories {
     if (chosen.length === 0) return "";
     const there = repositoryIn(this.host.folder(agentId));
     if (there !== null) return has(chosen, there) ? `- The repository ${there} is in your project folder: the folder itself is the copy, so work in it and do not clone it again.` : "";
-    const now = this.view(agentId);
+    const now = this.stateOf(agentId);
     if (now?.state === "failed") return `- Catervas could not put ${now.fullName} into your project folder, which is empty: ${now.reason} If the work needs the repository, try to clone it yourself.`;
     if (now?.state === "choose") return `- Your project folder is empty, because the person connected several repositories. If the work needs one, clone it there. If you cannot tell which one, ask the person.`;
     return "";
@@ -112,25 +122,34 @@ export class ProjectRepositories {
     void this.start(agentId, fullName);
   }
 
+  /** The agent is being deleted: end its copy, so that nothing is written while its folder goes. */
+  async forget(agentId: string): Promise<void> {
+    const copying = this.copies.get(agentId);
+    copying?.stop.abort();
+    await copying?.done;
+    this.failures.delete(agentId);
+  }
+
   private start(agentId: string, fullName: string): Promise<void> {
     this.failures.delete(agentId);
-    const done = this.copy(agentId, fullName)
+    const stop = new AbortController();
+    const done = this.copy(agentId, fullName, stop.signal)
       .catch((error: Error) => error.message)
       .then((reason) => {
         this.copies.delete(agentId);
         if (reason !== null) this.failures.set(agentId, { fullName, reason, at: this.now() });
         this.host.changed(agentId);
       });
-    this.copies.set(agentId, { fullName, done });
+    this.copies.set(agentId, { fullName, done, stop });
     this.host.changed(agentId);
     return done;
   }
 
   /** Why the copy failed, in words, or null when it did not. */
-  private async copy(agentId: string, fullName: string): Promise<string | null> {
+  private async copy(agentId: string, fullName: string, signal: AbortSignal): Promise<string | null> {
     const folder = this.host.folder(agentId);
     removeCopies(folder);
-    const result = await this.host.copy(agentId, fullName, `.catervas-copy-${randomBytes(4).toString("hex")}`);
+    const result = await this.host.copy(agentId, fullName, `.catervas-copy-${randomBytes(4).toString("hex")}`, signal);
     removeCopies(folder);
     // A file that came meanwhile is the person's or the agent's own start, so the repository has no place there.
     if (result.code === 0 || result.code === NOT_EMPTY) return null;

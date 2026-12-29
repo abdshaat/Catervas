@@ -445,6 +445,8 @@ const STILL_WORKING_STATUS = 423;
 const CONNECTORS_LEFT_KEY = "connectors-left";
 /** Where Catervas keeps that an agent still has to start again for a change of its account's connectors. */
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
+/** Where Catervas keeps that the person has written to an agent. */
+const heardPersonKey = (agentId: string) => `heard-person/${agentId}`;
 const PORT_BLOCK = 20;
 /** How long an agent on this computer waits for the ports that Docker holds. A well Docker answers in some 20 ms. */
 const DOCKER_PORTS_MS = 2_000;
@@ -1037,11 +1039,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return (record && this.uses(record.spec).github?.repositories) ?? [];
     },
     folder: (agentId) => agentPaths(agentId, this.catervasHome).workspace,
-    copy: (agentId, fullName, into) => this.copyIntoProject(agentId, fullName, into),
+    hasHeard: (agentId) => this.hasHeardPerson(agentId),
+    copy: (agentId, fullName, into, signal) => this.copyIntoProject(agentId, fullName, into, signal),
     changed: (agentId) => {
       if (!this.detaching && this.store.getAgent(agentId)) this.changed(agentId);
     },
   });
+
+  /** Whether the person ever wrote to the agent. It is noted, because the threads that show it can be deleted. */
+  private hasHeardPerson(agentId: string): boolean {
+    if (this.store.hostSetting(heardPersonKey(agentId))) return true;
+    if (!this.store.hasHeardPerson(agentId)) return false;
+    this.store.setHostSetting(heardPersonKey(agentId), "1");
+    return true;
+  }
 
   /** When the pull requests of each agent's threads are looked at again. */
   private readonly pullRequestsAt = new Map<string, number>();
@@ -3937,7 +3948,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Copy a repository into the empty project folder, as the agent (project-repository.ts). */
-  private copyIntoProject(agentId: string, fullName: string, into: string): Promise<{ code: number | null; output: string; timedOut?: boolean }> {
+  private copyIntoProject(agentId: string, fullName: string, into: string, signal: AbortSignal): Promise<{ code: number | null; output: string; timedOut?: boolean }> {
     const { spec } = this.record(agentId);
     this.proxySecret(agentId);
     this.writeGitIdentity(spec);
@@ -3945,6 +3956,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       cwd: agentPaths(agentId, this.catervasHome).workspace,
       env: this.agentEnv(spec),
       timeoutMs: COPY_LIMIT_MS,
+      signal,
       outputLimit: 4_000,
     });
   }
@@ -5165,6 +5177,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // Whoever waits for an answer that nobody can give any more hears it.
       for (const [question, { agentId }] of [...this.ownerQuestions]) if (agentId === id) this.settleOwnerQuestion(question, null);
       this.live.get(id)?.client?.close();
+      await this.projectRepositories.forget(id);
       // A long history goes first, in parts, so that nobody waits for it. The folder goes only after it, and with
       // everything else in one step, so that nothing that others write in between stays behind.
       const runtime = this.runtime(record.spec);
@@ -5180,6 +5193,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
       this.store.setHostSetting(accountRestartKey(id), "");
+      this.store.setHostSetting(heardPersonKey(id), "");
       this.chatgptConnectors.forget(id);
       // The account ids that an agent from before 28 December 2026 kept of a ChatGPT plan it lost.
       if (this.store.hostSetting(`model-center-reopen/${id}`) !== null) this.store.setHostSetting(`model-center-reopen/${id}`, "[]");
@@ -5678,8 +5692,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     automatic?: AutomaticMessage,
     keepsQuestions = false,
   ): Promise<void> {
-    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
-    if (this.deletingOld.has(`${agentId}/${sessionId}`)) throw new CatervasError(409, "This conversation is old, and Catervas deletes it now. Start a new one.");
+    this.keptSession(agentId, sessionId);
     // This message goes on with the thread in place of the continuation after a limit, if it arrives.
     const waited = this.limitResumes.take(sessionId);
     try {
@@ -5688,6 +5701,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (waited && this.store.getSession(agentId, sessionId) && !this.live.get(agentId)?.busy.has(sessionId)) this.limitResumes.restore(waited);
       throw error;
     }
+  }
+
+  /** A conversation that a message can still go to. */
+  private keptSession(agentId: string, sessionId: string): SessionRecord {
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+    if (this.deletingOld.has(`${agentId}/${sessionId}`)) throw new CatervasError(409, "This conversation is old, and Catervas deletes it now. Start a new one.");
+    return session;
   }
 
   /**
@@ -5818,19 +5839,49 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return `${text.trim()}${text.trim() === "" ? "" : "\n\n"}${attachmentNote(saved, seen, Boolean(spec.group))}`;
   }
 
-  private async deliverNow(agentId: string, sessionId: string, text: string, uploads: readonly string[] = [], automatic?: AutomaticMessage, keepsQuestions = false): Promise<void> {
+  /**
+   * Wait for the repository of an empty project folder, which can take minutes. A message that the agent would refuse
+   * in any case, because it does not run or still writes in this thread, starts no copy. The files of a message are
+   * saved in the project folder later: a folder that holds a file gets no repository.
+   */
+  private async waitForRepository(agentId: string, sessionId: string): Promise<void> {
+    const live = this.live.get(agentId);
+    const takes = live?.client?.isClosed === false && !live.busy.has(sessionId);
+    if (takes || this.modelMoves.has(agentId)) await this.projectRepositories.beforeMessage(agentId);
+  }
+
+  /** Threads whose message is past the check below and has not reached the agent's program yet. */
+  private readonly handing = new Set<string>();
+
+  private async deliverNow(...message: Parameters<AgentManager["handToProgram"]>): Promise<void> {
+    const [agentId, sessionId] = message;
+    // First of all, because the agent can stop, start again or be deleted meanwhile. Everything below is read after it.
+    await this.waitForRepository(agentId, sessionId);
     await this.takeBetterModelSource(agentId);
     await this.goingToRest.get(`${agentId}/${sessionId}`);
+    const { spec } = this.record(agentId);
+    const key = `${agentId}/${sessionId}`;
+    // Two messages that waited for the same copy go on at the same moment. The second one changes nothing.
+    if (this.handing.has(key)) throw new CatervasError(STILL_WORKING_STATUS, `${spec.name} still works on the last message of this thread.`);
+    this.handing.add(key);
+    try {
+      await this.handToProgram(...message);
+    } finally {
+      this.handing.delete(key);
+    }
+  }
+
+  private async handToProgram(agentId: string, sessionId: string, text: string, uploads: readonly string[] = [], automatic?: AutomaticMessage, keepsQuestions = false): Promise<void> {
     const record = this.record(agentId);
-    const stored = this.store.getSession(agentId, sessionId)!;
+    const stored = this.keptSession(agentId, sessionId);
     this.requireModel(record, sessionId);
+    // Before anything is written into the project folder of an agent that cannot take it.
+    this.client(agentId);
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
     if (this.live.get(agentId)?.busy.has(sessionId)) {
       throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
     }
-    // Before the attached files, which are saved in the project folder: a folder that holds a file gets no repository.
-    await this.projectRepositories.beforeMessage(agentId);
     const files = this.uploads.claim(agentId, uploads);
     let sent = await this.withFiles(record.spec, text, files);
     const first = !this.store.hasUserMessage(agentId, sessionId);

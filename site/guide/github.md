@@ -128,7 +128,7 @@ After you choose, Catervas gives the GitHub sign-in to the agents' git and `gh` 
 An agent whose project is still empty gets the repository from Catervas:
 
 - If you ticked one repository, Catervas copies it before your next message arrives. A line above the message box names it. A large repository can take some minutes, and your message waits for it.
-- If you ticked several, the line asks which one the agent works on. Press its name, or write your message and let the agent choose.
+- If you ticked several, the line asks which one the agent works on. Press its name, or write your message and let the agent choose. The question goes away with your first message to the agent.
 - If you ticked none, Catervas copies nothing.
 
 If the copy fails, the line says why, and your message still arrives. Press **Try again** after you corrected the problem.
