@@ -237,6 +237,22 @@ it("requires an explanation for different results, but spends no extra pass on a
   }
 });
 
+it("requires a behavioral comparison and refuses a confirmation that says the result already matches", async () => {
+  const f = trial();
+  const answers = [
+    { findings: [report] },
+    { decisions: [{ id: 1, confirmed: true, input: "a zero-item draft", required: "accept", before: "reject",
+      after: "accept", counterevidence: "The request explicitly allows this.", fact: "Zero passes.", evidence: "return count >= 0;" }] },
+  ];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(answers.shift());
+  });
+  expect(f.prompts[1]).toContain("counterevidence");
+  expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toEqual([]);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
 it("uses the same purpose, issue and code excerpts in the generated Actions program", async () => {
   const f = trial();
   await runReview(profile, 8, head, f.api, f.ask);
