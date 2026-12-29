@@ -1,7 +1,7 @@
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -1072,7 +1072,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { event, sessionId } = stored;
     if (event.type !== "title.update" || sessionId === null) return false;
     const session = this.store.getSession(agentId, sessionId);
-    const title = shortTitle(event.title);
+    const title = shortTitle(titleWithoutNote(event.title));
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
     if (!session || title === "" || title === session.title || event.title === session.title) return false;
     // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
