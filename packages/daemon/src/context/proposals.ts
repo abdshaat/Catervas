@@ -1,4 +1,4 @@
-import { withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
+import { catervasOpening, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
 import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
@@ -51,7 +51,7 @@ const NO_CONVERSATION =
 const IN_RUN = "A run of a job or a loop cannot propose a context change. Only a thread with a request that changes code can, or one in which the person asks you to remember something.";
 const NOT_ASKED =
   "Only a thread with a request that changes code can propose a context change, or one in which the person's newest message asks you to remember something. " +
-  "The person did not ask that here, so nothing was proposed. Questions, research and evaluations stay out of the project's context.";
+  "Catervas found no such words in it, so nothing was proposed. If the person wants this kept, ask them to write \"Remember this\". Questions, research and evaluations stay out of the project's context.";
 
 /** Decide where a call came from. */
 export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrigin> {
@@ -67,13 +67,16 @@ export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrig
 /**
  * What the person wrote in a message, without what Catervas added to it: the workspace's note at the end of a first
  * message. Null for a message from Catervas
- * itself, such as a comment on a card, which no person wrote.
+ * itself, such as a comment on a card, and for work that another agent handed over, which no person wrote.
  */
 export function personWordsOf(message: string): string | null {
   const body = withoutWorkspaceNote(message).body.trim();
-  if (body === "" || body.startsWith("From Catervas:")) return null;
+  if (body === "" || body.startsWith("From Catervas:") || catervasOpening(body)) return null;
   return body;
 }
+
+/** How a request of the person begins, so that a question about the lessons of before is not one. */
+const ASKING = "^(?:(?:also|and|ok|okay|so|then)[,:]?\\s+)?(?:please\\s+)?(?:(?:can|could|will|would) you\\s+(?:please\\s+)?|i (?:want|need|would like) you to\\s+)?";
 
 /** A sentence asks to remember when it is one of these requests. Asking whether the agent remembers is not one. */
 const ASKS: readonly RegExp[] = [
@@ -84,7 +87,12 @@ const ASKS: readonly RegExp[] = [
   /\bfrom now on\b/i,
   /\b(?:make|take) a note\b/i,
   /\b(?:add|save|write|put|keep) (?:this|that|it|these) (?:down\b|(?:in|into|to) (?:your|the) (?:memory|context))/i,
-  /\b(?:add|save|keep) (?:this|that|it|these) as an? (?:rule|lesson)\b/i,
+  /(?<!\b(?:do not|don'?t|never) )\b(?:add|save|keep|store|record) (?:this|that|it|these) as an? (?:rule|lesson|trap)\b/i,
+  // "Keep this lesson", "Record what we learned" (user test, 29 December 2026).
+  new RegExp(`${ASKING}(?:keep|save|store|record) (?:this|that|the|these|my|our) (?:lessons?|traps?)(?=[.,:;!]|$| (?:for|to|in|about|with|that)\\b)`, "i"),
+  new RegExp(`${ASKING}(?:keep|save|store|record|write down) what (?:i|we|you) (?:have |just )?learn(?:ed|t)\\b`, "i"),
+  new RegExp(`${ASKING}(?:keep|save|store|record)\\b.{0,80}\\bfor (?:the )?(?:later|future|next) (?:agents?|conversations?|threads?)\\b`, "i"),
+  new RegExp(`${ASKING}(?:use|call|run) (?:the tool )?\\W?propose_context_change\\b`, "i"),
 ];
 
 /** Whether the person's words ask the agent to remember something, the only way a plain conversation may propose. */

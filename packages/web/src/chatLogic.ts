@@ -1,4 +1,5 @@
 import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { startsSubagent, unprovenClaims, type OtherAgent, type TakenStep } from "./claims";
 import { commandName, notDone, resultMissing, savedBy, type EndedStep } from "./failedTools";
 import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
@@ -138,6 +139,18 @@ export function needsSignIn(events: StoredEvent[]): boolean {
   return false;
 }
 
+/** What an agent names in a message that the person took from its thread to another one (answerFor in Handed.tsx). */
+const QUOTED = /^(.+) wrote in the thread “/m;
+
+/**
+ * The lines of a reply that is over, by its last event. The transcript is made anew for each new event, and reading the
+ * words of each reply again was most of the work in a long thread.
+ */
+const claimsOf = new WeakMap<object, { from: string; lines: string[] }>();
+
+/** The line for a subagent that ended without finishing. */
+const notFinished = (name: string) => (startsSubagent(name) || name.trim() === "" ? "A subagent did not finish its work." : `The subagent “${name.trim()}” did not finish its work.`);
+
 /**
  * Turn a session's events into what the chat shows: pieces of a message are
  * joined into one message, a tool call and its later updates become one row,
@@ -146,8 +159,11 @@ export function needsSignIn(events: StoredEvent[]): boolean {
  * With `subagent`, the thread of that subagent only: what it said and did, without the turns of the main agent, whose
  * end does not end a subagent that works in the background. Without it, the main conversation, which leaves out what
  * a subagent said and did; an approval a subagent needs stays here, where the person answers it.
+ *
+ * `others` are the other agents of the workspace, for a line under a reply that says that one of them did something
+ * (claims.ts). Left out while they are not known.
  */
-export function buildTranscript(events: StoredEvent[], sessionId: string, subagent?: string): Transcript {
+export function buildTranscript(events: StoredEvent[], sessionId: string, subagent?: string, others: readonly OtherAgent[] = []): Transcript {
   const items: ChatItem[] = [];
   const tools = new Map<string, Extract<ChatItem, { kind: "tool" }>>();
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
@@ -176,6 +192,23 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const refused = new Set<string>();
   const saved = new Set<string>();
   let endedWell = false;
+  // For the lines about what a reply claims: its steps, whether an earlier one did something, and what the thread shows
+  // of artifacts and of work given to other agents.
+  let taken: TakenStep[] = [];
+  let worked = false;
+  let artifact = false;
+  const gaveWork: string[] = [];
+  const claims = new Set<ChatItem>();
+  // The first name of each call, and the subagents that work in the background, by their id in the waiting list.
+  const firstNames = new Map<string, string>();
+  const background = new Map<string, string>();
+  const stoppedAgents = new Set<string>();
+  const warn = (texts: Iterable<string>, seq: number, from = 0) => {
+    // Each line needs a key of its own, between this event's and the next one's.
+    let at = from;
+    for (const text of texts) items.push({ kind: "notice", key: seq + (at += 1) / 100, text, warn: true });
+    return at;
+  };
   const showGiven = () => {
     items.push(...given);
     given = [];
@@ -201,6 +234,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           // All that is held of a reply in a thread that was let go (withoutAway).
           if (event.text === "" && !event.replyModel) break;
         }
+        if (event.role === "user") gaveWork.push(/^From Catervas: (.+) finished the work you handed over/m.exec(event.text)?.[1] ?? "", QUOTED.exec(event.text)?.[1] ?? "");
         // A message from the person begins after the files the agent gave before it.
         if (event.role === "user" && given.length > 0) showGiven();
         // A card the person did not use before writing in the chat is passed by: an old click would answer a
@@ -241,6 +275,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           input: event.input,
         };
         tools.set(event.id, tool);
+        firstNames.set(event.id, event.name);
         items.push(tool);
         break;
       }
@@ -252,9 +287,15 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.input !== undefined) tool.input = event.input;
         if (event.output !== undefined) tool.output = event.output;
         if (changed) tool.changes = changed;
+        if (event.task !== undefined) background.set(event.task, tool.name);
         if (event.status !== "running") {
+          const first = firstNames.get(event.id)!;
+          taken.push({ name: tool.name, first, kind: tool.toolKind, ok: event.status === "ok" });
+          if (startsSubagent(first) && event.status === "ok") stoppedAgents.delete(notFinished(tool.name));
+          else if (startsSubagent(first) && !refused.has(event.id)) stoppedAgents.add(notFinished(tool.name));
           const own = event.status === "ok" ? savedBy(tool.name) : null;
           if (own) saved.add(own);
+          if (own === "hand_to_agent") gaveWork.push(answerOf(tool.output) ?? "");
           const command = tool.toolKind === "execute";
           ended.push({ name: command ? commandName(tool.name, tool.input) : tool.name, command, ok: event.status === "ok", answer: answerOf(tool.output), refused: refused.has(event.id) });
         }
@@ -330,6 +371,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "item.changed": {
+        artifact = true;
         // Under the reply, once for each item: an item made and then changed in the same reply was made.
         const shown = given.find((each) => each.kind === "item" && each.itemId === event.itemId);
         if (shown && shown.kind === "item") {
@@ -343,6 +385,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "item.shown": {
+        artifact = true;
         // Under the reply, as for a change: a card that opens an item the agent showed the person with show_in_chat.
         // An item already shown or changed in the same reply keeps its one card.
         if (!given.some((each) => each.kind === "item" && each.itemId === event.itemId)) {
@@ -365,6 +408,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
       case "turn.start":
         turnStart = items.length;
         ended = [];
+        taken = [];
         busy = true;
         since = stored.ts;
         newBubble = true;
@@ -383,9 +427,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           picture: event.fileType.startsWith("image/"),
         });
         break;
-      case "turn.end":
+      case "turn.end": {
         busy = false;
-        since = null;
         newBubble = true;
         showGiven();
         // A tool still waiting or running when its turn is over will not finish.
@@ -405,10 +448,37 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           const asked = items[items.length - 1];
           if (asked?.kind === "user" && !asked.automatic && isCommandText(asked.text)) items.push({ kind: "notice", key: seq, text: "Done." });
         }
-        // Each line needs a key of its own, between this event's and the next one's.
         endedWell = event.reason === "done";
-        if (endedWell) notDone(ended).forEach((text, index) => items.push({ kind: "notice", key: seq + (index + 1) / 100, text, warn: true }));
+        const failures = endedWell ? notDone(ended) : [];
+        const lines = warn([...failures, ...stoppedAgents], seq);
+        if (since !== null && endedWell && failures.length === 0) {
+          const reply = items.slice(turnStart);
+          let at = turnStart - 1;
+          while (at >= 0 && items[at]!.kind !== "user" && items[at]!.kind !== "assistant") at -= 1;
+          const asked = items[at];
+          const said = reply.flatMap((item) => (item.kind === "assistant" ? [item.text] : [])).join("\n\n");
+          if (asked?.kind === "user" && !asked.automatic && said !== "") {
+            const known = others.map((each) => ({ name: each.name, handed: each.handed || gaveWork.some((answer) => answer.includes(each.name)) }));
+            const from = JSON.stringify([asked.text.length, said.length, taken.length, worked, artifact, known]);
+            let read = claimsOf.get(event);
+            if (read?.from !== from) claimsOf.set(event, (read = { from, lines: unprovenClaims({ asked: asked.text, said, steps: taken, worked, artifact, others: known }) }));
+            const before = items.length;
+            warn(read.lines, seq, lines);
+            for (const line of items.slice(before)) claims.add(line);
+          }
+        }
+        worked ||= taken.some((step) => step.ok && step.kind !== "read" && step.kind !== "search");
+        stoppedAgents.clear();
+        since = null;
         break;
+      }
+      case "waiting.update": {
+        // A subagent in the background that ended without finishing. During a reply, its line comes below that reply.
+        const names = (event.unfinished ?? []).map((id) => notFinished(background.get(id) ?? ""));
+        if (busy) for (const name of names) stoppedAgents.add(name);
+        else warn(names, seq);
+        break;
+      }
       case "error": {
         const error: Extract<ChatItem, { kind: "error" }> = {
           kind: "error",
@@ -433,7 +503,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // A conversation that Catervas opened to make a job or a loop, whose agent ended without one and did not ask anything.
   const [first] = items;
   const latest = items.at(-1);
-  if (!busy && endedWell && first?.kind === "user" && latest && !(latest.kind === "notice" && latest.warn) && latest.kind !== "questions") {
+  if (!busy && endedWell && first?.kind === "user" && latest && !(latest.kind === "notice" && latest.warn && !claims.has(latest)) && latest.kind !== "questions") {
     const missing = resultMissing(first.text, saved);
     if (missing) items.push({ kind: "notice", key: latest.key + 0.5, text: missing, warn: true });
   }

@@ -4,6 +4,7 @@ import type { AgentEvent, StoredEvent } from "@catervas/core";
 import type { AgentView, SessionView, WorkspaceThread } from "@catervas/daemon";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskedStep } from "../src/AskedStep";
+import { answerFor, threadsFor } from "../src/betweenAgentsLogic";
 import { Chat } from "../src/Chat";
 import { ChatPanel } from "../src/ChatPanel";
 import { buildTranscript } from "../src/chatLogic";
@@ -126,8 +127,8 @@ describe("the points of a message", () => {
 describe("the steps of code work", () => {
   it("say what Catervas saw of them", () => {
     const work = turn("Add dark mode", "Done.", ...ran("git worktree add ../d -b dark-mode"), ...ran("npm test"));
-    expect(panel(work, thread({ requests: [request("Add dark mode")] }))).toContain("Steps of the code work Seen: The request is recorded Seen: A branch of its own Seen: The tests ran Not seen: A pull request Not seen: The merge");
-    expect(panel(turn("Add it", "Done.", ...ran("npm test", "failed")))).toContain("Not seen: The request is recorded Not seen: A branch of its own Not seen: The last run of the tests did not succeed");
+    expect(panel(work, thread({ requests: [request("Add dark mode")] }))).toContain("Steps of the code work Seen: A recorded request Seen: A branch of its own Seen: A run of the tests Not seen: A pull request Not seen: The merge");
+    expect(panel(turn("Add it", "Done.", ...ran("npm test", "failed")))).toContain("Not seen: A recorded request Not seen: A branch of its own Failed: The last run of the tests did not succeed");
     const pull = { repo: "o/r", number: 4, url: "https://github.com/o/r/pull/4", state: "merged" };
     expect(panel(work, thread({ requests: [request("Add dark mode", { state: "settled", pullRequests: [pull] })] }))).toContain("Seen: A pull request Seen: The merge");
   });
@@ -150,4 +151,24 @@ describe("a subagent", () => {
 it("says why the agent asks, in the agent's own words", () => {
   const permission = { tool: "find / -name notes", toolKind: "execute" as const, input: JSON.stringify({ command: "find / -name notes", description: "Look for the document" }) };
   expect(words(renderToStaticMarkup(createElement(AskedStep, { permission, className: "", who: "alice" })))).toContain("The agent's reason: Look for the document");
+});
+
+describe("where an answer can go", () => {
+  it("is to the threads of other agents that go on, the newest first", () => {
+    const threads = [
+      thread({ agentId: "ag_2", sessionId: "old", title: "Old", lastActiveAt: 1 }),
+      thread({ agentId: "ag_2", sessionId: "new", title: "New", lastActiveAt: 9 }),
+      thread({ agentId: "ag_2", sessionId: "done", state: { settled: true } }),
+      thread({ agentId: "ag_2", sessionId: "empty", title: null }),
+      thread({ agentId: "ag_9", sessionId: "elsewhere" }),
+      thread(),
+    ];
+    expect(threadsFor(threads, [bob]).map((each) => each.sessionId)).toEqual(["new", "old"]);
+  });
+
+  it("names where it comes from, so that the next reply can speak of that agent", () => {
+    const sent = answerFor("bob", "PR 1", "One test fails.\n");
+    expect(sent).toBe("bob wrote in the thread “PR 1”:\n\nOne test fails.\n\n");
+    expect(words(chat(turn(sent, "bob found one problem.", ...ran("ls"))))).not.toContain("got no work");
+  });
 });

@@ -44,6 +44,8 @@ export function mergedOverview(fetched: ConversationOverview | null, events: Sto
     searches: Math.max(fetched.searches, held.searches),
     pagesRead: Math.max(fetched.pagesRead, held.pagesRead),
     skills: union(fetched.skills, held.skills),
+    // What is held is the newest part of the conversation.
+    ...((fetched.work || held.work) && { work: { ...fetched.work, ...held.work } }),
   };
 }
 

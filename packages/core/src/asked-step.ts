@@ -31,6 +31,25 @@ const words = (name: string) => {
 };
 
 /**
+ * What the agent itself wrote about why it runs a command, or null when it wrote nothing. Claude Code and Codex give it
+ * beside the command. It is a claim of the agent, so the question shows it as the agent's words, never as a fact.
+ */
+export function saidWhy(asked: { tool: string; toolKind?: ToolKind | undefined; input?: string | undefined }): string | null {
+  if (asked.toolKind !== "execute" || asked.input === undefined) return null;
+  let given: unknown;
+  try {
+    given = JSON.parse(asked.input);
+  } catch {
+    return null;
+  }
+  const { description, justification } = (given ?? {}) as Record<string, unknown>;
+  const why = [description, justification].find((each) => typeof each === "string" && each.trim() !== "");
+  if (typeof why !== "string") return null;
+  const line = flat(withMarksShown(why));
+  return flat(asked.tool).includes(line) ? null : line;
+}
+
+/**
  * What a step was given and its question does not say. A program names a command in its question, but of the tool of a
  * service only the name, such as "mail: send_email". The address and the text of that email are here.
  */

@@ -166,6 +166,8 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
   const marked = new Set<string>();
   const childSteps = new Map<string, { count: number; latest: string | null; running: Set<string>; last: number; failed: boolean; report: string | null }>();
   const waits: { seq: number; ids: Set<string> }[] = [];
+  /** For each subagent in the background whose end the program told: whether it finished. */
+  const finished = new Map<string, boolean>();
   for (const { event, seq, ts } of own) {
     const parent = "parent" in event ? event.parent : undefined;
     if (parent !== undefined) {
@@ -188,8 +190,14 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
     if (event.type === "turn.end") {
       // A call that never finished in its turn did not finish, unless it runs in the background.
       for (const call of calls.values()) if (call.status === "waiting" || call.status === "running") call.finishedInTurn = false;
-    } else if (event.type === "waiting.update") waits.push({ seq, ids: new Set(event.items.map((item) => item.id)) });
-    else if (event.type === "tool.call") {
+    } else if (event.type === "waiting.update") {
+      const ids = new Set(event.items.map((item) => item.id));
+      if (event.unfinished) {
+        for (const id of waits.at(-1)?.ids ?? []) if (!ids.has(id)) finished.set(id, true);
+        for (const id of event.unfinished) finished.set(id, false);
+      }
+      waits.push({ seq, ids });
+    } else if (event.type === "tool.call") {
       calls.set(event.id, { id: event.id, first: event.name, name: event.name, input: record(event.input), status: "waiting", output: undefined, task: null, seq, ts, endTs: null, finishedInTurn: true, model: null });
     } else if (event.type === "tool.update") {
       const call = calls.get(event.id);
@@ -224,7 +232,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       // Still on the waiting list, but the conversation no longer waits: the agent stopped before the subagent ended.
       const cut = task !== null && last !== undefined && last.ids.has(task) && !busy && !waitingForResult;
       const working = !gone && !cut && (busy || waitingForResult);
-      state = working ? "working" : cut ? "stopped" : child?.failed ? "failed" : "done";
+      state = working ? "working" : cut ? "stopped" : ((gone ? finished.get(task) : undefined) ?? !child?.failed) ? "done" : "failed";
       ended = working ? null : (child?.last ?? call.endTs);
     } else if (call.status === "ok") state = "done";
     else if (call.status === "failed") state = "failed";

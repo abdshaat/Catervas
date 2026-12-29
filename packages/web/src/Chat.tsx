@@ -1,5 +1,7 @@
 import { Answers } from "./Answers";
-import { AskedFields, AskedWarnings, AskedWhat } from "./AskedStep";
+import { otherAgentsOf } from "./betweenAgentsLogic";
+import { BackToSender, HandedLine, UseInThread } from "./BetweenAgents";
+import { AskedFields, AskedWarnings, AskedWhat, AskedWhy } from "./AskedStep";
 import { AutomaticNotice } from "./AutomaticMessages";
 import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
@@ -17,6 +19,7 @@ import { Working } from "./Working";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
+import { savedBy } from "./failedTools";
 import { outputText, subagentsOf, type Subagent } from "./subagents";
 import { conversationPulls, threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
@@ -72,18 +75,27 @@ export function Chat({
 }) {
   const own = useRef<StoredEvent[]>([]);
   const events = (own.current = threadEvents(agentEvents, sessionId, own.current));
+  // The conversation's thread, once the threads of the agent's workspace were read: its requests head the panel.
+  const threadLists = useCatervas().threads;
+  const requestThread = findThread(agent.group ? threadLists[agent.group.id] : undefined, agent.id, sessionId);
+  // The other agents of the workspace, and which of them got work from this thread, for the lines under a reply that names one.
+  const { agents } = useCatervas();
+  const others = useMemo(() => {
+    const handed = new Set(requestThread?.handed?.map((work) => work.agentId));
+    return requestThread ? otherAgentsOf(agents, agent).map((other) => ({ name: other.name, handed: handed.has(other.id) })) : [];
+  }, [agents, agent, requestThread]);
+  const othersKey = JSON.stringify(others);
   const transcript = useMemo(
-    () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false, since: null }),
-    [events, sessionId],
+    () => (sessionId ? buildTranscript(events, sessionId, undefined, others) : { items: [], busy: false, since: null }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by what they hold: the lists are made anew with each news of an agent.
+    [events, sessionId, othersKey],
   );
+  const lastReply = transcript.busy ? undefined : transcript.items.findLast((item) => item.kind === "assistant" || item.kind === "user");
   const submitting = useCatervas().submitting[chatDraftKey(agent.id, sessionId)];
   const failed = useCatervas().failedThreads[sessionId ?? ""];
   const session = sessions.find((candidate) => candidate.id === sessionId);
   // The panel beside the chat: what the conversation made and used, and the steps of the latest reply.
   const overview = useConversationOverview(agent.id, sessionId, transcript.busy, events);
-  // The conversation's thread, once the threads of the agent's workspace were read: its requests head the panel.
-  const threadLists = useCatervas().threads;
-  const requestThread = findThread(agent.group ? threadLists[agent.group.id] : undefined, agent.id, sessionId);
   // A conversation with a request opens the panel even before a step; an empty one keeps the width for its welcome.
   const showPanel = !embedded && sessionId !== null && (panelHasContent(transcript.items, overview) || (requestThread?.requests.length ?? 0) > 0);
   const pulls = useMemo(() => (session ? conversationPulls(requestThread, session) : []), [requestThread, session]);
@@ -387,6 +399,8 @@ export function Chat({
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
+              const handed = item.kind === "tool" && requestThread?.handed && savedBy(item.name) === "hand_to_agent" ? requestThread.handed.find((work) => outputText(item.output)?.includes(work.sessionId)) : undefined;
+              if (handed) return <HandedLine key={item.key} work={handed} />;
               // The row of the step holds the answer too.
               if (item.kind === "permission" && item.told) return null;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
@@ -396,6 +410,7 @@ export function Chat({
               return (
                 <div key={item.key} data-message={item.key} className="flex flex-col">
                   {drawnItem}
+                  {item === lastReply && item.kind === "assistant" && !embedded && sessionId !== null && <UseInThread agent={agent} sessionId={sessionId} answer={item.text} />}
                 </div>
               );
             })}
@@ -652,6 +667,7 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
                 <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.fromCatervas.note}</p>
               </details>
             )}
+            {item.fromCatervas.from !== null && <BackToSender agent={agent} sessionId={sessionId} />}
           </div>
         );
       }
@@ -939,6 +955,7 @@ export function Permission({
         )}
         <AskedWhat asked={item} />
       </p>
+      {waiting && <AskedWhy asked={waiting} />}
       {waiting && !item.changes && !item.detail && <AskedFields permission={waiting} />}
       {item.detail && (
         <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px] text-ink">

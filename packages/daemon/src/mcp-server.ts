@@ -23,6 +23,8 @@ export interface McpTool {
   inputSchema: Record<string, unknown>;
   /** What the tool does, as MCP says it to the agent's program. */
   annotations?: { readOnlyHint?: boolean };
+  /** What one agent program alone understands, such as Claude Code's mark for a tool that it shows from the start. */
+  _meta?: Record<string, unknown>;
 }
 
 /**

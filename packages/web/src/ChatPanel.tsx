@@ -1,5 +1,7 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { BookOpen, Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
+import { otherAgentsOf, pointsOf, workSteps } from "./betweenAgentsLogic";
+import { HandedLine, MissedPoints, WorkSteps } from "./BetweenAgents";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -230,6 +232,13 @@ export function ChatPanel({
       ? plan.steps.map((step, at) => ({ key: at, words: step.text, detail: step.text, state: step.status === "done" ? "done" : step.status === "in_progress" ? "running" : "waiting" }))
       : [];
   const reply = useMemo(() => replyCheckpoints(events, sessionId, agent.workspacePath), [events, sessionId, agent.workspacePath]);
+  // The person's last message as a list, and how many requests the agent recorded since it.
+  const asked = [...items].reverse().find((item) => item.kind === "user" && !item.automatic && !item.fromCatervas);
+  const points = asked?.kind === "user" && !reply.running && thread ? pointsOf(asked.text) : [];
+  const askedAt = points.length > 0 ? (events.find((stored) => stored.seq === asked!.key)?.ts ?? 0) : 0;
+  const recorded = points.length > 0 ? thread!.requests.filter((request) => request.createdAt >= askedAt).length : 0;
+  const work = thread && workSteps(thread, overview.work);
+  const { agents } = useCatervas();
   const connectors = overview.connectors;
   const web = [
     overview.searches > 0 && `${overview.searches} ${overview.searches === 1 ? "search" : "searches"}`,
@@ -266,6 +275,7 @@ export function ChatPanel({
             <p className="text-ink-3">No request yet.</p>
           ) : null}
           <OtherPullRequests thread={thread} />
+          {recorded < points.length && <MissedPoints points={points} recorded={recorded} />}
           {!thread.state.settled && (
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className={`font-medium ${thread.state.reason === "needs-you" ? "text-wait-ink" : "text-ink-2"}`}>{REASON_WORDS[thread.state.reason]}</span>
@@ -274,8 +284,21 @@ export function ChatPanel({
           )}
         </Section>
       )}
+      {work && (
+        <Section title="Steps of the code work">
+          <WorkSteps steps={work} />
+        </Section>
+      )}
+      {thread?.handed && (
+        <Section title={`Work for other agents · ${thread.handed.length}`}>
+          {thread.handed.map((each) => (
+            <HandedLine key={each.sessionId} work={each} />
+          ))}
+        </Section>
+      )}
       {subagents.length > 0 && onOpenSubagent && (
         <Section title={`Subagents · ${subagents.length}`}>
+          {otherAgentsOf(agents, agent).length > 0 && <p className="mb-1.5 text-[12px] text-pretty text-ink-3">These are helpers inside this thread, not other agents of the workspace.</p>}
           <SubagentRows subagents={subagents} openId={openSubagent} onOpen={onOpenSubagent} agentName={agent.name} />
         </Section>
       )}
