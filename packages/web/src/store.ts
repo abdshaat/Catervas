@@ -234,6 +234,8 @@ export interface State {
    * waiting to be sent once it is free. They are kept only while this page is open.
    */
   waiting: Record<string, WaitingMessage[]>;
+  /** Choices for the next message, keyed like waiting messages so the menu can show them. */
+  heldChoices: Record<string, { route: ChoiceRoute; value: string }[]>;
   submitting: Record<string, { text: string; after: number }>;
   failedThreads: Record<string, boolean>;
   /** The last thing that went wrong, in words fit to show. */
@@ -458,6 +460,7 @@ class Store {
     history: {},
     restartWaiting: {},
     waiting: {},
+    heldChoices: {},
     submitting: {},
     failedThreads: {},
     problem: null,
@@ -1484,19 +1487,14 @@ class Store {
     return done ?? false;
   }
 
-  /** The model and the effort chosen with a command while a thread's reply was written, until the reply has ended. */
-  private heldChoices = new Map<string, { route: ChoiceRoute; value: string }[]>();
-
-  /**
-   * Make a choice that was typed as a command, such as /model. The service refuses another model or effort while the
-   * thread's reply is written, so then the choice is held, and made before the next waiting message goes.
-   */
+  /** The menu and commands share one choice per option until the current reply ends. */
   async makeChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<"done" | "held" | "failed"> {
     if (sessionId !== null && route.kind !== "agent") {
       const key = `${agentId} ${sessionId}`;
       if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.eventsOf(agentId), sessionId, this.sentAt.get(key) ?? null)) {
-        const same = (other: ChoiceRoute) => other.kind === route.kind && other.option === route.option;
-        this.heldChoices.set(key, [...(this.heldChoices.get(key) ?? []).filter((each) => !same(each.route)), { route, value }]);
+        const held = this.state.heldChoices;
+        const others = (held[key] ?? []).filter(each => each.route.option !== route.option);
+        this.set({ heldChoices: { ...held, [key]: [...others, { route, value }] } });
         return "held";
       }
     }
@@ -2071,7 +2069,7 @@ class Store {
     if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
     if (this.state.sessions[agentId]?.find(row => row.id === sessionId)?.modelPause) return;
     const first = this.state.waiting[key]?.[0];
-    const held = this.heldChoices.get(key);
+    const held = this.state.heldChoices[key];
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
     if (this.waking.has(agentId)) return;
@@ -2080,7 +2078,8 @@ class Store {
     if (held) {
       this.sending.add(key);
       // A choice that is refused shows why, and holds no message back.
-      this.heldChoices.delete(key);
+      const { [key]: _, ...remaining } = this.state.heldChoices;
+      this.set({ heldChoices: remaining });
       void (async () => {
         for (const each of held) await this.giveChoice(agentId, sessionId, each.route, each.value);
       })().finally(() => {

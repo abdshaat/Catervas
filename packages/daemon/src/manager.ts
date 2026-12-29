@@ -5294,8 +5294,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const harnessSessionId = opened.sessionId;
     let options = opened.options;
     const initial = options?.find(isModelOption);
-    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? []);
-    if (!modelKnown && requested !== undefined && initial?.choices.some(item => item.value === requested)) {
+    const saved = settings[initial?.id ?? "model"];
+    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved);
+    if (!modelKnown && requested !== undefined && requested !== initial?.value && initial?.choices.some(item => item.value === requested)) {
       const reply = (await client
         .request("session.setOption", { sessionId: harnessSessionId, configId: initial.id, value: requested })
         .catch(() => null)) as { options?: HarnessOption[] } | null;

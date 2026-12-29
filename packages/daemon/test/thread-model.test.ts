@@ -31,6 +31,17 @@ it("starts each program on its own version, even when Default comes first", () =
   expect(startingModel("claude-code", models.slice(0, 2))).toBe("opus");
 });
 
+it.each([
+  ["codex", "gpt-6.3-astra", "gpt-6.2-sol"],
+  ["claude-code", "claude-opus-5-6", "sonnet"],
+])("keeps the Home choice ahead of the %s default", (program, preferred, saved) => {
+  const models = [preferred, saved, "default"].map(value => ({ value, name: value }));
+  expect(startingModel(program, models, saved)).toBe(saved);
+  expect(startingModel(program, models, "default")).toBe("default");
+  // Keep the request for the model check even if the new list no longer offers it.
+  expect(startingModel(program, models.slice(0, 1), saved)).toBe(saved);
+});
+
 it("leaves automatic selection alone when the requested version is absent", () => {
   const models = [
     { value: "default", name: "Default (Opus 5.6)" },

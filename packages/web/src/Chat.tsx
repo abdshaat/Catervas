@@ -961,6 +961,7 @@ function Permission({
  * new threads open with.
  */
 function ConversationChoices({ agent, session }: { agent: AgentView; session: SessionView | null }) {
+  const held = useCatervas().heldChoices[chatDraftKey(agent.id, session?.id ?? null)];
   const pickFrom = (options: AgentView["options"], category: string, id: string) =>
     options.find((option) => option.category === category) ?? options.find((option) => option.id === id);
   const pick = (category: string, id: string) => pickFrom(agent.options, category, id);
@@ -978,20 +979,23 @@ function ConversationChoices({ agent, session }: { agent: AgentView; session: Se
   const valueOf = (option: AgentView["options"][number]) =>
     !isMode(option) && own[option.id] !== undefined && option.choices.some((choice) => choice.value === own[option.id]) ? own[option.id]! : option.value;
   const choose = (option: AgentView["options"][number], value: string) =>
-    void (session && !isMode(option) ? store.setSessionOption(agent.id, session.id, option.id, value) : store.setOption(agent.id, option.id, value));
+    void store.makeChoice(agent.id, session?.id ?? null, { kind: session && !isMode(option) ? "thread" : "agent", option: option.id }, value);
   return (
     <div className="-mt-1.5 px-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {/* The name and the choice are one control: the whole of it lights up on hover and focus. */}
-        {shown.map((option) => (
-          <Chooser
-            key={option.id}
-            label={option.name}
-            value={valueOf(option)}
-            choices={option.choices}
-            onChange={(value) => choose(option, value)}
-          />
-        ))}
+        {shown.map((option) => {
+          const pending = held?.find(each => each.route.option === option.id);
+          return (
+            <Chooser
+              key={option.id}
+              label={pending ? `${option.name} (next message)` : option.name}
+              value={pending?.value ?? valueOf(option)}
+              choices={option.choices}
+              onChange={(value) => choose(option, value)}
+            />
+          );
+        })}
       </div>
       {modeChoice?.neverAsks && (
         <p role="note" className="mt-1 px-1.5 text-[12px] text-wait-ink">
