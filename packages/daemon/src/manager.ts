@@ -70,6 +70,7 @@ import {
   type AgentEvent,
   type AgentExport,
   type AgentSpec,
+  type MadeAgent,
   type AgentState,
   type CreateAgentInput,
   type CreateGroupInput,
@@ -118,6 +119,9 @@ import { timerWakeups } from "./wakeups.js";
 import { readProjectFile } from "./project-file.js";
 import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
+import { AgentMaker, type AgentMakerHost } from "./agent-maker.js";
+import { ProfileProblem } from "./agent-profile.js";
+import { AGENTS_CONNECTOR, isAgentsCall, type AgentsCaller } from "./agents-mcp.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
@@ -382,6 +386,8 @@ export interface ManagerOptions {
   catervasHome: string;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
+  /** How long save_agent waits for the person before it lets its agent go on. For tests. */
+  agentAnswerWaitMs?: number;
   store: Store;
   runtimes: Partial<Record<AgentSpec["runtime"]["type"], RuntimeDriver>>;
   /** Docker when it did not answer in time: once it is known whether it runs here, and null where it does not. */
@@ -745,6 +751,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs = this.workspaces.jobs;
     this.jobBook = this.workspaces.jobBook;
     this.loops = this.workspaces.loops;
+    this.agentMaker = new AgentMaker(this.makerHost(), options.agentAnswerWaitMs);
     this.notices = this.workspaces.notices;
     this.items = this.workspaces.items;
     this.decisions = new DecisionsRecorder(this.items);
@@ -850,6 +857,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly jobBook: JobBook;
   /** The loops on agents' Loops tabs. */
   readonly loops: LoopBook;
+  /** What an agent that the person let make agents does with that right. */
+  private readonly agentMaker: AgentMaker;
 
   /** What Catervas tells each workspace's agent: the cards it is given, and the goal the person set. */
   readonly notices: Notices;
@@ -1375,7 +1384,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   async create(
     input: CreateAgentInput,
-    options: { defaultInstructions?: boolean; ownerId?: string } = {},
+    options: { defaultInstructions?: boolean; ownerId?: string; made?: MadeAgent } = {},
   ): Promise<AgentView> {
     if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
     if (input.runtime?.type === "docker") {
@@ -1409,6 +1418,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       prTemplate: null,
       jobsOnly: input.jobsOnly ?? false,
       access: {},
+      makesAgents: false,
+      made: options.made ?? null,
     };
     const runtime = this.runtime(spec);
     this.store.insertAgent(spec, "provisioning");
@@ -3380,11 +3391,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { spec } = this.record(agentId);
     const paths = agentPaths(spec.id, this.catervasHome);
     const files = getAdapter(spec.harness.id)?.files?.(paths) ?? [];
-    const own = files.map((file) => {
+    const own = files.flatMap((file) => {
       const problem = this.harnessFileProblem(paths.home, file.path);
       const content = problem === null ? this.harnessFileText(paths.home, file.path, "") : null;
+      if (file.onlyIfThere && content === "") return [];
       const { id, label, description, format, form } = file;
-      return { id, label, description, format, ...(form && { form }), content, problem };
+      return [{ id, label, description, format, ...(form && { form }), content, problem }];
     });
     const added = this.extraFiles(agentId).map((file) => {
       const problem = this.harnessFileProblem(paths.home, file.path);
@@ -4185,7 +4197,101 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/jobs`,
       headers: [{ name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` }],
     };
-    return [...workspace, jobs];
+    // Only an agent that the person let make agents is given the tools for it, so that they cost no other agent a token.
+    const agents: McpServerSpec[] =
+      spec.group && spec.makesAgents
+        ? [{ ...workspace[0]!, name: AGENTS_CONNECTOR, url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/agents` } as McpServerSpec]
+        : [];
+    return [...workspace, jobs, ...agents];
+  }
+
+  // ---- agents that an agent makes ------------------------------------------------
+
+  /** Check that a call to catervas-agents is the agent's own and allowed, and say what it can do. */
+  agentsCaller(agentId: string, presentedSecret: string | undefined, conversation: string | undefined): AgentsCaller {
+    this.checkAgentSecret(agentId, presentedSecret);
+    return this.agentMaker.caller(agentId, conversation);
+  }
+
+  private makerHost(): AgentMakerHost {
+    const programOf = (program: string) => this.store.listAgents().filter(({ spec }) => spec.harness.id === program);
+    return {
+      spec: (id) => this.store.getAgent(id)?.spec ?? null,
+      members: (groupId) => this.workspaces.members(groupId),
+      named: (name) => this.store.listAgents().find(({ spec }) => spec.name === name)?.spec ?? null,
+      standing: (id) => {
+        const { state, activity } = this.get(id);
+        return { state, idle: activity === "idle" && !["starting", "stopping", "provisioning"].includes(state) };
+      },
+      programs: () => this.harnesses(),
+      models: (program) => programOf(program).map(({ spec }) => this.modelChoices(spec.id)).find((each) => each !== null) ?? null,
+      shelf: (groupId) => {
+        const open = this.library.shownTo(this.workspaces.members(groupId).map((member) => member.id));
+        return this.jobShelf().skills.filter((each) => open.includes(each.name));
+      },
+      place: (id, conversation) => {
+        const session = this.currentConversation(id, conversation);
+        if (session === null) return null;
+        const kind = this.store.runSession(id, session) !== null ? "run" : this.store.threadMarks(id, session).from ? "handed" : "thread";
+        return { kind, session };
+      },
+      create: async (maker, { name, program, approvals, settings }, madeAs) => {
+        // It runs where its maker runs: an agent in a container never makes one that reaches this computer.
+        const made = await this.create(
+          { name, harness: { id: program }, runtime: maker.runtime, toolchains: maker.toolchains, approvals, settings, groupId: maker.group!.groupId },
+          { defaultInstructions: false, ownerId: maker.ownerId, made: madeAs },
+        );
+        return made.id;
+      },
+      destroy: (id) => this.destroy(id),
+      update: (id, change) => void this.update(id, change),
+      setMade: (id, made) => {
+        this.store.updateSpec({ ...this.record(id).spec, made });
+        this.changed(id);
+      },
+      setSkills: (id, names) => {
+        for (const name of this.record(id).spec.skills.filter((each) => !names.includes(each))) this.detachSkillFrom(this.own(id), name);
+        const shelf = new Set(this.jobShelf().skills.map((each) => each.name));
+        for (const name of names.filter((each) => !this.record(id).spec.skills.includes(each))) {
+          const holder = this.own(id);
+          if (shelf.has(name)) this.library.copySkill(name, path.join(holder.skillsDir, name));
+          else this.library.copyCatalogSkill(name, path.join(holder.skillsDir, name));
+          holder.save({ skills: [...holder.skills, name] });
+        }
+        this.changed(id);
+      },
+      addEcosystem: async (id, ecosystem) => void (await this.addEcosystem(id, ecosystem, { skills: [] })),
+      read: (id, place) => {
+        const { home } = agentPaths(id, this.catervasHome);
+        const problem = this.harnessFileProblem(home, path.join(home, place));
+        if (problem !== null) throw new ProfileProblem(problem);
+        return readAgentText(home, path.join(home, place), HARNESS_FILE_LIMIT);
+      },
+      write: (id, files) => {
+        const { home } = agentPaths(id, this.catervasHome);
+        // Every place is checked before the first file is written.
+        for (const { place, text } of files) {
+          const problem = this.harnessFileProblem(home, path.join(home, place)) ?? (place.endsWith(".toml") ? tomlProblem(text) : null);
+          if (problem !== null) throw new ProfileProblem(problem);
+        }
+        try {
+          for (const { place, text } of files) writeAgentFile(home, path.join(home, place), text, 0o600);
+        } catch (error) {
+          throw error instanceof UnsafePlace ? new ProfileProblem(error.message) : error;
+        }
+      },
+      start: async (id) => void (await this.start(id)),
+      stop: async (id) => void (await this.stopAgent(id, "catervas")),
+      loops: this.loops,
+      ask: async (id, session, question) =>
+        (await this.askOwnerChoice(id, session, question, "other", [
+          { id: "allow", label: "Yes", kind: "allow_once" },
+          { id: "reject", label: "No", kind: "reject_once" },
+        ])) as "allow" | "reject" | null,
+      tell: (id, session, text) => {
+        if (this.store.getAgent(id) && this.store.getSession(id, session)) this.tellThread(id, session, text);
+      },
+    };
   }
 
   /** Throws unless the secret is the agent's own. */
@@ -4278,6 +4384,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ...(input.approvals !== undefined && { approvals: input.approvals }),
       ...(input.autostart !== undefined && { autostart: input.autostart }),
       ...(input.jobsOnly !== undefined && { jobsOnly: input.jobsOnly }),
+      ...(input.makesAgents !== undefined && { makesAgents: input.makesAgents }),
       // A template saved exactly as Catervas's own is kept as Catervas's, so it follows later changes to it.
       ...(input.prTemplate !== undefined && {
         prTemplate: input.prTemplate === DEFAULT_PR_TEMPLATE ? null : input.prTemplate,
@@ -4938,6 +5045,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.locked(id, async () => {
       const record = this.record(id);
       this.setState(id, "stopping");
+      // Whoever waits for an answer that nobody can give any more hears it.
+      for (const [question, { agentId }] of [...this.ownerQuestions]) if (agentId === id) this.settleOwnerQuestion(question, null);
       this.live.get(id)?.client?.close();
       // A long history goes first, in parts, so that nobody waits for it. The folder goes only after it, and with
       // everything else in one step, so that nothing that others write in between stays behind.
@@ -5327,7 +5436,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const effort = options?.find(each => each.category === "thought_level" || (each.category == null && each.id === "effort"));
     if (effort) {
-      const value = startingEffort(record.spec.harness.id, options?.find(isModelOption)?.value, effort.choices, choices.effort);
+      // An agent that another agent made has an effort that fits its one job, so the starting effort is not put over it.
+      const own = record.spec.made ? settings[effort.id] : undefined;
+      const value = startingEffort(record.spec.harness.id, options?.find(isModelOption)?.value, effort.choices, choices.effort ?? own);
       if (value !== undefined && effort.value !== value) {
         const reply = (await client
           .request("session.setOption", { sessionId: harnessSessionId, configId: effort.id, value })
@@ -6718,11 +6829,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private answerOfCatervas(agentId: string, sessionId: string | null, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
     // Once only: an answer that holds for good is the person's to give.
     const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
-    if (!this.store.getAgent(agentId)?.spec.group) return null;
+    const spec = this.store.getAgent(agentId)?.spec;
+    if (!spec?.group) return null;
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
     const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName);
+    // Codex and Antigravity CLI call every tool of a service a command, so the kind says nothing here.
+    if (spec.makesAgents && isAgentsCall({ ...event, input: this.inputOfCall(agentId, event.toolCallId, event.input) })) return allow;
     if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input) && !this.runMayUse(agentId, sessionId, event)) return null;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
     if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return null;

@@ -67,6 +67,7 @@ import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCodemapRoutes } from "./context/codemap/routes.js";
+import { registerAgentsMcp } from "./agents-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
 import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./loop-book.js";
 import { parseJobSave } from "./job-book.js";
@@ -1596,6 +1597,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  await registerAgentsMcp(routes, (agentId, secret, conversation) => manager.agentsCaller(agentId, secret, conversation));
   registerPhoneSetup(routes, manager);
   registerPhoneCommands(routes, manager);
   registerPhoneReading(routes, manager);

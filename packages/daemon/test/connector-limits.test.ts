@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
+import { AGENTS_TEXT } from "../src/agents-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
 
 /*
@@ -25,6 +26,7 @@ const CONNECTORS: Connector[] = [
   { label: "catervas-workspace", instructions: workspaceInstructions(), tools: workspaceTools() as readonly Tool[] },
   { label: "catervas-jobs", instructions: JOBS_TEXT.instructions(false), tools: JOBS_TEXT.tools(false) as readonly Tool[] },
   { label: "catervas-jobs (loops)", instructions: JOBS_TEXT.instructions(true), tools: JOBS_TEXT.tools(true) as readonly Tool[] },
+  { label: "catervas-agents", instructions: AGENTS_TEXT.instructions, tools: AGENTS_TEXT.tools as readonly Tool[] },
 ];
 
 /** The names of a connector's tools and of their arguments, which its instructions may mention. */
@@ -48,7 +50,7 @@ describe("what each connector Catervas serves tells an agent", () => {
   it.each(CONNECTORS.map((each) => [each.label, each] as const))("names only tools it has: %s", (_label, connector) => {
     // A word such as create_page in the instructions must be one of the connector's own tools or their arguments,
     // or a tool of another Catervas connector that the instructions name as being there.
-    const elsewhere = new Set(["finish_step", "save_loop", "list_loops"]);
+    const elsewhere = new Set(["finish_step", "save_loop", "list_loops", "hand_to_agent"]);
     const known = knownWords(connector);
     const named = [...connector.instructions.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((match) => match[0]);
     expect(named.filter((word) => !known.has(word) && !elsewhere.has(word))).toEqual([]);

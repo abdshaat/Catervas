@@ -10,8 +10,8 @@ describe("the inventory of the system tools an agent is given", () => {
     for (const entry of inventory) expect(entry.purpose.length, entry.name).toBeGreaterThan(3);
   });
 
-  it("covers the workspace and jobs connections, and puts each tool in a named part of Catervas", () => {
-    expect(new Set(inventory.map((entry) => entry.connection))).toEqual(new Set(["catervas-workspace", "catervas-jobs"]));
+  it("covers every connection that Catervas serves, and puts each tool in a named part of Catervas", () => {
+    expect(new Set(inventory.map((entry) => entry.connection))).toEqual(new Set(["catervas-workspace", "catervas-jobs", "catervas-agents"]));
     expect(ownerOf("finish_step")).toBe("Jobs");
     expect(inventory.filter((entry) => entry.owner === "Unowned").map((entry) => entry.name)).toEqual([]);
     for (const tool of ["list_artifacts", "create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "rename_artifact", "move_artifact", "delete_artifact", "artifact_versions"]) {
