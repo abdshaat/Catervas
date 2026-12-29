@@ -257,9 +257,9 @@ const PILL: Record<Status["tone"], string> = {
 export function StatusPill({ status, label }: { status: Status; label?: string }) {
   return (
     <span
-      className={`inline-flex h-5 items-center rounded-[5px] px-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-300 ${PILL[status.tone]}`}
+      className={`inline-flex h-5 max-w-full items-center rounded-[5px] px-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-300 ${PILL[status.tone]}`}
     >
-      {label ?? status.label}
+      <span className="truncate">{label ?? status.label}</span>
     </span>
   );
 }
