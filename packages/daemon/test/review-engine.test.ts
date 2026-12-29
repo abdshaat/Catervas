@@ -4,6 +4,8 @@ import { askReviewer, runReview, type ReviewProfile } from "../src/review-engine
 const profile: ReviewProfile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
 const finding = { path: "src/total.ts", line: 12, severity: "high", cause: "The loop skips the first item.",
   impact: "A single item gives zero.", fix: "Start at index zero." };
+const decision = (id: number, evidence = "for (let i=1; i<n; i++)") =>
+  ({ id, fact: "A one-item input never reaches the loop.", evidence, confirmed: true });
 
 function fixture() {
   const pull = { number: 5, state: "open", head: { sha: "ab".repeat(20) }, base: { ref: "main", sha: "cd".repeat(20) }, changed_files: 1 };
@@ -23,7 +25,7 @@ function fixture() {
   };
   const ask = async () => {
     calls++;
-    return JSON.stringify(calls === 1 ? { findings: [finding, finding] } : { confirmed: [1, 2] });
+    return JSON.stringify(calls === 1 ? { findings: [finding, finding] } : { decisions: [decision(1), decision(2)] });
   };
   return { pull, api, posts, ask, count: () => calls };
 }
@@ -118,7 +120,8 @@ it.each([false, true])("runs the hosted reviewer without a checkout and keeps un
       if (url.startsWith("https://api.openai.com/")) {
         prompts.push(JSON.parse(String(options.body)).messages[0].content);
         const minor = Array.from({ length: 20 }, () => ({ ...finding, severity: "low", cause: "Rename." }));
-        const answer = prompts.length === 1 ? { findings: defect ? [...minor, finding, finding] : minor } : { confirmed: [1, 2] };
+        const answer = prompts.length === 1 ? { findings: defect ? [...minor, finding, finding] : minor }
+          : { decisions: [decision(1), decision(2)] };
         return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
       }
       return Response.json(await f.api(url.slice("https://api.github.com/repos/catervas/site".length),
@@ -170,7 +173,12 @@ it("keeps hosted reviews on the selected repository and its exact development br
 
 it("does not accept a claim the verification pass rejects", async () => {
   const f = fixture();
-  await runReview(profile, 5, f.pull.head.sha, f.api, async () => f.count() ? '{"confirmed":[]}' : f.ask());
+  const answers = [{ findings: [finding] }, { decisions: [{ id: 1, fact: "The claim is unsupported.", confirmed: false, evidence: "" }] }];
+  await runReview(profile, 5, f.pull.head.sha, f.api, async prompt => {
+    expect(prompt).toContain("+12: for (let i=1; i<n; i++)");
+    if (answers.length === 1) expect(prompt).toContain('"sourceLine":"for (let i=1; i<n; i++)"');
+    return JSON.stringify(answers.shift());
+  });
   expect(f.posts.find(p => p.path.endsWith("/reviews"))?.body.comments).toEqual([]);
   expect(f.posts.at(-1)!.body.conclusion).toBe("success");
 });
@@ -221,7 +229,7 @@ it("ranks twenty verified reports, collapses paraphrases and publishes at most t
   reports.splice(1, 0, { ...reports[0]!, cause: "The first item is missing." });
   let pass = 0;
   await runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify(
-    pass++ ? { confirmed: reports.map((_, i) => i + 1) } : { findings: reports }));
+    pass++ ? { decisions: reports.map((r, i) => decision(i + 1, "value(" + (r.line - 1) + ");")) } : { findings: reports }));
   const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
   expect(review.comments.map((c: any) => c.line)).toEqual([20, 1, 2]);
   expect(review.body).toMatch(/20 confirmed issues/);
@@ -230,7 +238,10 @@ it("ranks twenty verified reports, collapses paraphrases and publishes at most t
 
 it("rejects substituted claims and invalid votes without a false success", async () => {
   for (const vote of [{ findings: [{ ...finding, cause: "Use a shorter name." }] },
-    { confirmed: [0] }, { confirmed: [2] }, { confirmed: ["1"] }, { confirmed: [1.5] }]) {
+    { confirmed: [1] }, { decisions: [] }, { decisions: [decision(0)] }, { decisions: [decision(2)] },
+    { decisions: [decision(1, "")] }, { decisions: [decision(1, "for (let i=0; i<n; i++)")] },
+    { decisions: [decision(1, "const total = 0;")] }, { decisions: [{ ...decision(1), fact: "" }] },
+    { decisions: [decision(1.5)] }]) {
     const f = fixture();
     let pass = 0;
     await expect(runReview(profile, 5, f.pull.head.sha, f.api, async () =>
@@ -238,4 +249,20 @@ it("rejects substituted claims and invalid votes without a false success", async
     expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
     expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
   }
+});
+
+it("requires evidence from a removed line for a deletion-only report", async () => {
+  const f = fixture();
+  const api = async (path: string, method = "GET", body?: unknown) => {
+    if (path.includes("/files?")) return [{ filename: finding.path, additions: 0, deletions: 1,
+      patch: "@@ -1,2 +1 @@\n const total = 0;\n-return total;" }];
+    return f.api(path, method, body);
+  };
+  const answers = [{ findings: [{ ...finding, line: 0, cause: "The return statement is gone." }] },
+    { decisions: [decision(1, "return total;")] }];
+  await runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify(answers.shift()));
+  const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
+  expect(review.comments).toEqual([]);
+  expect(review.body).toContain("The return statement is gone.");
+  expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
