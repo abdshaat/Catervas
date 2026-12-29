@@ -217,6 +217,8 @@ export interface CodeResult {
 export interface SessionChoices {
   effort?: string;
   model?: string;
+  /** The thread that the new one takes the place of, because it cannot be picked up again. The new one gets its mode. */
+  inPlaceOf?: string;
 }
 
 /** A run as the dashboard shows it. */
@@ -1568,6 +1570,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       delete progress.placeWaitSince;
       run.reason = null;
     }
+    let inPlaceOf: string | null = null;
     for (let attempt = 0; ; attempt += 1) {
       let opened = false;
       try {
@@ -1576,6 +1579,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
           const effort = progress.effort === undefined ? JOB_RUN_EFFORT : progress.effort;
           const choices: SessionChoices = effort === null ? {} : { effort };
           if (progress.model) choices.model = progress.model;
+          if (inPlaceOf !== null) choices.inPlaceOf = inPlaceOf;
           const session = await this.host.newSession(agentId, choices);
           progress.sessionId = session.id;
           progress.sessionIds.push(session.id);
@@ -1612,6 +1616,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         memory.turnOpen = false;
         const status = error instanceof CatervasError ? error.status : 0;
         if (attempt === 0 && !opened && (status === 404 || status === 409) && this.host.agent(agentId)?.state === "running") {
+          inPlaceOf = progress.sessionId;
           progress.sessionId = null;
           continue;
         }

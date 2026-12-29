@@ -101,6 +101,8 @@ export interface WorkspaceHost {
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
   writeGitIdentity(spec: AgentSpec): void;
+  /** A change that a running agent takes only at its next start. */
+  waitForRestart(agentId: string): void;
   attachSkillTo(holder: Holder, name: string): void;
   detachSkillFrom(holder: Holder, name: string): void;
   /** What web calls are sent. */
@@ -289,7 +291,7 @@ export class WorkspaceManager {
         unsettled: (agentId) => agents.connecting(agentId) || this.store.interruptedTurns(agentId, "catervas").length > 0,
         busy: (agentId) => agents.busy(agentId),
         usable: (agentId, sessionId) => this.store.getSession(agentId, sessionId) !== null && !this.jobs.owns(agentId, sessionId),
-        newSession: (agentId) => agents.newSession(agentId),
+        newSession: (agentId, choices) => agents.newSession(agentId, choices),
         titleSession: (agentId, sessionId, title) => {
           this.store.setSessionTitle(agentId, sessionId, title);
           agents.changed(agentId);
@@ -556,6 +558,7 @@ export class WorkspaceManager {
       skillsDir: this.groupSkillsDir(spec.id),
       save: (patch) => {
         this.store.saveGroup({ ...this.groupSpec(spec.id), ...patch });
+        if (patch.skills) for (const member of this.members(spec.id)) this.host.waitForRestart(member.id);
         this.groupChanged(spec.id);
       },
     };

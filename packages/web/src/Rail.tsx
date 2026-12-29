@@ -4,9 +4,10 @@ import { ArrowDown, ArrowUp, ArrowUpRight, MoreHorizontal, Pencil, Plus, Setting
 import { useEffect, useRef, useState } from "react";
 import type { GroupView, HarnessView } from "@catervas/daemon";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "./Menu";
-import { store } from "./store";
+import { store, useCatervas } from "./store";
+import { suggestedAgentName } from "./startWords";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
-import { Button } from "./ui";
+import { Button, FIELD } from "./ui";
 import { HarnessLogo, InstallPrograms } from "./InstallPrograms";
 import { ImportQuestion, WhereQuestion, type Where } from "./Welcome";
 import { workspacePrograms } from "./workspaceProgramLogic";
@@ -230,6 +231,11 @@ export function NewAgent({
   const [where, setWhere] = useState<Where | null>(null);
   /** Whether the agent being made only runs jobs. */
   const [jobsOnly, setJobsOnly] = useState(false);
+  /** The name as the person typed it. Until then, the suggested one of the chosen workspace. */
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const { agents } = useCatervas();
+  const workspace = group ?? groups.find((each) => each.id === groupId);
+  const name = typedName ?? suggestedAgentName(workspace?.name ?? null, agents.map((agent) => agent.name));
   const opener = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   /** Whether a workspace's menu opens towards the left of its button, because there is no room on the right. */
@@ -240,18 +246,19 @@ export function NewAgent({
     setAsking(null);
     setWhere(null);
     setJobsOnly(false);
+    setTypedName(null);
     if (refocus) opener.current?.focus();
   };
   const create = (harnessId: string, place: Where, importContext: boolean) => {
     close(false);
-    void store.createAgent(harnessId, place, importContext, groupId, undefined, jobsOnly);
+    void store.createAgent(harnessId, place, importContext, groupId, name.trim() || undefined, jobsOnly);
   };
 
   useDismiss(open, close, [menu, opener]);
 
   // Put the keyboard inside the list of choices as soon as it opens.
   useEffect(() => {
-    if (open && !asking) menu.current?.querySelector<HTMLElement>("input, button, select, label")?.focus();
+    if (open && !asking) menu.current?.querySelector<HTMLElement>("button, select, label")?.focus();
   }, [open, asking]);
 
   const toggle = () => {
@@ -308,7 +315,7 @@ export function NewAgent({
         </Button>
       )}
       {open && (
-        <div ref={menu} className={`pop z-20 ${place}`} style={variant === "row" ? fixedAt : undefined}>
+        <div ref={menu} className={`pop z-20 font-normal ${place}`} style={variant === "row" ? fixedAt : undefined}>
           {asking ? (
             <div>
               {where === null ? (
@@ -332,6 +339,23 @@ export function NewAgent({
             <div className="p-1">
               {usable.length === 0 && (
                 <InstallPrograms className="p-2" />
+              )}
+              {usable.length > 0 && (
+                <div className="px-3 pt-2 pb-1.5">
+                  <label htmlFor={`new-agent-name-${variant}`} className="block text-[12px] text-ink-2">
+                    Name
+                  </label>
+                  <input
+                    id={`new-agent-name-${variant}`}
+                    value={name}
+                    maxLength={64}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="Catervas gives it a name"
+                    onChange={(event) => setTypedName(event.target.value)}
+                    className={`${FIELD} mt-1 w-full`}
+                  />
+                </div>
               )}
               {usable.length > 0 && (
                 <p className="px-3 pt-1.5 pb-1 text-[12px] text-ink-3">Choose an agent program</p>

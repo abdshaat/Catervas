@@ -160,6 +160,11 @@ export interface AgentView {
    */
   setup?: SignInMethod[];
   state: AgentState;
+  /**
+   * A change that the running agent takes only at its next start. `itself` says that Catervas starts it again by
+   * itself, once its work has ended.
+   */
+  restartWaiting?: { itself: boolean };
   activity: AgentActivity;
   /** True when the agent is "busy" only because a conversation waits on a result, and no reply is being written. */
   waitingForResult: boolean;
@@ -183,6 +188,8 @@ export interface HarnessFileView {
   form?: FormField[];
   /** The file's text. Empty when there is no file yet; null when it cannot be shown here. */
   content: string | null;
+  /** The part of the text that Catervas put there when it made the agent, as long as nobody changed it. */
+  builtIn?: string;
   /** Why it cannot be shown or changed here, when it cannot. */
   problem: string | null;
 }
@@ -282,11 +289,6 @@ export interface Live {
   ackPending: boolean;
   /** The commands the harness last said it understands. */
   commands: SlashCommand[];
-  /**
-   * Options the harness changed by itself in this run, such as its mode after a
-   * plan was approved, where they now differ from the agent's own choice.
-   */
-  changedByHarness: Map<string, string>;
   /** The harness's options as each open thread last reported them, by Catervas's id for the thread. */
   threadOptions: Map<string, HarnessOption[]>;
   /** Follows the tool calls, for those that push or open a pull request. */

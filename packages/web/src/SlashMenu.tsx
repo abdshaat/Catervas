@@ -21,6 +21,7 @@ import {
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
 import { threadChoices, type ThreadChoice } from "@catervas/core";
+import { choiceWarning } from "./modeWords";
 import { exportName, replyToCopy, threadMarkdown } from "./threadExport";
 import { Button } from "./ui";
 
@@ -36,15 +37,13 @@ interface Value extends CommandChoice {
   /** What is given back: the value itself, or the thread's id for /resume. */
   id: string;
   current?: boolean;
-  warning?: string;
+  warning?: string | undefined;
 }
 
 type Row =
   | { kind: "command"; command: MenuCommand }
   | { kind: "value"; command: MenuCommand; value: Value }
   | { kind: "confirm"; yes: boolean; words: string };
-
-const NEVER_ASKS = "In this mode the agent acts without asking you first.";
 
 export interface SlashBox {
   agent: AgentView;
@@ -95,7 +94,12 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   const listed = agent.commands ?? [];
   // A thread that still opens has no id at the service yet, so nothing can be changed in it.
   const opening = store.isLocal(sessionId);
-  const choices = useMemo(() => threadChoices(agent, opening ? null : session), [agent, session, opening]);
+  // The mode of a thread that is not open yet waits for it.
+  const next = store.nextModeOf(agent.id, sessionId);
+  const choices = useMemo(() => {
+    const all = threadChoices(agent, opening ? null : session);
+    return all.mode && next !== undefined ? { ...all, mode: { ...all.mode, value: next } } : all;
+  }, [agent, session, opening, next]);
   const commands = useMemo(
     () =>
       menuCommands(listed, {
@@ -111,7 +115,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   const threads = sessions[agent.id];
   function valuesOf(own: OwnCommand | null): Value[] | null {
     const from = (choice: ThreadChoice | null): Value[] =>
-      (choice?.choices ?? []).map((each) => ({ ...each, id: each.value, current: each.value === choice!.value, ...(each.neverAsks && { warning: NEVER_ASKS }) }));
+      (choice?.choices ?? []).map((each) => ({ ...each, id: each.value, current: each.value === choice!.value, warning: choiceWarning(each) ?? undefined }));
     if (own === "model") return from(choices.model);
     if (own === "effort") return from(choices.effort);
     if (own === "permissions") return from(choices.mode);
@@ -173,10 +177,10 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   }
 
   async function change(what: "Model" | "Effort" | "Mode", choice: ThreadChoice, value: { value: string; name: string; warning?: string }): Promise<boolean> {
-    const result = await store.makeChoice(agent.id, opening ? null : sessionId, choice.route, value.value);
+    const result = await store.makeChoice(agent.id, opening && !choice.route.atOnce ? null : sessionId, choice.route, value.value);
     // A change that was refused is said by the page's own notice of a problem.
     if (result === "failed") return false;
-    const where = choice.route.kind === "agent" && what === "Mode" ? `in all threads of ${agent.name}` : sessionId === null ? `for new threads of ${agent.name}` : "in this thread";
+    const where = sessionId !== null ? "in this thread" : result === "next" ? `for your next thread with ${agent.name}` : `for new threads of ${agent.name}`;
     say({
       kind: "words",
       text: result === "held" ? `${what}: ${value.name}. It changes when this reply has ended.` : `${what}: ${value.name}, ${where}.`,

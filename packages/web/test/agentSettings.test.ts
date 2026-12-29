@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import { CONNECT_WORDS } from "../src/connectModelLogic";
 import { choiceWarning, modeWords } from "../src/modeWords";
-import { ownPart, withOwnPart } from "../src/ownInstructions";
+import { changesBuiltIn, ownPart, withOwnPart } from "../src/ownInstructions";
 import { QUICK_WORDS } from "../src/quickStartLogic";
 import { RestartNotice } from "../src/RestartNotice";
 import { restartQuestion, waitingWords } from "../src/restartWords";
@@ -99,6 +99,11 @@ describe("the instructions of an agent", () => {
     expect(withOwnPart("You bake.\n", catervas)).toBe(`You bake.\n\n${catervas}`);
     expect(withOwnPart("  \n", catervas)).toBe(catervas);
     expect(ownPart(withOwnPart("You bake.", catervas), catervas)).toBe("You bake.");
+  });
+  it("are the whole file while the person changes the text of Catervas too, so that it is not added twice", () => {
+    expect(changesBuiltIn(withOwnPart("You bake.", catervas).replace("Words.", "Few words."), catervas)).toBe(true);
+    for (const draft of [null, "You bake.", withOwnPart("You bake.", catervas)]) expect(changesBuiltIn(draft, catervas)).toBe(false);
+    expect(changesBuiltIn("You bake.", undefined)).toBe(false);
   });
 });
 

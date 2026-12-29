@@ -24,7 +24,7 @@ afterEach(async () => {
 
 const waits = async (agentId: string) => (await client.agent(agentId)).restartWaiting;
 const change = (agentId: string, body: Record<string, unknown>) => client.call<AgentView>("PATCH", `/api/agents/${agentId}`, body);
-const skill = async (name: string) => client.call("POST", "/api/skills", { name, content: `---\nname: ${name}\ndescription: A test skill.\n---\nWords.\n` }).catch(() => undefined);
+const skill = (name: string) => client.call("POST", "/api/skills", { name, description: "A test skill.", body: "Words." });
 
 describe("changes that wait for a restart of a running agent", () => {
   it("are kept by Catervas, also when Catervas itself starts again, until the agent starts", async () => {

@@ -36,6 +36,8 @@ export interface PhoneAgent {
   /** Why the agent cannot start, for one whose program left Catervas. */
   retired: string | null;
   canSteer: boolean;
+  /** A change that waits for the agent's next start. `itself` says that Catervas starts it again when its work has ended. */
+  restartWaiting?: { itself: boolean };
   pendingPermissions: PhonePermission[];
   chatQuestions: { id: string; sessionId: string; questions: PhoneQuestion[]; askedAt: number }[];
 }
