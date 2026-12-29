@@ -1,4 +1,4 @@
-import { closedWords, connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState } from "@catervas/core";
+import { closedWords, connectorTool, type AskedField, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState, type ToolKind, unsaidOf } from "@catervas/core";
 import type { LinkState, PhoneAgent, PhonePermission, PhoneQuestion } from "@catervas/remote";
 import type { ChatItem } from "./chatLogic";
 import { stepWords } from "./chatSteps";
@@ -95,6 +95,15 @@ export const isPlan = (permission: Pick<PhonePermission, "toolKind">): boolean =
 
 /** Whether an answer can be given here: no yes to something that this phone shows only the start of. */
 export const mayChoose = (permission: Pick<PhonePermission, "inputCut">, kind: PhonePermission["options"][number]["kind"]): boolean => !permission.inputCut || kind.startsWith("reject");
+
+/** What a step was given and its question does not say, as a phone shows it. */
+export function fieldsOf(permission: Pick<PhonePermission, "tool" | "toolKind" | "input" | "inputCut">): AskedField[] {
+  const { tool, toolKind, input, inputCut } = permission;
+  const kind = toolKind as ToolKind | undefined;
+  // Only what was given tells the lines of a change.
+  if (input !== undefined && (kind === "edit" || kind === "delete" || kind === "move")) return [{ name: "", value: input }];
+  return unsaidOf({ tool, toolKind: kind, input, inputCut });
+}
 
 /** What the person answered to an approval, told where the question was. */
 export function saidWords(kind: PhonePermission["options"][number]["kind"]): string {

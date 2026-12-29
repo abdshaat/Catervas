@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { Answers } from "./Answers";
 import { AskedStep } from "./AskedStep";
 import { store as dashboard, useCatervas } from "./store";
 import { isJobQuestion } from "./jobAnswers";
@@ -10,7 +11,7 @@ import { ThreadCard } from "./Threads";
 import { NoticesOffer } from "./NoticesSettings";
 import { approvalsNewestFirst, drawnInThreads, needsPerson, questionsLeftOver, threadKey, unsettledGroups, waitingLine, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
-import { Button, ConfirmButton, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
+import { Button, ConfirmButton, EmptyNote, PageHeader, Seal } from "./ui";
 
 /**
  * Open the conversation that holds a question, and bring the question into
@@ -253,27 +254,17 @@ export function WaitingOnYou({
           </div>
         ) : (
         <div className="min-w-0 flex-1">
-          <AskedStep permission={permission} className="max-h-96">
-            <button
-              className="font-medium underline-offset-2 hover:underline"
-              onClick={() => onOpen(agent.id)}
-            >
-              {agent.name}
-            </button>{" "}
-            wants to <span className="font-mono text-[12px]">{permission.tool}</span>
-          </AskedStep>
+          <AskedStep
+            permission={permission}
+            className="max-h-96"
+            who={
+              <button className="font-medium underline-offset-2 hover:underline" onClick={() => onOpen(agent.id)}>
+                {agent.name}
+              </button>
+            }
+          />
           <div className="mt-2 flex flex-wrap gap-2">
-            {orderedAnswers(permission.options).map(({ option, variant }) => (
-              <Button
-                key={option.id}
-                variant={variant}
-                className="max-w-full min-w-0"
-                title={option.label}
-                onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
-              >
-                <span className="truncate">{option.label}</span>
-              </Button>
-            ))}
+            <Answers agent={agent} permission={permission} />
             <Button variant="quiet" className="ml-auto" onClick={() => openQuestion(agent, permission, onOpen)}>
               Open the conversation
             </Button>

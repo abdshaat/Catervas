@@ -63,6 +63,7 @@ import type {
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  MissingFile,
   ProjectFileView,
   SkillContents,
   SkillInfo,
@@ -3954,6 +3955,11 @@ class Store {
   /** A file of an agent's project as it is now, which a thread of it tells of. */
   readProjectFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView> {
     return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
+  }
+
+  /** What a file holds that the agent asks to write, or why there is nothing to compare with. */
+  readAskedFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView | MissingFile> {
+    return call<ProjectFileView | MissingFile>("GET", `${projectFileAddress(agentId, sessionId, path)}&asked`);
   }
 
   downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {

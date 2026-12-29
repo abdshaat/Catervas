@@ -158,10 +158,13 @@ export const AgentEvent = z.discriminatedUnion("type", [
      * (`dangersOf`). Only Catervas writes it. A step without one is not shown to be safe.
      */
     warnings: z.array(z.string()).optional(),
+    /** The files that the step is about, where the program names them beside its question and not in the input, as Codex does. */
+    files: z.array(z.string()).optional(),
+    /** What the call was given, in plain words, for a tool that Catervas knows (`jobInWords`). Only Catervas writes it. */
+    inWords: z.string().optional(),
     /**
      * The call that started the subagent that asks, when a subagent asked in the main conversation. Not
-     * `parent`, which would take the question out of the main chat. Only conversations from before 21 December 2026
-     * hold it.
+     * `parent`, which would take the question out of the main chat.
      */
     askedBy: z.string().optional(),
   }),

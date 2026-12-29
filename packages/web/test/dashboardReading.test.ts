@@ -86,6 +86,10 @@ describe("one step in one line", () => {
     expect(stepLine({ name: "mcp__notion__search", toolKind: "other" })).toEqual({ icon: "plug", words: "Notion: search", exact: null });
   });
 
+  it("says what happens when the conversation gets shorter", () => {
+    expect(nowLine({ name: "Compact conversation", toolKind: "think" }).words).toBe("Shortening the conversation to make room, which can take some minutes");
+  });
+
   it("says it as it happens", () => {
     expect(nowLine({ name: "pnpm build", toolKind: "execute" })).toMatchObject({ words: "Running", exact: "pnpm build" });
     expect(nowLine({ name: "Edit src/a.ts", toolKind: "edit" })).toMatchObject({ words: "Changing", exact: "src/a.ts" });

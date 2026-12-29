@@ -683,7 +683,7 @@ export class DiscordLink {
         channel.approvals.delete(event.id);
         const chosen = asked.options.find((option) => option.id === event.choice);
         await surface.edit(channel.channelId, asked.messageId, {
-          content: `**${shorten(asked.agentName, "…", 200)} asked to use:** ${asked.tool}\n-# ${chosen ? `Answered: ${chosen.label}` : "No longer waiting for an answer."}`,
+          content: `**${shorten(asked.agentName, "…", 200)} asked to:** ${asked.tool}\n-# ${chosen ? `Answered: ${chosen.label}` : "No longer waiting for an answer."}`,
         });
       });
   }
@@ -796,7 +796,7 @@ export class DiscordLink {
   private askApproval(
     channel: Channel,
     agentId: string,
-    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined },
+    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options" | "askedBy"> & { toolKind?: PendingPermission["toolKind"] | undefined },
   ): void {
     this.finishDraft(channel);
     const { id: permissionId, options } = asked;
@@ -810,7 +810,7 @@ export class DiscordLink {
         for (const content of splitMessage(`**${shorten(agentName, "…", 200)} asks for your approval of this step:**\n${before}`)) await surface.send(channel.channelId, { content });
       }
       const messageId = await surface.send(channel.channelId, {
-        content: `**${shorten(agentName, "…", 200)} asks to use:** ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
+        content: `**${asked.askedBy === undefined ? "" : "A subagent of "}${shorten(agentName, "…", 200)} asks to:** ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({
           id: buttonId(agentId, permissionId, index),
           label: option.label.slice(0, 80),
