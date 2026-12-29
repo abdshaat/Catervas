@@ -724,7 +724,7 @@ describe("a job that repeats", () => {
     expect(run.sessionIds).toHaveLength(3);
     expect(run.reports).toHaveLength(9);
     const sessions = await client.call<SessionView[]>("GET", `/api/agents/${job.agent.id}/sessions`);
-    expect(run.sessionIds.map((id) => sessions.find((each) => each.id === id)!.title!.slice(-1))).toEqual(["1", "2", "3"]);
+    expect(run.sessionIds.map((id) => sessions.find((each) => each.id === id)!.title!.replace(/^.*, \d\d:\d\d/, ""))).toEqual(["", " · pass 2", " · pass 3"]);
     const [second] = await sent(job.agent.id, run.sessionIds[1]!);
     expect(second).toContain("This is pass 2 of the run. Earlier in this run:");
     expect(second).toContain('Pass 1, "fix": you reported done. fixed it');
