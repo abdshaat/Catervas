@@ -51,7 +51,7 @@ const NO_CONVERSATION =
 const IN_RUN = "A run of a job or a loop cannot propose a context change. Only a thread with a request that changes code can, or one in which the person asks you to remember something.";
 const NOT_ASKED =
   "Only a thread with a request that changes code can propose a context change, or one in which the person's newest message asks you to remember something. " +
-  "Catervas found no such words in it, so nothing was proposed. If the person wants this kept, ask them to write \"Remember this\". Questions, research and evaluations stay out of the project's context.";
+  "As far as Catervas can read, the person did not ask that here, so nothing was proposed. If they want this kept, ask them to write \"Remember this\". Questions, research and evaluations stay out of the project's context.";
 
 /** Decide where a call came from. */
 export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrigin> {

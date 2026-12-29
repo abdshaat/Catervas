@@ -431,10 +431,10 @@ export function Chat({
               return (
                 <div key={item.key} data-message={item.key} className="flex flex-col">
                   {drawnItem}
-                  {item === lastReply && item.kind === "assistant" && !embedded && sessionId !== null && <UseInThread agent={agent} sessionId={sessionId} answer={item.text} />}
                 </div>
               );
             })}
+            {lastReply?.kind === "assistant" && !embedded && sessionId !== null && <UseInThread agent={agent} sessionId={sessionId} answer={lastReply.text} />}
             {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
               <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {submitting.text}

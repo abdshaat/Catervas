@@ -71,7 +71,8 @@ export interface CatervasOpening {
  * person's words.
  */
 const OPENINGS: { pattern: RegExp; read: (match: RegExpExecArray) => Omit<CatervasOpening, "body" | "note"> }[] = [
-  { pattern: /^From Catervas:\n/, read: () => ({ from: null, label: "From Catervas" }) },
+  // News of work that was handed over stands in the same line as these words.
+  { pattern: /^From Catervas:(?:\n| (?=\S))/, read: () => ({ from: null, label: "From Catervas" }) },
   {
     pattern: /^(\d+) things arrived from Catervas while you were working:\n/,
     read: (match) => ({ from: null, label: `${match[1]} messages from Catervas` }),

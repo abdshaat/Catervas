@@ -39,8 +39,8 @@ export interface Reply {
 /** Claude Code's first name of a call that starts a subagent. */
 export const startsSubagent = (first: string): boolean => /^(?:Agent|Task)$/.test(first.trim());
 
-const NAMES = "(?:files?|folders?|documents?|pages?|artifacts?|scripts?|commands?|code|bugs?|branch|commit|changes?|tests?|build|pull request|PR)";
-const DONE = "(?:created|wrote|written|made|added|saved|updated|changed|edited|fixed|corrected|removed|deleted|renamed|moved|installed|implemented|committed|pushed|merged|opened|ran|run|executed|tested)";
+const NAMES = /(?:files?|folders?|documents?|pages?|artifacts?|scripts?|commands?|code|bugs?|branch|commit|changes?|tests?|build|pull request|PR)/.source;
+const DONE = /(?:created|wrote|written|made|added|saved|updated|changed|edited|fixed|corrected|removed|deleted|renamed|moved|installed|implemented|committed|pushed|merged|opened|ran|run|executed|tested)/.source;
 /** "I created the file", "I have fixed the bug in `login.js`". A text in backticks reads as a thing by itself. */
 const I_DID = new RegExp(`\\b(?:I|we)(?:['’]ve| have)? (?:(?:just|also|now|then|already|successfully) )*${DONE}\\b.*(?:\`|\\b${NAMES}\\b)`, "i");
 /** "The document has been saved." */
@@ -69,7 +69,7 @@ function sentences(text: string): string[] {
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const ACTED = "(?:found|finds|reviewed|approved|checked|confirmed|verified|tested|reported|reports|said|says|finished|completed|agreed|looked|ran|fixed|corrected|answered|replied|passed|gave)";
+const ACTED = /(?:found|finds|reviewed|approved|checked|confirmed|verified|tested|reported|reports|said|says|finished|completed|agreed|looked|ran|fixed|corrected|answered|replied|passed|gave)/.source;
 
 /** The lines about other agents of the workspace: one that the reply, or the message, says had a part, and that got no work. */
 function aboutOthers({ steps, others }: Reply, asked: string, said: readonly string[]): string[] {

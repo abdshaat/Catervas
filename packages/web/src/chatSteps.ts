@@ -1,4 +1,4 @@
-import { askedWords, connectorTool, conversationOverview, readAttachmentNote, stepWords, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
+import { askedWords, catervasOpening, connectorTool, conversationOverview, readAttachmentNote, stepWords, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
 import { changesIn, joined, type FileChange } from "./fileChangesLogic";
 import { shortCommand } from "./phoneText";
@@ -160,7 +160,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string, proje
     if (event.type === "message.delta" && event.role === "user") userText += event.text;
     else break;
   }
-  if (userText.trim() !== "") task = readAttachmentNote(userText).body.split("\n")[0]!.trim().slice(0, 120) || null;
+  if (userText.trim() !== "") task = (catervasOpening(userText) ?? readAttachmentNote(userText)).body.split("\n")[0]!.trim().slice(0, 120) || null;
   const start = reply[0]?.ts ?? 0;
   const tools = new Map<string, { name: string; kind: string; status: string; at: number; changes?: FileChange[] }>();
   let busy = false;

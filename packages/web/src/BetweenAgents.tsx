@@ -21,7 +21,7 @@ export function HandedLine({ work }: { work: HandedWork }) {
     >
       <CornerUpRight size={14} aria-hidden className="mt-[3px] shrink-0 text-ink-3" />
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        Gave work to <span className="font-medium text-ink">{work.agentName}</span>: {work.words}{" "}
+        Gave work to <span className="font-medium text-ink">{work.agentName}:</span> {work.words}{" "}
         <span className={`text-[12px] whitespace-nowrap ${work.state === "needs-you" ? "text-wait-ink" : "text-ink-3"}`}>{work.state === "settled" ? "Finished" : REASON_WORDS[work.state]}</span>
         {result && <span className="block text-[12px] text-ink-3"> {result}</span>}
       </span>
@@ -63,7 +63,7 @@ export function UseInThread({ agent, sessionId, answer }: { agent: AgentView; se
     if (refocus) button.current?.querySelector("button")?.focus();
   };
   return (
-    <span ref={button} className="mt-1 -ml-2 self-start">
+    <span ref={button} className="-mt-2 self-start">
       <Button variant="quiet" dense icon={<Forward size={14} aria-hidden />} aria-haspopup="menu" aria-expanded={at !== null} onClick={() => setAt(at ? null : anchorBelow(button.current, 300))}>
         Use in another thread
       </Button>

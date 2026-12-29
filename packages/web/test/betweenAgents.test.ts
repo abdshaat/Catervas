@@ -8,7 +8,8 @@ import { answerFor, threadsFor } from "../src/betweenAgentsLogic";
 import { Chat } from "../src/Chat";
 import { ChatPanel } from "../src/ChatPanel";
 import { buildTranscript } from "../src/chatLogic";
-import { mergedOverview } from "../src/chatSteps";
+import { mergedOverview, replyCheckpoints } from "../src/chatSteps";
+import { sentLine } from "../src/phoneWords";
 import { store } from "../src/store";
 import { subagentsOf } from "../src/subagents";
 
@@ -75,6 +76,17 @@ describe("work that one agent gives to another", () => {
     expect(words(html)).toContain("Work from bob Review pull request 1.");
     expect(html).toContain("Open the thread of bob");
   });
+
+  it("names its reply by the work, not by the words of Catervas around it", () => {
+    const events = turn("bob, another agent of this workspace, hands you this work with hand_to_agent. Catervas recorded it as this thread's request.\n\nReview pull request 1.\n\nDo it, and settle the request with settle_request and its result when it is finished.", "Done.", ...ran("ls"));
+    expect(replyCheckpoints(at(events), "s1").task).toBe("Review pull request 1.");
+  });
+});
+
+it("shows on a phone what another agent gave, and not only that a message came", () => {
+  expect(sentLine({ from: "bob", label: "Work from bob", body: "Review pull request 1." })).toBe("Work from bob: Review pull request 1.");
+  expect(sentLine({ from: null, label: "From Catervas", body: "Go on." })).toBe("Catervas sent a message.");
+  expect(sentLine(undefined)).toBe("Catervas sent a message.");
 });
 
 describe("an answer for another agent", () => {
