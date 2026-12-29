@@ -4,9 +4,7 @@ import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, re
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest,
-  type ThreadReason,
-} from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";

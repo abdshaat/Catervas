@@ -139,7 +139,7 @@ export function needsSignIn(events: StoredEvent[]): boolean {
   return false;
 }
 
-/** What an agent names in a message that the person took from its thread to another one (answerFor in Handed.tsx). */
+/** What an agent names in a message that the person took from its thread to another one (answerFor in betweenAgentsLogic.ts). */
 const QUOTED = /^(.+) wrote in the thread “/m;
 
 /**
