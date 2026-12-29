@@ -117,6 +117,56 @@ it("includes the policy that a new module imports without downloading the whole 
   expect(f.prompts[0]).toContain("export const minimum = 1");
 });
 
+it("keeps the repository and exact target visible and prioritizes edited source over documentation", async () => {
+  const f = trial();
+  for (let i = 0; i < 12; i++) {
+    f.files.unshift({ filename: "docs/note-" + i + ".md", status: "modified", additions: 1, deletions: 1,
+      patch: "@@ -1 +1 @@\n-old\n+new" });
+  }
+  f.pull.changed_files = f.files.length;
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain("catervas/store");
+  expect(f.prompts[0]).toContain("dev/store");
+  expect(f.prompts[0]).toContain("!canSaveDraft");
+  expect(f.prompts[0]).toContain("docs/note-0.md");
+  expect(f.requests.filter(p => p.endsWith("?ref=" + head))).toHaveLength(12);
+});
+
+it("selects the test and imported definition near the changed behavior even late in long files", async () => {
+  const f = trial();
+  const padding = "// another policy\n".repeat(400);
+  f.files[0]!.patch = "@@ -603 +603 @@ export function canOrder(count: number) {\n-return count > minimum;\n+return count >= minimum;";
+  f.files[0]!.additions = f.files[0]!.deletions = 1;
+  f.content.set("src/limits.ts?ref=" + base, padding + "export const minimum = 12;\n" + padding);
+  f.content.set("test/cart.test.ts?ref=" + base, padding + "it('allow a full pack', () => expect(canOrder(12)).toBe(true));\n" + padding);
+  const api = async (path: string, method?: string, body?: any) => {
+    const response = await f.api(path, method, body);
+    if (path.startsWith("/git/trees/")) (response as any).tree.push({ type: "blob", path: "test/cart.test.ts" });
+    return response;
+  };
+  await runReview(profile, 8, head, api, f.ask);
+  expect(f.prompts[0]).toContain("export const minimum = 12;");
+  expect(f.prompts[0]).toContain("allow a full pack");
+  expect(f.prompts[0]!.length).toBeLessThan(20000);
+});
+
+it("reserves import space for symbols that the change uses before other imports in the excerpt", async () => {
+  const f = trial();
+  const unrelated = ["sidebar", "header", "footer"];
+  const imports = unrelated.map(name => "import { " + name + " } from './" + name + ".js';").join("\n");
+  f.content.set(source + "?ref=" + head, imports + "\nimport { minimum } from './limits.js';\nreturn count >= minimum;");
+  f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 1,
+    patch: "@@ -5 +5 @@\n-return count > minimum;\n+return count >= minimum;" };
+  const api = async (path: string, method?: string, body?: any) => {
+    const response = await f.api(path, method, body);
+    if (path.startsWith("/git/trees/")) (response as any).tree.push(...unrelated.map(name => ({ type: "blob", path: "src/" + name + ".ts" })));
+    return response;
+  };
+  await runReview(profile, 8, head, api, f.ask);
+  expect(f.prompts[0]).toContain("export const minimum = 1;");
+  expect(f.requests.filter(p => /\/(sidebar|header|footer)\.ts\?/.test(p))).toHaveLength(0);
+});
+
 it("bounds untrusted content and never follows a reference inside an issue", async () => {
   const f = trial();
   f.pull.body = "Fixes #34\n" + "x".repeat(10000) + "hidden-tail";
