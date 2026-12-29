@@ -132,7 +132,9 @@ Each workflow contains the review code from the day you added the rule. To use n
 
 The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
 
-The reviewer skips minor suggestions and style preferences. A second pass checks each claim against the changed line and looks for evidence that disproves it. It can reject a report, but it cannot add a new one. Catervas checks that the evidence matches the code. Each review shows at most three distinct issues, with the most serious first. The check shows any additional confirmed issues.
+The reviewer skips minor suggestions and style preferences. If the reviewer reports no issues but gives an example with a different result than expected, Catervas asks the model to explain the difference. This extra request can increase model costs.
+
+The reviewer then checks each claim against the changed line and looks for evidence that disproves it. This step can reject a report, but it cannot add a new one. Catervas checks that the evidence matches the code. Each review shows at most three distinct issues, with the most serious first. The check shows any additional confirmed issues.
 
 After a new commit, Catervas checks the 100 most recent line comments. If the same reviewer already wrote the same comment on that line, Catervas keeps the original comment. The check still reports the issue.
 

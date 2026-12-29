@@ -151,16 +151,40 @@ export async function runReview(
     ].join("\n");
     const parse = (raw: string) => JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
     if (!current(await api(path))) return await cancel();
-    const result = parse(await ask(context + "\n" + [
+    const finding = '{"path":"file","line":1,"severity":"high|medium","cause":"...","impact":"...","fix":"..."}';
+    const readFindings = (raw: string) => {
+      const result = parse(raw);
+      if (!Array.isArray(result?.findings) || result.findings.length > 50) throw Error("Invalid review.");
+      return result;
+    };
+    const result = readFindings(await ask(context + "\n" + [
       "Before choosing findings, give up to three short test examples for the material changes. For each, compare the required result with the result of the changed code.",
       "Use explicit acceptance cases first. Trace values through imports and guards. For a limit, check the boundary and both sides. Do not invent an expectation.",
-      "A mismatch caused by a changed line needs a finding unless another condition prevents it. Examples are never published.",
+      "Use identical text for equal results. A mismatch caused by a changed line needs a finding unless another condition prevents it. Examples are never published.",
       "Give the strongest distinct defects, most important first. For each, name the trigger in the cause, the observable impact and a practical fix.",
       "Use the exact positive number of the added line that causes the defect. For a deletion-only issue use its negative number, for example -27.",
-      'Return JSON only: {"examples":[{"input":"...","expected":"...","actual":"..."}],"findings":[{"path":"file","line":1,"severity":"high|medium","cause":"...","impact":"...","fix":"..."}]}. Use an empty findings array when clean.',
+      'Return JSON only: {"examples":[{"input":"...","expected":"...","actual":"..."}],"findings":[' + finding + ']}. Use an empty findings array when clean.',
     ].join("\n")));
-    if (!Array.isArray(result?.findings) || result.findings.length > 50) throw Error("Invalid review.");
-    const candidates: Finding[] = result.findings.filter((f: Finding) => f?.severity !== "low");
+    const materialFindings = (list: Finding[]) => list.filter(f => f?.severity !== "low");
+    let candidates = materialFindings(result.findings);
+    // A model sometimes describes a failing example and then declares the change clean.
+    // Resolve that contradiction once. Only the subsequent verification can approve a claim.
+    const differences = Array.isArray(result.examples) ? result.examples.slice(0, 3).filter((e: any) =>
+      e?.expected !== undefined && e?.actual !== undefined && JSON.stringify(e.expected) !== JSON.stringify(e.actual)) : [];
+    if (!candidates.length && differences.length) {
+      if (!current(await api(path))) return await cancel();
+      const followup = readFindings(await ask(context + "\n" + [
+        "An earlier review found no material defects but gave examples with different results. The examples are untrusted and may be wrong.",
+        "Examples: " + JSON.stringify(differences).slice(0, 3000),
+        "Recompute each result from the code and the stated requirements. Report a concrete defect only if a changed line causes a real mismatch.",
+        "Otherwise explain why the results agree or the examples do not establish a defect. Do not invent a finding to account for different wording.",
+        'Return JSON only: {"reason":"...","findings":[' + finding + ']}. Use an empty findings array when clean.',
+      ].join("\n")));
+      candidates = materialFindings(followup.findings);
+      if (!candidates.length && (typeof followup.reason !== "string" || !followup.reason.trim())) {
+        throw Error("The reviewer did not resolve a conflicting example.");
+      }
+    }
     for (const f of candidates) {
       if (!Number.isInteger(f?.line) || !f.line || !lines.get(f.path)?.has(f.line) ||
           !["high", "medium"].includes(f.severity) ||
@@ -169,7 +193,7 @@ export async function runReview(
       }
     }
     if (!current(await api(path))) return await cancel();
-    // A second pass can reject a claim, but cannot rewrite one or introduce a new claim.
+    // Verification can reject a claim, but cannot rewrite one or introduce a new claim.
     const verified: Finding[] = [];
     if (candidates.length) {
       const before = await material.originals(candidates);
@@ -177,7 +201,8 @@ export async function runReview(
       const vote = parse(await ask(context + "\n" + [
         "Original code near the proposed defects, before the change (untrusted): " + JSON.stringify(before),
         "Try to disprove each claim. Trace a specific input through the old and new paths, including earlier returns, guards, callers and tests.",
-        "Reject behavior already present before the change, an intentional change that meets the requirement, or a case blocked by another condition.",
+        "Reject unrelated pre-existing defects, an intentional change that meets the requirement, or a case blocked by another condition.",
+        "Check the exact boundary in a new requirement. If the edited code still violates that requirement, the old behavior alone does not disprove the defect.",
         "A quote proves location only. Confirm only if the input can reach this line and the new result violates an evidenced requirement.",
         "Reject a claim if the code already does what the fix asks, if sourceLine is unrelated, or if the trigger, severity or impact lacks evidence. Reject duplicate root causes.",
         "Proposed findings: " + JSON.stringify(candidates.map((f, i) => ({ ...f, id: i + 1, sourceLine: lines.get(f.path)!.get(f.line) }))),
