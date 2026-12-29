@@ -15,6 +15,8 @@ export default defineConfig({
       input: "src/dashboard/index.tsx",
       output: {
         entryFileNames: "dashboard.js",
+        // One program file: the account service takes only this one, the style and the fonts.
+        codeSplitting: false,
         assetFileNames: (asset) => (asset.names.some((name) => name.endsWith(".css")) ? "dashboard.css" : "assets/[name]-[hash][extname]"),
       },
     },
