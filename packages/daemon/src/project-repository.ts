@@ -122,11 +122,19 @@ export class ProjectRepositories {
     void this.start(agentId, fullName);
   }
 
-  /** The agent is being deleted: end its copy, so that nothing is written while its folder goes. */
-  async forget(agentId: string): Promise<void> {
+  /**
+   * The agent stops, which ends every program that runs as the agent, a copy too. The copy ends here first, so that
+   * the chat says why. The next message tries again at once.
+   */
+  async stopped(agentId: string, agentName: string): Promise<void> {
     const copying = this.copies.get(agentId);
-    copying?.stop.abort();
+    copying?.stop.abort(`${agentName} stopped before the copy was complete.`);
     await copying?.done;
+  }
+
+  /** The agent is deleted: nothing is written any more while its folder goes. */
+  async forget(agentId: string): Promise<void> {
+    await this.stopped(agentId, "");
     this.failures.delete(agentId);
   }
 
@@ -137,7 +145,7 @@ export class ProjectRepositories {
       .catch((error: Error) => error.message)
       .then((reason) => {
         this.copies.delete(agentId);
-        if (reason !== null) this.failures.set(agentId, { fullName, reason, at: this.now() });
+        if (reason !== null) this.failures.set(agentId, { fullName, reason, at: stop.signal.aborted ? 0 : this.now() });
         this.host.changed(agentId);
       });
     this.copies.set(agentId, { fullName, done, stop });
@@ -153,6 +161,7 @@ export class ProjectRepositories {
     removeCopies(folder);
     // A file that came meanwhile is the person's or the agent's own start, so the repository has no place there.
     if (result.code === 0 || result.code === NOT_EMPTY) return null;
+    if (signal.aborted) return String(signal.reason);
     if (result.timedOut) return `The copy took longer than ${COPY_LIMIT_MS / 60_000} minutes.`;
     if (/not found/i.test(result.output)) return "GitHub does not show it to the connected account. It may not exist any more, or the account has no access to it.";
     const last = result.output.trim().split("\n").at(-1)?.replace(/^(fatal|error|remote|Catervas): */, "").trim();

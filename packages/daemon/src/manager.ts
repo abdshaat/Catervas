@@ -440,6 +440,7 @@ const PORT_BASE = 21_000;
 const STILL_WORKING = "This session is still working on its last message.";
 /** "Locked": the message was not taken, and can go when the reply that is written now has ended. The dashboard knows it. */
 const STILL_WORKING_STATUS = 423;
+const NOT_RUNNING = "The agent is not running. Start it first.";
 
 /** Set once a Catervas without connectors of its own has started, so that agents from before start again one time. */
 const CONNECTORS_LEFT_KEY = "connectors-left";
@@ -4956,6 +4957,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const cancelled = new Set(this.store.interruptedTurns(id, "person").map((turn) => turn.sessionId));
       const owed = this.store.interruptedTurns(id, "catervas").map((turn) => turn.sessionId);
       this.setState(id, "stopping");
+      await this.projectRepositories.stopped(id, record.spec.name);
       await this.runtime(record.spec).stop(record.spec);
       this.live.get(id)?.client?.close();
       this.collectLeftovers(this.record(id));
@@ -5846,7 +5848,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private async waitForRepository(agentId: string, sessionId: string): Promise<void> {
     const live = this.live.get(agentId);
-    const takes = live?.client?.isClosed === false && !live.busy.has(sessionId);
+    const takes = live?.client?.isClosed === false && !live.busy.has(sessionId) && this.store.getAgent(agentId)?.state !== "stopping";
     if (takes || this.modelMoves.has(agentId)) await this.projectRepositories.beforeMessage(agentId);
   }
 
@@ -5875,7 +5877,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.record(agentId);
     const stored = this.keptSession(agentId, sessionId);
     this.requireModel(record, sessionId);
-    // Before anything is written into the project folder of an agent that cannot take it.
+    // Before anything is written into the project folder of an agent that cannot take it. An agent that stops still
+    // has its program for a moment, and a message given to it then would be cut off.
+    if (record.state === "stopping") throw new CatervasError(409, NOT_RUNNING);
     this.client(agentId);
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
@@ -6253,7 +6257,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private client(agentId: string): RunnerClient {
     const client = this.live.get(agentId)?.client;
     if (!client || client.isClosed) {
-      throw new CatervasError(409, "The agent is not running. Start it first.");
+      throw new CatervasError(409, NOT_RUNNING);
     }
     return client;
   }
