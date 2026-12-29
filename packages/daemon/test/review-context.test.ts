@@ -179,6 +179,28 @@ it("bounds untrusted content and never follows a reference inside an issue", asy
   expect(f.posts.at(-1)!.body.output.summary).toMatch(/shortened|truncated|excerpt/i);
 });
 
+it("keeps the acceptance rule next to each decision on a long change without copying the issue twice", async () => {
+  const f = trial();
+  f.files.push({ filename: "src/labels.ts", status: "added", additions: 1, deletions: 0,
+    patch: "@@ -0,0 +1 @@\n+export const label = '" + "long".repeat(9000) + "';" });
+  f.pull.changed_files = f.files.length;
+  const replies = [
+    { examples: [{ input: "a final order", expected: "reject", actual: "accept" }], findings: [] },
+    { findings: [report] },
+    { decisions: [{ id: 1, confirmed: false, fact: "The guard rejects zero.", evidence: "" }] },
+  ];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(replies.shift());
+  });
+  expect(f.prompts).toHaveLength(3);
+  for (const prompt of f.prompts) {
+    expect(prompt.split("Final orders need an item.")).toHaveLength(2);
+    expect(prompt.indexOf("Final orders need an item.")).toBeGreaterThan(prompt.lastIndexOf("longlonglong"));
+    expect(prompt.slice(-1500)).toContain("Final orders need an item.");
+  }
+});
+
 it("does not reuse a completed check after a description edit on the same commit", async () => {
   const f = trial();
   await runReview(profile, 8, head, f.api, f.ask);
