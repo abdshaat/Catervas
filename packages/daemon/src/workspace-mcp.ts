@@ -37,6 +37,8 @@ export function workspaceInstructions(): string {
     "",
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
+    // Without a word on when to make one, agents made a document for most requests (owner, 28 December 2026).
+    "- Make a new artifact only when the person's own words ask for one. Otherwise answer in your reply.",
     "- Documents: make one with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change one with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
     "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
@@ -54,7 +56,7 @@ export function workspaceInstructions(): string {
     "- The goal the person set for the workspace: read_goal, and report_goal to say how it stands.",
     "- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact. A design system is an artifact too: list_artifacts with \"kind\" finds them, and create_artifact makes one.",
     "- A lesson about the code, tests or repository: propose_context_change, not add_knowledge.",
-    "- What is going on in the workspace now, before you plan: read_workspace_overview.",
+    "- What goes on in the workspace now: read_workspace_overview.",
     "",
     "For all of these tools:",
     '- Name a document, sheet, whiteboard or design system by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "Plan/Brand", and a card or a column by its id, title or name.',
@@ -177,7 +179,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page in the workspace, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
+      "Only when the person's own words ask for a new page, or a step of a job names one: make a new page in the workspace. A request to analyze, audit, test, research, plan or build is not one: answer in your reply, or change the page that covers the subject. Make it here, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -259,7 +261,7 @@ const BASE_TOOLS = [
   {
     name: "create_guide",
     description:
-      'Make a guide of the Context center: a page for agents, never for people, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from. Start its text with a line "Use when: …" that says when an agent reads it, as each conversation lists the guides by that line. Put it inside another guide with "inside", or at the top of the Context center. With "append_only" true, Catervas refuses every change but an addition at its end, as for a decision log. Example: {"name": "Runbook: failed deploys", "emoji": "🚨", "markdown": "Use when: a deploy fails.\\n\\n## Steps\\n\\n1. …"}.',
+      'First look with list_guides or search_pages for a guide that covers the subject, and change that one. If there is none, make a guide of the Context center: a page for agents, never for people, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from. Start its text with a line "Use when: …" that says when an agent reads it, as each conversation lists the guides by that line. Put it inside another guide with "inside", or at the top of the Context center. With "append_only" true, Catervas refuses every change but an addition at its end, as for a decision log. Example: {"name": "Runbook: failed deploys", "emoji": "🚨", "markdown": "Use when: a deploy fails.\\n\\n## Steps\\n\\n1. …"}.',
     inputSchema: {
       type: "object",
       properties: {
