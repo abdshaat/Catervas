@@ -10,7 +10,7 @@ import { withoutWorkspaceNote } from "./workspace-note.js";
  */
 
 /** What a kind is, for the icon the chat shows beside it. */
-export type AttachmentGroup = "document" | "table" | "slides" | "text" | "picture" | "video";
+export type AttachmentGroup = "document" | "table" | "slides" | "text" | "code" | "archive" | "picture" | "video";
 
 /** How a kind is recognised from its bytes. */
 export type AttachmentSignature =
@@ -20,6 +20,7 @@ export type AttachmentSignature =
   | "powerpoint"
   | "older-office"
   | "text"
+  | "zip"
   | "png"
   | "jpeg"
   | "webp"
@@ -43,6 +44,19 @@ export interface AcceptedAttachment {
   type: string;
 }
 
+/**
+ * Code, and what programs write and read: text that an agent works with. The browser is told that each one is plain
+ * text, so that a page or a script in one never runs. What a computer starts with one press, such as `.bat`, and
+ * `.svg`, a drawing that can hold a script, are not among them.
+ */
+const CODE_KINDS: Readonly<Record<string, string>> = {
+  ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
+  ".vue": "Vue", ".svelte": "Svelte", ".html": "HTML", ".htm": "HTML", ".css": "CSS", ".scss": "Sass", ".py": "Python",
+  ".ipynb": "notebook", ".java": "Java", ".kt": "Kotlin", ".swift": "Swift", ".go": "Go", ".rs": "Rust", ".rb": "Ruby",
+  ".php": "PHP", ".c": "C", ".h": "C", ".cpp": "C++", ".hpp": "C++", ".cs": "C#", ".r": "R", ".lua": "Lua", ".sql": "SQL", ".sh": "shell",
+  ".yml": "YAML", ".yaml": "YAML", ".toml": "TOML", ".ini": "settings", ".xml": "XML", ".log": "log", ".diff": "diff", ".patch": "patch",
+};
+
 export const ACCEPTED_ATTACHMENTS: readonly AcceptedAttachment[] = [
   { extension: ".pdf", label: "PDF", group: "document", signature: "pdf", type: "application/pdf" },
   { extension: ".docx", label: "Word", group: "document", signature: "word", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -56,6 +70,8 @@ export const ACCEPTED_ATTACHMENTS: readonly AcceptedAttachment[] = [
   { extension: ".txt", label: "plain text", group: "text", signature: "text", type: "text/plain" },
   { extension: ".md", label: "Markdown", group: "text", signature: "text", type: "text/markdown" },
   { extension: ".json", label: "JSON", group: "text", signature: "text", type: "application/json" },
+  ...Object.entries(CODE_KINDS).map(([extension, label]): AcceptedAttachment => ({ extension, label, group: "code", signature: "text", type: "text/plain" })),
+  { extension: ".zip", label: "zip archive", group: "archive", signature: "zip", type: "application/zip" },
   { extension: ".png", label: "PNG picture", group: "picture", signature: "png", type: "image/png" },
   { extension: ".jpg", label: "JPEG picture", group: "picture", signature: "jpeg", type: "image/jpeg" },
   { extension: ".jpeg", label: "JPEG picture", group: "picture", signature: "jpeg", type: "image/jpeg" },
@@ -113,14 +129,28 @@ export function acceptedExtensions(): string {
 
 /** The accepted kinds as a short phrase, for a hint beside the button that attaches a file. */
 export function acceptedKinds(): string {
-  return "PDF, Word, Excel, PowerPoint, tables, text, pictures and videos";
+  return "PDF, Word, Excel, PowerPoint, tables, text, code, zip, pictures and videos";
 }
 
 /** The sentence for a file of a kind that is not accepted. */
 export function wrongKindSentence(): string {
+  return kindsSentence("code and similar text files (such as .js, .ts, .py, .html, .css, .yml and .log), zip archives (.zip), ");
+}
+
+/** The kinds that an agent can give to the person, which are the ones a person opens: no code and no archives. */
+export function givenKindsSentence(): string {
+  return kindsSentence("");
+}
+
+/** Whether an agent can give a file of this kind to the person. */
+export function canBeGiven(kind: AcceptedAttachment): boolean {
+  return kind.group !== "code" && kind.group !== "archive";
+}
+
+function kindsSentence(more: string): string {
   return (
     "Catervas accepts PDF, Word, Excel and PowerPoint files (.pdf, .docx, .xlsx, .pptx, .doc, .xls, .ppt), " +
-    "tables (.csv, .tsv), text (.txt, .md, .json), pictures (.png, .jpg, .webp, .gif) " +
+    `tables (.csv, .tsv), text (.txt, .md, .json), ${more}pictures (.png, .jpg, .webp, .gif) ` +
     "and videos (.mp4, .m4v, .mov, .webm, .mkv, .avi, .wmv, .mpg, .3gp)."
   );
 }
@@ -279,6 +309,8 @@ function recognise(signature: AttachmentSignature, bytes: Uint8Array): boolean |
       return startsWith(bytes, [0x00, 0x00, 0x01, 0xba]) || startsWith(bytes, [0x00, 0x00, 0x01, 0xb3]);
     case "text":
       return looksLikeText(bytes);
+    case "zip":
+      return startsWith(bytes, ZIP) && zipEntryNames(bytes) !== null;
   }
 }
 

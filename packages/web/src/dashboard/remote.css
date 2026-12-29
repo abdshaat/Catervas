@@ -1267,6 +1267,25 @@ html[data-keyboard] .desk {
   padding-inline: 0;
 }
 
+/* Messages that wait on the computer. They are the person's own, not in the thread yet. */
+.d-waiting > div > :not(p) {
+  opacity: 0.65;
+}
+.d-waiting > div > p {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  padding-left: 20px;
+  font-size: 14px;
+  text-align: right;
+  color: var(--color-ink-3);
+}
+.d-waiting .d-button {
+  flex-shrink: 0;
+  padding-inline: 0;
+}
+
 /* A sheet from the bottom of the screen. */
 .d-sheet-layer {
   position: absolute;

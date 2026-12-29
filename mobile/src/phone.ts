@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent } from "@catervas/core";
-import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading } from "@catervas/remote";
+import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading, type PhoneTakenBack } from "@catervas/remote";
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
-import { mergeEvents, type PhoneThread } from "./words";
+import { filesLeftWords, mergeEvents, type PhoneThread } from "./words";
 
 export type { PhoneThread };
 
@@ -611,6 +611,15 @@ export class Phone {
     const read = await this.attempt((link) => link.call<PhoneCommands>("PUT", `/api/agents/${agentId}/sessions/${sessionId}/choice`, { what, value }));
     if (read) this.set({ commands: { ...this.state.commands, [chatKey(agentId, sessionId)]: read } });
     return read !== null;
+  }
+
+  /** Take back a message that waits for the agent. Gives its words for the message box, or null when it did not work. */
+  async takeBackWaiting(agentId: string, sessionId: string, id: string): Promise<string | null> {
+    const taken = await this.attempt((link) => link.call<PhoneTakenBack>("POST", `/api/agents/${agentId}/sessions/${sessionId}/waiting/${id}/take-back`));
+    if (taken === null) return null;
+    const lost = filesLeftWords(taken.files);
+    if (lost !== null) this.set({ problem: lost });
+    return taken.text;
   }
 
   stopReply(agentId: string, sessionId: string): Promise<unknown> {

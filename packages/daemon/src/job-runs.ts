@@ -318,6 +318,11 @@ function isUsageLimit(message: string): boolean {
   return !/API Error:\s*(?!429)\d{3}\b/.test(message) && isLimitRefusal(message);
 }
 
+/** Whether an error line says that a usage limit ended the reply, so that the next message would end the same way. */
+export function saysUsageLimit(message: string): boolean {
+  return modelRefusal(message) !== null && isUsageLimit(message);
+}
+
 /** A moment in words on this computer's clock, such as "3:25 PM", with the day when it is not today. */
 function momentWords(at: number, now: number): string {
   const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });

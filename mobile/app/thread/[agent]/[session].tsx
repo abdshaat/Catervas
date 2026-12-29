@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { isCommandText } from "@catervas/core";
-import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
+import { afterFailedSend, buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
 import { nowLine, stepLine } from "../../../../packages/web/src/phoneSteps";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
@@ -18,7 +18,7 @@ import { useSlash } from "../../../src/Slash";
 import { FONT, useColours } from "../../../src/theme";
 import { tick } from "../../../src/touch";
 import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown } from "../../../src/words";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, waitsFor, withSteps, type Shown } from "../../../src/words";
 
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export default function Thread() {
@@ -51,6 +51,12 @@ export default function Thread() {
   const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
+
+  const waiting = agent?.waitingMessages?.filter((each) => each.sessionId === session) ?? [];
+  const takeBack = async (id: string) => {
+    const words = await phone.takeBackWaiting(agentId, session, id);
+    if (words !== null) setText((now) => afterFailedSend(words, now));
+  };
 
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
@@ -135,6 +141,23 @@ export default function Thread() {
             {works && permissions.length + questions.length === 0 && (
               <Works agentId={agentId} items={items} />
             )}
+            {agent && waiting.map((message) => (
+              <View key={message.id} accessibilityLabel="Message waiting to be sent" style={{ marginTop: 18 }}>
+                <View style={{ opacity: 0.65 }}>
+                  <Mine text={[message.text, ...message.files.map((file) => file.name)].filter(Boolean).join("\n")} />
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 12, marginHorizontal: 16 }}>
+                  <Words size={14} tone="ink3" style={{ flexShrink: 1, textAlign: "right" }}>
+                    {message.sending ? "Sending…" : (message.problem ?? waitsFor(agent, session))}
+                  </Words>
+                  {!message.sending && (
+                    <Button kind="quiet" disabled={link !== "online"} onPress={() => void takeBack(message.id)} style={{ paddingHorizontal: 0 }}>
+                      Take back
+                    </Button>
+                  )}
+                </View>
+              </View>
+            ))}
           </View>
         }
         ListFooterComponent={chat?.loading && (shown.length === 0 ? sent === null : chat.read) ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : undefined}

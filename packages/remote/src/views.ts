@@ -38,6 +38,26 @@ export interface PhoneAgent {
   canSteer: boolean;
   pendingPermissions: PhonePermission[];
   chatQuestions: { id: string; sessionId: string; questions: PhoneQuestion[]; askedAt: number }[];
+  /** What people wrote while the agent worked, oldest first, which goes when it is free. An older computer sends none. */
+  waitingMessages?: PhoneWaiting[];
+}
+
+/** A message that waits on the computer until the agent is free, whichever page or phone wrote it. */
+export interface PhoneWaiting {
+  id: string;
+  sessionId: string;
+  text: string;
+  files: { name: string; bytes: number }[];
+  /** Why it did not go, in words for the person. */
+  problem: string | null;
+  /** It is on its way to the agent. */
+  sending?: true;
+}
+
+/** What comes back when the person takes a waiting message back. */
+export interface PhoneTakenBack {
+  text: string;
+  files: { name: string; bytes: number }[];
 }
 
 /** The model or the effort of a thread, and what can be chosen instead. */

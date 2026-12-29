@@ -2027,6 +2027,21 @@ const MIGRATIONS: string[] = [
      made_by TEXT,
      PRIMARY KEY (item_id, number)
    );`,
+  // What a person wrote while the agent worked, until it goes out (waiting-messages.ts).
+  `CREATE TABLE IF NOT EXISTS waiting_messages (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     id TEXT NOT NULL,
+     session_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     files TEXT NOT NULL DEFAULT '[]',
+     choices TEXT NOT NULL DEFAULT '[]',
+     state TEXT NOT NULL,
+     claimed_seq INTEGER,
+     problem TEXT,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (agent_id, id)
+   );
+   CREATE INDEX IF NOT EXISTS waiting_messages_open ON waiting_messages(agent_id, session_id) WHERE state IN ('waiting', 'sending');`,
 ];
 
 /** How many steps this version knows for the layout of the data. */

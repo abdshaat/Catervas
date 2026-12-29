@@ -12,7 +12,7 @@ import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, checkKey, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { dangersOf, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
-import { isKeyRefusal, isLimitRefusal, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, type ModelCenterView, type ModelSource, type ModelSourceKind } from "@catervas/core";
+import { attachmentKind, isKeyRefusal, isLimitRefusal, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, type ModelCenterView, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
 import { forgetEmailSecrets, forgetPersonalMail, mailDraftsKey, noteJobsFromEmail } from "./email-left.js";
@@ -122,13 +122,13 @@ import type { LoopBook } from "./loop-book.js";
 import { AgentMaker, type AgentMakerHost } from "./agent-maker.js";
 import { ProfileProblem } from "./agent-profile.js";
 import { AGENTS_CONNECTOR, isAgentsCall, type AgentsCaller } from "./agents-mcp.js";
-import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
+import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, saysUsageLimit, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
 import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
 import type { HandedOver } from "./thread-tools.js";
 import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents, type SkillFolder } from "./skill-files.js";
-import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
+import { chosenEcosystem, ECOSYSTEMS, ecosystemSection, hasEcosystemLines, withEcosystemLines, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
 import { GuideReads } from "./guide-reads.js";
@@ -158,6 +158,7 @@ import {
   type PendingPermission,
   type SessionView,
 } from "./manager-shared.js";
+import { WaitingMessages, type WaitingChoice, type WaitingHost } from "./waiting-messages.js";
 import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
 import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import { ThreadNews } from "./thread-news.js";
@@ -584,6 +585,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Agents about to start again for a change of those connectors, so that several switches give one restart. */
   private readonly accountRestarts = new Map<string, ReturnType<typeof setTimeout>>();
   readonly limitResumes: LimitResumes;
+  /** What people wrote while an agent worked, which goes when it is free. */
+  private readonly waitingMessages: WaitingMessages;
   private checkingLimitResumes = false;
   /** The look every few minutes at the shared ChatGPT plans in use. */
   private readonly planRenewal: ReturnType<typeof setInterval>;
@@ -607,7 +610,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.limitResumes = new LimitResumes(this.store);
     this.callCheck = new CallCheck(options.store);
     this.catervasHome = options.catervasHome;
-    this.uploads = new Uploads(path.join(options.catervasHome, "uploads"));
+    this.uploads = new Uploads(path.join(options.catervasHome, "uploads"), Date.now, () => this.waitingMessages.files());
+    this.waitingMessages = new WaitingMessages(this.store, this.waitingHost());
     this.attachments = new FolderAttachments((agentId) => agentPaths(agentId, options.catervasHome).workspace);
     this.runtimes = { ...options.runtimes };
     this.dockerKnown = (options.docker ?? Promise.resolve(null)).then((docker) => {
@@ -690,6 +694,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         repositories: (agentId) => this.repositories(agentId),
         jobQuestions: (agentId) => this.jobQuestions(agentId),
         chatQuestions: (agentId) => this.chatQuestions(agentId),
+        waitingMessages: (agentId) => this.waitingMessages.list(agentId),
         offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
         offersChatGptConnectors: (spec) => this.offersChatGptConnectors(spec),
         get workspaces() {
@@ -2237,16 +2242,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { agent: this.get(agentId), skills, instructions };
   }
 
-  /** Put an ecosystem's instructions after what the agent's instructions file already says, unless they are there. */
+  /**
+   * Put an ecosystem's instructions after what the agent's instructions file already says. They name only skills the
+   * agent has. Where they are there already, a skill given since is added to them, unless the person changed them.
+   */
   private addEcosystemInstructions(agentId: string, ecosystem: Ecosystem): EcosystemAdded["instructions"] {
     const file = this.harnessFiles(agentId).find((each) => each.id === "instructions");
     if (!file || file.content === null) return "no-file";
-    const heading = ecosystemHeading(ecosystem);
-    if (file.content.includes(heading)) return "already";
+    const has = this.uses(this.record(agentId).spec).skills.map((skill) => skill.name);
     const existing = file.content.trimEnd();
-    const section = `${heading}\n\n${ecosystem.instructions}\n`;
+    const next = hasEcosystemLines(file.content, ecosystem)
+      ? withEcosystemLines(file.content, ecosystem, has)
+      : `${existing === "" ? "" : `${existing}\n\n`}${ecosystemSection(ecosystem, has)}\n`;
+    if (next === null || next === file.content) return "already";
     try {
-      this.writeHarnessFile(agentId, file.id, existing === "" ? section : `${existing}\n\n${section}`);
+      this.writeHarnessFile(agentId, file.id, next);
       return "written";
     } catch (error) {
       // An instructions file with no room left keeps what it has; the skills are still given.
@@ -3025,6 +3035,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The agent's move to another source is over: look at the refusals that arrived in the meantime. */
   private modelMoved(agentId: string): void {
     this.modelMoving.delete(agentId);
+    this.waitingMessages.retry(agentId);
     const late = this.lateRefusals.get(agentId) ?? [];
     this.lateRefusals.delete(agentId);
     for (const refusal of late) {
@@ -3163,6 +3174,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     } finally {
       this.checkingLimitResumes = false;
+      if (!this.detaching) this.waitingMessages.tick();
     }
   }
 
@@ -4586,6 +4598,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store.setSessionChoice(agentId, sessionId, optionId, value);
     if (model) this.store.setSessionChoice(agentId, sessionId, MODEL_CHECK, READY);
     this.changed(agentId);
+    // A message that waited for a model can go.
+    this.waitingMessages.look(agentId, sessionId);
     return this.views.sessionView(this.record(agentId), session);
   }
 
@@ -4795,6 +4809,86 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       return this.get(id);
     });
+  }
+
+  /** What the messages that wait for an agent need of the rest of Catervas. */
+  private waitingHost(): WaitingHost {
+    return {
+      held: (agentId, sessionId) => this.holdsMessages(agentId, sessionId),
+      busy: (agentId, sessionId) => this.store.getAgent(agentId)?.state === "running" && this.live.get(agentId)?.busy.has(sessionId) === true,
+      caughtUp: (agentId) => {
+        const state = this.store.getAgent(agentId)?.state;
+        return !this.detaching && !this.locks.has(agentId) && (state === "stopped" || state === "error" || (state === "running" && !this.isLost(agentId)));
+      },
+      lost: (agentId) => this.isLost(agentId),
+      start: async (agentId) => void (await this.start(agentId)),
+      prompt: async ({ agentId, sessionId, text, files }) => {
+        this.refuseChatOfJobsOnly(agentId, sessionId);
+        this.notePersonMessage(agentId, sessionId, text);
+        await this.prompt(agentId, sessionId, text, files.map((file) => file.id));
+      },
+      steer: async ({ agentId, sessionId, text, files }) => {
+        this.notePersonMessage(agentId, sessionId, text);
+        return this.steer(agentId, sessionId, text, files.map((file) => file.id));
+      },
+      choose: async (agentId, sessionId, { option, value }) => void (await this.setSessionOption(agentId, sessionId, option, value)),
+      claimFiles: (agentId, ids) => this.uploads.claim(agentId, ids).map(({ name, bytes }, at) => ({ id: ids[at]!, name, bytes, group: attachmentKind(name)?.group ?? "document" })),
+      renewFiles: (ids) => this.uploads.renew(ids),
+      forgetFiles: (ids) => this.uploads.forget(ids),
+      problem: (agentId, sessionId, message) => this.noteProblem(agentId, sessionId, message),
+      changed: (agentId) => void (this.store.getAgent(agentId) && this.changed(agentId)),
+      name: (agentId) => this.store.getAgent(agentId)?.spec.name ?? "The agent",
+    };
+  }
+
+  /** Whether Catervas has no connection to the agent's program. */
+  private isLost(agentId: string): boolean {
+    return this.detaching || this.live.get(agentId)?.client?.isClosed !== false;
+  }
+
+  /** Why a message that waits cannot go now. Work that Catervas itself owes a thread goes before what the person wrote after it. */
+  private holdsMessages(agentId: string, sessionId: string): "wait" | "limit" | null {
+    if (this.store.getAgent(agentId)?.state !== "running" || this.isLost(agentId) || this.locks.has(agentId)) return "wait";
+    const key = `${agentId}/${sessionId}`;
+    if (this.liveState(agentId).busy.has(sessionId) || this.delivering.has(key) || this.deletingOld.has(key)) return "wait";
+    if (this.modelMoving.has(agentId) || this.modelMoves.has(agentId) || this.checkingModel.has(sessionId) || this.modelMustBeChosen(agentId, sessionId)) return "wait";
+    if (this.limitResumes.isPending(sessionId) || this.continuingAfterLimit.has(sessionId)) return "wait";
+    if (this.store.interruptedTurns(agentId, "catervas").some((turn) => turn.sessionId === sessionId)) return "wait";
+    const start = this.store.lastTurnStart(agentId, sessionId);
+    const limited = this.store
+      .recentEventsOfType(agentId, "error", 20)
+      .some((stored) => stored.sessionId === sessionId && stored.seq > start && stored.event.type === "error" && saysUsageLimit(stored.event.message));
+    return limited ? "limit" : null;
+  }
+
+  private waitingThread(agentId: string, sessionId: string): void {
+    this.record(agentId);
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+  }
+
+  /** Keep what the person wrote until the agent is free. It goes at once when nothing holds it. */
+  waitWithMessage(agentId: string, sessionId: string, message: { id: string; text: string; uploads: readonly string[]; choices: WaitingChoice[] }): void {
+    this.waitingThread(agentId, sessionId);
+    if (this.deletingOld.has(`${agentId}/${sessionId}`)) throw new CatervasError(409, "This conversation is old, and Catervas deletes it now. Start a new one.");
+    this.waitingMessages.add(agentId, sessionId, message);
+  }
+
+  /** The person takes a waiting message back, to change it or to let it go. */
+  takeWaitingMessageBack(agentId: string, sessionId: string, id: string): ReturnType<WaitingMessages["takeBack"]> {
+    this.waitingThread(agentId, sessionId);
+    return this.waitingMessages.takeBack(agentId, sessionId, id);
+  }
+
+  /** The person sends a waiting message without waiting for the end of the work. */
+  sendWaitingMessageNow(agentId: string, sessionId: string, id: string): Promise<"steered" | "sent"> {
+    this.waitingThread(agentId, sessionId);
+    return this.waitingMessages.sendNow(agentId, sessionId, id);
+  }
+
+  /** A model or an effort for the message that goes next. */
+  chooseForWaitingMessage(agentId: string, sessionId: string, choice: WaitingChoice): void {
+    this.waitingThread(agentId, sessionId);
+    this.waitingMessages.choose(agentId, sessionId, choice);
   }
 
   /**
@@ -5042,6 +5136,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   destroy(id: string): Promise<void> {
     this.limitResumes.clearAgent(id);
     this.planSignIns.get(id)?.stop.abort();
+    this.waitingMessages.forget(id);
     return this.locked(id, async () => {
       const record = this.record(id);
       this.setState(id, "stopping");
@@ -5851,6 +5946,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
     const live = this.liveState(agentId);
     this.limitResumes.clear(sessionId);
+    // Before the reply is stopped, because its end sends what waits.
+    this.waitingMessages.forget(agentId, sessionId);
     // A run that was using this conversation ends, before the reply in it is stopped.
     this.jobs.onSessionDeleted(agentId, sessionId);
     this.notices.onSessionDeleted(agentId, sessionId);
@@ -5903,7 +6000,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   private mayGo(spec: AgentSpec, sessionId: string): boolean {
     // A message on its way leaves no mark in the conversation until the agent's program takes it.
-    if (this.delivering.has(`${spec.id}/${sessionId}`)) return false;
+    if (this.delivering.has(`${spec.id}/${sessionId}`) || this.waitingMessages.has(spec.id, sessionId)) return false;
     const requests = this.store.threadRequests(spec.id, sessionId);
     if (requests.some(requestIsOpen)) return false;
     const state = this.threads.stateOf(spec.id, sessionId, requests);
@@ -6415,6 +6512,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // "Settle all" is for quiet threads only, and a thread can change between the list and the press.
     const now = quiet ? this.threads.view(agentId, sessionId).state : null;
     if (now && !now.settled && now.reason !== "idle") throw new CatervasError(409, "This thread is not quiet any more, so it was not settled.");
+    // The message would open the thread again by itself.
+    if (this.waitingMessages.has(agentId, sessionId)) throw new CatervasError(409, `A message still waits for ${this.record(agentId).spec.name} in this thread. Take it back first, or let it go.`);
     this.threads.settleByPerson(agentId, sessionId);
     this.limitResumes.clear(sessionId);
     // Work that a restart cut short is no longer wanted.
@@ -6538,6 +6637,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   private setState(id: string, state: AgentState, error: string | null = null): void {
     this.store.setState(id, state, error);
+    if (state === "running" || state === "stopped" || state === "error") this.waitingMessages.retry(id);
     this.changed(id);
   }
 
@@ -6611,6 +6711,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           live.busy.delete(sessionId);
           // Answers to questions in the chat that came while the agent was replying go now, once it is free.
           if (this.waitingAnswers.has(`${agentId} ${sessionId}`)) queueMicrotask(() => this.sendWaitingAnswers(agentId, sessionId));
+          // What the person wrote meanwhile goes after them.
+          this.waitingMessages.retry(agentId, sessionId);
         }
         return true;
       case "waiting.update":

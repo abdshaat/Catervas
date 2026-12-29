@@ -217,8 +217,8 @@ async function openingOf(file: string, name: string, bytes: number): Promise<Uin
  * Files a person uploaded while writing a message, waiting for the message that names them. The chat uploads
  * each file on its own, as raw bytes, as soon as it is attached, and the message then names the ids it got back,
  * so that no one request carries more than one file. Each file is checked when it arrives, so a refusal is shown
- * at once. A file is kept here, outside every agent's folder, until its message is sent; one that no message
- * used is removed after a day. What is kept survives a restart of Catervas.
+ * at once. A file is kept here, outside every agent's folder, until its message is sent, also when that
+ * message waits for a busy agent; one that no message used is removed after a day. What is kept survives a restart of Catervas.
  */
 export class Uploads {
   private timer: NodeJS.Timeout | null = null;
@@ -228,6 +228,8 @@ export class Uploads {
   constructor(
     private readonly folder: string,
     private readonly now: () => number = Date.now,
+    /** The files that wait with a message for a busy agent, however long that takes. */
+    private readonly waiting: () => ReadonlySet<string> = () => new Set(),
   ) {}
 
   /**
@@ -348,7 +350,15 @@ export class Uploads {
     for (const id of ids) if (UPLOAD_ID.test(id)) this.remove(id);
   }
 
-  /** Remove every upload older than a day, and any half-written one left behind. */
+  /** Give files that a person took back with their message a new day to wait. */
+  renew(ids: readonly string[]): void {
+    for (const id of ids) {
+      const record = UPLOAD_ID.test(id) ? this.record(id) : null;
+      if (record) fs.writeFileSync(path.join(this.folder, `${id}.json`), JSON.stringify({ ...record, createdAt: this.now() }), { mode: 0o600 });
+    }
+  }
+
+  /** Remove every upload older than a day, unless a message waits with it, and any half-written one left behind. */
   sweep(): void {
     let names: string[];
     try {
@@ -357,9 +367,10 @@ export class Uploads {
       return;
     }
     const oldest = this.now() - UPLOAD_LIFETIME_MS;
+    const waiting = this.waiting();
     for (const name of names) {
       const id = name.replace(/\.json$/, "");
-      if (!UPLOAD_ID.test(id)) continue;
+      if (!UPLOAD_ID.test(id) || waiting.has(id)) continue;
       const record = this.record(id);
       if (record ? record.createdAt < oldest : this.modifiedBefore(path.join(this.folder, name), oldest)) {
         this.parted.delete(id);

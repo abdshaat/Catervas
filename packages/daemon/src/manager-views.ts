@@ -10,6 +10,7 @@ import type { GitHub } from "./github.js";
 import type { AgentUses, AgentView, GroupView, Live, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
 import type { AgentRecord, SessionRecord, Store } from "./store.js";
+import type { WaitingMessageView } from "./waiting-messages.js";
 
 /** What the views read from the rest of the manager. */
 export interface ViewsHost {
@@ -24,6 +25,8 @@ export interface ViewsHost {
   jobQuestions(agentId: string): PendingPermission[];
   /** The questions an agent asked inside its chats that wait for the person. */
   chatQuestions(agentId: string): OpenChatQuestion[];
+  /** What people wrote while the agent worked, which goes when it is free. */
+  waitingMessages(agentId: string): WaitingMessageView[];
   readonly workspaces: WorkspaceManager;
   /** Whether the agent has the tab Claude Connectors. */
   offersClaudeConnectors(spec: AgentRecord["spec"]): boolean;
@@ -150,6 +153,7 @@ export class ManagerViews {
       error: record.error,
       pendingPermissions: permissions,
       chatQuestions: this.host.chatQuestions(record.spec.id),
+      waitingMessages: this.host.waitingMessages(record.spec.id),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };

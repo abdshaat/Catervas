@@ -13,12 +13,27 @@ export const MADE_BY_AGENT = "Its own";
  */
 export type SkillState = "on" | "workspace" | "made" | "off";
 
+/** The name a skill gets from what a person wrote: small letters, digits and dashes, which is all a name can hold. */
+export function skillNameFrom(words: string): string {
+  return words
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-/, "")
+    .slice(0, 64)
+    .replace(/-$/, "");
+}
+
 /** One card in an agent's skill library. */
 export interface LibrarySkill {
   name: string;
   title: string;
   category: string;
+  /** What it does, in words for the person. */
   description: string;
+  /** For a ready-made skill, its author's words to the agent, which a search finds too. */
+  toAgent?: string;
   license?: string;
   source?: string;
   state: SkillState;
@@ -77,7 +92,8 @@ export function skillLibrary({
       name: entry.name,
       title: entry.title,
       category: entry.category,
-      description: entry.description,
+      description: entry.about,
+      toAgent: entry.description,
       license: entry.license,
       source: entry.source,
       state: stateOf(entry.name),
