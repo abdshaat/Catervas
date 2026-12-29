@@ -7,6 +7,7 @@ import {
   deletedWhere,
   deletedWords,
   earlierBand,
+  goneWords,
   joinNames,
   matchDeleted,
   offersSeenVersion,
@@ -50,6 +51,11 @@ describe("the words of versions", () => {
     expect(earlierBand({ number: 3, madeBy: "Cy", madeAt: at(2026, 11, 18, 9, 5) }, now)).toBe(
       "Version 3, made by Cy today at 09:05. This is an earlier version, so it can't be changed here.",
     );
+  });
+
+  it("says what the red lines of an earlier version mean, only where there are some", () => {
+    expect(goneWords(0)).toBe("");
+    expect(goneWords(3)).toBe("A red line marks text that the current version no longer has.");
   });
 
   it("says what a restore made and kept", () => {

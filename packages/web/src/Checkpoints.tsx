@@ -363,9 +363,8 @@ export function Checkpoints({ task, checkpoints, cost, running, activity, onSele
               key={`working-${checkpoints.length}`}
               className="cp-row"
               style={delayed(shown.current ? 120 : checkpoints.length * STAGGER)}
-              role="status"
             >
-              <div className="flex h-[30px] items-center gap-2">
+              <div role="status" className="flex h-[30px] items-center gap-2">
                 <span className="flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-line-mid" aria-hidden="true" />
                 <span className="cp-shimmer min-w-0 truncate text-[13px] text-ink-3">{activity}…</span>
               </div>

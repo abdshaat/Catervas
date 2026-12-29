@@ -239,6 +239,8 @@ describe("a Cato helper and telling subagents apart", () => {
 
   it("names models in plain words and gives letters past Z", () => {
     expect(modelWords("claude-haiku-5-5")).toBe("Claude Haiku 5.5");
+    expect(modelWords("claude-opus-4-20250514")).toBe("Claude Opus 4");
+    expect(modelWords("claude-opus-5-6[1m]")).toBe("Claude Opus 5.6");
     expect(modelWords("haiku")).toBe("Haiku");
     expect(modelWords("anthropic/claude-sonnet-5.5")).toBe("claude-sonnet-5.5");
     expect(modelWords("gpt-6.1-sol")).toBe("gpt-6.1-sol");

@@ -78,6 +78,9 @@ export interface FirstUseChange {
 
 const KEY = "first-use";
 
+/** The step "See where agents ask you", which the dashboard also ticks when the person opens Waiting on you. */
+const ANSWERED_STEP = "waiting-on-you";
+
 const EMPTY: FirstUseView = { use: null, words: null, asked: false, hidden: false, ticks: {}, replies: {} };
 
 export class FirstUse extends EventEmitter<{ changed: [FirstUseView] }> {
@@ -126,12 +129,28 @@ export class FirstUse extends EventEmitter<{ changed: [FirstUseView] }> {
   /** The conversations whose reply under way has text in it. */
   private readonly replying = new Set<string>();
 
+  /** The requests of agents that wait for the person, by the agent and the request's number, which repeats between agents. */
+  private readonly asking = new Set<string>();
+
+  /**
+   * An agent asked and the person answered: here, in the chat or on another device. So the person saw where agents ask,
+   * and the step about it is done. A request that ended with no answer, or that Catervas answered itself, is not one.
+   */
+  private noteAnswer(agentId: string, event: StoredEvent["event"]): void {
+    if (event.type === "permission.request" && !event.auto) this.asking.add(`${agentId} ${event.id}`);
+    const answered = event.type === "question.answered" || (event.type === "permission.resolved" && this.asking.delete(`${agentId} ${event.id}`) && event.choice !== null);
+    if (!answered) return;
+    const view = this.view();
+    if (view.use !== null && view.ticks[ANSWERED_STEP] === undefined) this.change({ ticked: [ANSWERED_STEP] });
+  }
+
   /**
    * Called for every event an agent sends. Only a reply that has text in it and worked counts: a refused reply has
    * words too, such as "Invalid API key".
    */
   observe(agentId: string, stored: StoredEvent): void {
     const { event, sessionId } = stored;
+    this.noteAnswer(agentId, event);
     const reply = `${agentId} ${sessionId}`;
     if (event.type === "message.delta" && event.role === "assistant" && event.parent === undefined) this.replying.add(reply);
     if (event.type !== "turn.end" || !this.replying.delete(reply) || event.reason !== "done") return;

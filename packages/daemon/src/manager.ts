@@ -104,7 +104,7 @@ import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, stateFrom, withPull, type PullRequestMark, type PushedBranch } from "./remote.js";
 import { RepositoryFolders } from "./repository-folders.js";
 import { WorkspaceFiles } from "./files.js";
-import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
+import { ABOUT_PAGE_NAME, WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, aboutHeading, welcomeOpening, welcomePageMarkdown } from "./welcome-page.js";
 import { KeptOverviews } from "./kept-overviews.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
@@ -1232,8 +1232,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
       const added = this.store.takeSessionCost(agentId, sessionId, total);
-      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const record = this.store.getAgent(agentId);
+      // The program works a cost out from the makers' prices, which say nothing about a model at an own address.
+      if (record && added > 0 && this.usesOwnAddress(record.spec)) return;
+      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const groupId = record?.spec.group?.groupId;
       if (!record || !groupId || added <= 0) return;
       this.store.addSpending(groupId, { id: agentId, name: record.spec.name }, monthOf(Date.now()), added);
@@ -1990,7 +1992,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   updateGroup(id: string, input: UpdateGroupInput): GroupView {
+    const before = this.workspaces.groupSpec(id).name;
     const group = this.workspaces.updateGroup(id, input);
+    if (group.name !== before) {
+      this.items.replaceOwnWords(id, WELCOME_PAGE_NAME, welcomeOpening(before), welcomeOpening(group.name));
+      this.items.replaceOwnWords(id, ABOUT_PAGE_NAME, aboutHeading(before), aboutHeading(group.name));
+    }
     if (input.resumeAfterReset === false) {
       for (const agentId of group.members) this.limitResumes.clearAgent(agentId);
     }
