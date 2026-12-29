@@ -472,11 +472,12 @@ When an agent only reads, the record notes nothing. You can show the record to a
 
 When the work for a client ends, you can give the client everything in the workspace and then close the workspace. The steps are under **Hand over to the client**, in **Shared access**, in the workspace's **Settings**.
 
-1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its threads with their requests and results, and its jobs and files. The zip file holds no key, password or sign-in.
-2. Give the zip file to the client.
-3. Press **Close**, type the workspace's name, and press **Close the workspace**.
+1. Press **Download for the client**. Catervas makes one zip file of the workspace: its pages as Markdown files, its sheets as Excel files, its whiteboards as SVG files and its design systems as folders. It also holds the threads with their requests and results, the jobs and the files. The zip file holds no key, password or sign-in.
+2. Make sure that all code of the project is on GitHub. The zip file does not hold the project folders of the agents.
+3. Give the zip file to the client.
+4. Press **Close**, type the workspace's name, and press **Close the workspace**.
 
-If the workspace holds a very large amount of text in its pages and their versions, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete pages and files that the workspace no longer needs, and try again.
+If the workspace holds a very large amount of text in its pages, sheets and design systems, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete what the workspace no longer needs, and try again.
 
 Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their files, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
 

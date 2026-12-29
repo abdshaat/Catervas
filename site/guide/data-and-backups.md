@@ -131,6 +131,8 @@ You prepare the export in the workspace's **Settings**, under **General**, in th
 Each export is a folder. The name of the folder is the moment that Catervas made the export. The folder holds these items:
 
 - each page as a text file in Markdown, and every earlier version in `pages/history.json`
+- each sheet as an Excel file in `sheets/`, as it was at that moment, without its earlier versions
+- each design system as a folder in `design-systems/`, with its words, values, code and pictures, without its comments and earlier versions
 - each current whiteboard as an SVG file in `whiteboards/`, plus its editable data in `catervas.json`
 - the threads in `threads.md`, with their requests, the state of each request and its results
 - the jobs
