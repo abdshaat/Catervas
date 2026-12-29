@@ -232,6 +232,15 @@ export interface HarnessView {
   update?: string;
 }
 
+/** A pull request that an agent opened from a conversation, as Catervas last knew it. */
+export interface SessionPullRequest {
+  url: string;
+  number: number;
+  state: PullRequestState;
+  /** Catervas cannot read it on GitHub, so that "open" is only what was last known. */
+  unseen?: true;
+}
+
 export interface SessionView {
   id: string;
   title: string | null;
@@ -256,9 +265,9 @@ export interface SessionView {
   /** True once the agent has pushed commits from it to a repository elsewhere. */
   pushed: boolean;
   /** The newest pull request the agent opened from it, if it opened one. */
-  pullRequest: { url: string; number: number; state: PullRequestState } | null;
+  pullRequest: SessionPullRequest | null;
   /** Every pull request the agent opened from it, oldest first. Left out when there are fewer than two. */
-  pullRequests?: { url: string; number: number; state: PullRequestState }[];
+  pullRequests?: SessionPullRequest[];
   /** The branch the agent pushed last, while it has no pull request, with the page on GitHub that opens one. */
   branch?: { name: string; url: string };
   /** The job whose run opened this conversation, or null for one the person opened. */

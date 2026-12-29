@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { buildWorkflow, checkWorkflow, describeWorkflow, WORKFLOW_LIMITS, type Workflow } from "@catervas/core";
+import { buildWorkflow, checkWorkflow, describeWorkflow, NEW_LOOP_OPENING, shortTitle, WORKFLOW_LIMITS, type Workflow } from "@catervas/core";
 import { z, ZodError } from "zod";
 import { CatervasError } from "./errors.js";
 import { AGENT_EFFORT, loopLimitWords, roundSummary, type EffortLevels, type JobRunner, type LoopLimits } from "./job-runs.js";
@@ -357,7 +357,7 @@ export class LoopBook {
     if (text.length > 4000) throw new CatervasError(400, "Describe the loop in at most 4,000 characters.");
     if (!this.host.converse) throw new CatervasError(409, "Loops cannot be written by an agent here.");
     const message = [
-      "The person wants a loop, which they described on your Loops tab in these words:",
+      `${NEW_LOOP_OPENING}, which they described on your Loops tab in these words:`,
       "",
       text,
       "",
@@ -367,7 +367,7 @@ export class LoopBook {
       "- go_on: the yes-or-no question you answer after each round, where yes means there is more to do, such as \"Is there still an open issue?\".",
       "Leave the limits out unless the person named some. Do not start the loop and do not do any of its work now: the person reads it on the Loops tab and starts it there. When it is saved, say in one or two sentences what you wrote.",
     ].join("\n");
-    const sessionId = await this.host.converse(agentId, "Writing a loop", message);
+    const sessionId = await this.host.converse(agentId, shortTitle(`New loop: ${text}`), message);
     return { sessionId };
   }
 

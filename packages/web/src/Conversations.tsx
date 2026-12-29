@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import { PullRequestSymbol } from "./PullRequestSymbol";
-import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } from "./conversationMenu";
+import { buttonTitle, conversationGroups, isWorking, listedSessions, shownSessions, UNTITLED } from "./conversationMenu";
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
 import { MessageHitList, useMessageHits } from "./messageSearch";
 import { store, useCatervas } from "./store";
@@ -289,7 +289,7 @@ function ConversationRow({
 /**
  * The line above the chat: a button naming the open conversation, which opens
  * a menu of the agent's conversations, with the ones it is busy in at the top
- * and the rest below by day; a New conversation button; and, while the agent
+ * and the rest below by day; a New thread button; and, while the agent
  * serves something, a link to open it.
  */
 export function ConversationBar({
@@ -307,16 +307,16 @@ export function ConversationBar({
   /** Drawn inside the agent's thin header (redesign of 16 December 2026), with its buttons as icons only. */
   inHeader?: boolean;
 }) {
-  const { jobStatuses } = useCatervas();
+  const { jobStatuses, waiting } = useCatervas();
   const sidePanel = usePanelChoice();
   const sessions = useMemo(
     () =>
       shownSessions(
-        allSessions,
+        listedSessions(agent.id, allSessions, sessionId, waiting),
         agent.jobsOnly === true,
         jobStatuses.flatMap((status) => (status.run && status.run.agentId === agent.id ? status.run.sessionIds : [])),
       ),
-    [agent.jobsOnly, agent.id, allSessions, jobStatuses],
+    [agent.jobsOnly, agent.id, allSessions, jobStatuses, sessionId, waiting],
   );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -428,14 +428,14 @@ export function ConversationBar({
           variant="quiet"
           dense
           icon={<SquarePen size={14} aria-hidden />}
-          aria-label="New conversation"
-          title={running ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`}
+          aria-label="New thread"
+          title={running ? "Begin a new thread" : `Begin a new thread. ${agent.name} wakes up for it.`}
           onClick={() => {
             newChatWith(agent);
             onPick();
           }}
         >
-          {!inHeader && <span className="@max-[40rem]:hidden">New conversation</span>}
+          {!inHeader && <span className="@max-[40rem]:hidden">New thread</span>}
         </Button>
       )}
       {open &&

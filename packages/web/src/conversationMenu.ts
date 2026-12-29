@@ -1,5 +1,7 @@
 import type { SessionView } from "@catervas/daemon";
+import { chatDraftKey, readChatDraft } from "./chatDrafts";
 import { BANDS, bandOf } from "./chatLogic";
+import { NEW_THREAD } from "./threadsLogic";
 
 /** What the list of an agent's conversations needs to know of each one. */
 export type ListedSession = Pick<SessionView, "id" | "title" | "createdAt" | "status"> & Partial<Pick<SessionView, "lastActiveAt">>;
@@ -9,7 +11,25 @@ function lastActive(session: ListedSession): number {
   return session.lastActiveAt ?? session.createdAt;
 }
 
-export const UNTITLED = "New conversation";
+export const UNTITLED = NEW_THREAD;
+
+/** Whether nobody wrote in a conversation yet, such as after a press on New thread and then on another place. */
+export function neverUsed(session: Pick<SessionView, "title" | "status" | "createdAt"> & Partial<Pick<SessionView, "lastActiveAt" | "pushed" | "pullRequest">>): boolean {
+  return session.title === null && session.status === null && session.lastActiveAt === session.createdAt && !session.pushed && !session.pullRequest;
+}
+
+/** The conversations without those in which nobody wrote, but for the ones that `kept` names. */
+export function usedSessions<T extends Parameters<typeof neverUsed>[0] & Pick<SessionView, "id">>(sessions: readonly T[], kept: (id: string) => boolean): T[] {
+  return sessions.filter((session) => !neverUsed(session) || kept(session.id));
+}
+
+/** The conversations that an agent's lists show: an empty one only while it is open or holds words that were not sent. */
+export function listedSessions(agentId: string, sessions: readonly SessionView[], openId: string | null, waiting: Readonly<Record<string, readonly unknown[]>>): SessionView[] {
+  return usedSessions(sessions, (id) => {
+    const key = chatDraftKey(agentId, id);
+    return id === openId || (waiting[key]?.length ?? 0) > 0 || readChatDraft(key) !== null;
+  });
+}
 
 /** How many finished conversations the menu lists before "Show older". */
 export const NEWEST_SHOWN = 20;
@@ -61,7 +81,7 @@ export function shownSessions<T extends Pick<SessionView, "id">>(sessions: T[], 
   return sessions.filter((session) => going.has(session.id));
 }
 
-/** The words on the button that opens the menu: the open conversation's title, or "New conversation". */
+/** The words on the button that opens the menu: the open conversation's title, or "New thread". */
 export function buttonTitle(sessions: ListedSession[], sessionId: string | null): string {
   return sessions.find((session) => session.id === sessionId)?.title ?? UNTITLED;
 }

@@ -190,6 +190,8 @@ class World {
   down = false;
   /** How GitHub refuses a question, by a part of its address. */
   readonly refuses = new Map<string, number | null>();
+  /** What GitHub says with a refusal of the kind 403. */
+  refusal = "Resource not accessible by integration";
   /** The checks of each commit. */
   readonly checks = new Map<string, { name: string; conclusion: string | null }[]>();
   readonly faults: string[] = [];
@@ -207,7 +209,13 @@ class World {
   watch: ThreadPullRequests;
   readonly store: Store;
 
-  constructor(readonly repositories: string[] | null = ["catervas/site", "catervas/docs"]) {
+  /** Whether the workspace has a GitHub sign-in, and whether the agent has one of its own. */
+  signedIn = true;
+  ownAccount = false;
+  /** The threads whose pull requests changed, as the dashboard hears it. */
+  readonly told: string[] = [];
+
+  constructor(public repositories: string[] | null = ["catervas/site", "catervas/docs"]) {
     const marksOf = (id: string) => this.marks.get(id) ?? { personAt: 0, handledAt: 0, nudges: 0, beforeThreads: false, from: null, reported: false, personSettledAt: 0 };
     this.store = {
       listSessions: () => [...this.sessions.values()],
@@ -216,7 +224,12 @@ class World {
       hostSetting: (key: string) => this.settings.get(key) ?? null,
       setHostSetting: (key: string, value: string) => void this.settings.set(key, value),
       openingCalls: (_agent: string, id: string) => ({ events: this.events.get(id) ?? [], next: null }),
-      unrecordedThreads: () => [],
+      unrecordedThreads: () =>
+        [...this.sessions.keys()].flatMap((id) => {
+          const { personAt, handledAt } = marksOf(id);
+          const recorded = [...this.requests.values()].some((request) => request.sessionId === id);
+          return personAt > handledAt && !recorded ? [{ sessionId: id, personAt }] : [];
+        }),
       requestReview: () => undefined,
       setRequestReview: () => undefined,
       threadRequests: (_agent: string, id?: string) => [...this.requests.values()].filter((request) => id === undefined || request.sessionId === id),
@@ -232,6 +245,7 @@ class World {
         liveFacts: () => quiet,
         sessionPullRequest: (_agent, id) => this.sessions.get(id)?.remote?.pullRequest ?? null,
         sessionPullRequests: (_agent, id) => pullsOf(this.sessions.get(id)?.remote),
+        canSee: (agent, repo, number) => this.watch.canSee(agent, "launch", repo, number),
         changed: () => undefined,
         fault: (_agent, _id, key) => void this.faults.push(key),
       },
@@ -247,9 +261,12 @@ class World {
       this.threads,
       {
         agents: () => [{ agentId: "alice", groupId: "launch" }],
-        account: () => ({ accountId: "acct", repositories: this.repositories, login: "catervas-bot" }),
-        get: async (_account, route, etag) => {
-          const answer = this.answer(route);
+        account: () => (this.signedIn ? { accountId: "acct", repositories: this.repositories, login: "catervas-bot" } : null),
+        own: () => (this.ownAccount ? { accountId: "own", repositories: null } : null),
+        changed: (_agent, id) => void this.told.push(id),
+        get: async (account, route, etag) => {
+          // The workspace's sign-in may not read "elsewhere", and the agent's own one may.
+          const answer = account === "acct" && route.includes("/elsewhere/") ? { status: 404, body: { message: "Not Found" } } : this.answer(route);
           if (answer.status !== 200 || !route.includes("/check-runs") || !this.marks304) return answer;
           const mark = `W/"${JSON.stringify(answer.body)}"`;
           if (etag !== mark) return { ...answer, etag: mark };
@@ -288,7 +305,7 @@ class World {
     if (this.down) return { status: null, body: null };
     const { pathname, searchParams } = new URL(route, "https://api.github.com");
     const [, , owner, name, , number] = pathname.split("/");
-    for (const [part, status] of this.refuses) if (route.includes(part)) return { status, body: { message: "No" } };
+    for (const [part, status] of this.refuses) if (route.includes(part)) return { status, body: { message: status === 403 ? this.refusal : "No" } };
     if (pathname.endsWith("/check-runs")) return { status: 200, body: { check_runs: this.checks.get(pathname.split("/").at(-2)!) ?? [] } };
     const own = this.pulls.filter((pull) => pull.base.repo.full_name === `${owner}/${name}`);
     if (number) {
@@ -378,6 +395,57 @@ describe("what a thread keeps, as GitHub tells it", () => {
     const view = world.threads.view("alice", s);
     expect(view.requests.flatMap((request) => request.pullRequests)).toEqual([]);
     expect(view.otherPullRequests.map((pull) => pull.number)).toEqual([3]);
+  });
+
+  it("gives a pull request to none of several open code requests, so that its merge settles none of them", async () => {
+    for (let each = 1; each <= 8; each++) world.threads.add("alice", s, `Group ${each}`, true);
+    world.now += 1000;
+    world.open(20, `catervas/${s}`);
+    world.open(21, `catervas/${s}-docs`);
+    world.open(22, "catervas/helper");
+    world.threads.linkFromSession("alice", s, url(22), "open");
+    await world.look();
+    let view = world.threads.view("alice", s);
+    expect(view.requests.flatMap((request) => request.pullRequests)).toEqual([]);
+    expect(view.otherPullRequests.map((pull) => pull.number)).toEqual([20, 21]);
+    for (const number of [20, 21, 22]) world.change(number, "merged");
+    await world.look();
+    view = world.threads.view("alice", s);
+    expect(view.requests.map((request) => request.state)).toEqual(Array(8).fill("open"));
+  });
+
+  it("gives a pull request on the thread's branch to no second request, when one holds it already", async () => {
+    const first = world.threads.add("alice", s, "Add the tax", true);
+    world.threads.add("alice", s, "Show the prices", true);
+    world.now += 1000;
+    world.open(23, `catervas/${s}`);
+    world.threads.linkPullRequest("alice", s, first.id, url(23));
+    world.change(23, "merged");
+    await world.look();
+    expect(world.threads.view("alice", s).requests.map((request) => [request.state, request.pullRequests.length])).toEqual([["settled", 1], ["open", 0]]);
+  });
+
+  it("gives a pull request to the newest code request, when each earlier one has its own", async () => {
+    const first = world.threads.add("alice", s, "Add the tax", true);
+    world.threads.linkPullRequest("alice", s, first.id, url(24));
+    world.now += 1000;
+    world.threads.add("alice", s, "Show the prices", true);
+    world.now += 1000;
+    world.open(24, "tax");
+    world.open(25, `catervas/${s}`);
+    await world.look();
+    expect(world.threads.view("alice", s).requests.map((request) => request.pullRequests.map((pull) => pull.number))).toEqual([[24], [25]]);
+  });
+
+  it("lets the agent say which pull request belongs to a request, and adds no other one to it", async () => {
+    const first = world.threads.add("alice", s, "Add the tax", true);
+    world.threads.add("alice", s, "Show the prices", true);
+    world.now += 1000;
+    world.open(26, `catervas/${s}`);
+    world.open(27, `catervas/${s}-prices`);
+    await world.look();
+    expect(() => world.threads.settle("alice", s, first.id, "Added.")).toThrow(/no request holds PR 26 and PR 27 yet/);
+    expect(world.threads.settle("alice", s, first.id, "Added.", [url(26)]).pullRequests.map((pull) => pull.number)).toEqual([26]);
   });
 
   it("does not give an earlier pull request to a later request", async () => {
@@ -959,4 +1027,125 @@ describe("a question with the mark of the last answer", () => {
     expect(await github.apiGet("acct", "/checks", "x")).toEqual({ status: null, body: null });
     expect(sent).toEqual([null, 'W/"one"', null, "x", "x"]);
   });
+});
+
+// Found on the live Catervas on 29 December 2026: pull requests that were merged long before stayed "open" for ever,
+// because their repository was not one of the workspace's repositories.
+describe("a pull request that Catervas cannot read", () => {
+  let world: World;
+  let s: string;
+  const idle = (words: string) => ({ settled: false, reason: "idle", detail: words });
+  const cannotSee = (number: number) => `Catervas cannot see PR ${number}. Settle the thread when it is merged or closed.`;
+  const view = () => world.threads.view("alice", s);
+  /** A request whose pull request the agent linked. */
+  function linked(number: number, repo = "catervas/site"): string {
+    const request = world.threads.add("alice", s, "Fix it", true);
+    world.threads.linkPullRequest("alice", s, request.id, url(number, repo));
+    return request.id;
+  }
+  beforeEach(() => {
+    world = new World();
+    s = world.session("ses_aaaaaaaaaa");
+  });
+
+  it("is not called open when its repository is not one of the workspace's repositories", async () => {
+    world.open(2, "fix", { repo: "elsewhere/private" });
+    linked(2, "elsewhere/private");
+    world.change(2, "merged", "elsewhere/private");
+    await world.look();
+    expect(view().state).toEqual(idle(cannotSee(2)));
+    expect(view().requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 2, unseen: true }] });
+    // Nothing of it is kept: once the person chooses the repository, GitHub's answer counts.
+    expect(world.requests.get(view().requests[0]!.id)?.pullRequests[0]).not.toHaveProperty("unseen");
+  });
+
+  it("is not called open while the workspace has no GitHub sign-in", async () => {
+    world.signedIn = false;
+    linked(2);
+    await world.look();
+    expect(view().state).toEqual(idle(cannotSee(2)));
+  });
+
+  it.each([[404], [401], [403]])("is not called open after GitHub refused it with %i, and is followed again once GitHub shows it", async (status) => {
+    world.open(1, "fix");
+    linked(1);
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge", detail: "Waiting for the merge of PR 1." });
+    world.refuses.set("/catervas/site/", status);
+    world.told.length = 0;
+    await world.look();
+    expect(view().state).toEqual(idle(cannotSee(1)));
+    expect(world.told).toContain(s);
+    world.refuses.clear();
+    world.change(1, "merged");
+    await world.look();
+    expect(view().state).toEqual({ settled: true });
+  });
+
+  it("is not called open when GitHub knows no such number, although it shows the repository", async () => {
+    linked(77);
+    await world.look();
+    expect(view().state).toEqual(idle(cannotSee(77)));
+  });
+
+  it("keeps its last known state while GitHub cannot be reached or takes no more questions", async () => {
+    world.open(1, "fix");
+    linked(1);
+    await world.look();
+    world.down = true;
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge" });
+    world.down = false;
+    world.refusal = "API rate limit exceeded for user ID 1.";
+    world.refuses.set("/catervas/site/", 403);
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge" });
+    world.refuses.set("/catervas/site/", 429);
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge" });
+  });
+
+  it("is read with the agent's own GitHub sign-in when the workspace has none or may not read it", async () => {
+    world.ownAccount = true;
+    world.open(2, "fix", { repo: "elsewhere/private" });
+    linked(2, "elsewhere/private");
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge", detail: "Waiting for the merge of PR 2." });
+    world.signedIn = false;
+    world.change(2, "merged", "elsewhere/private");
+    await world.look();
+    expect(view().state).toEqual({ settled: true });
+    expect(view().requests[0]?.result).toContain("(merged)");
+  });
+
+  it("holds a thread no more when no request holds it, and says so", async () => {
+    world.threads.settle("alice", s, world.threads.add("alice", s, "Write the notes", false).id, "Notes");
+    world.open(3, `catervas/${s}-x`);
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge" });
+    world.repositories = ["catervas/docs"];
+    expect(view()).toMatchObject({ state: idle(cannotSee(3)), otherPullRequests: [{ number: 3, unseen: true }] });
+  });
+
+  it("is never called merged when the person settles the thread", async () => {
+    linked(2, "elsewhere/private");
+    const settled = world.threads.settleByPerson("alice", s);
+    expect(settled.state).toEqual({ settled: true });
+    expect(settled.requests[0]?.result).toBe("Settled by the person. Catervas could not see whether PR 2 was merged.");
+  });
+});
+
+it("records the work of a thread whose agent recorded nothing, once its pull request on any branch is known", async () => {
+  const world = new World();
+  const s = world.session("ses_aaaaaaaaaa");
+  world.threads.personMessage("alice", s);
+  world.now += 1000;
+  world.open(6, "messages", { title: "Add messages" });
+  world.store.setSessionRemote("alice", s, afterCommand(null, read("gh pr create")!, true, url(6), world.now)!);
+  await world.look();
+  await world.look();
+  expect(world.threads.view("alice", s)).toMatchObject({ state: { reason: "merge", detail: "Waiting for the merge of PR 6." }, requests: [{ words: "Add messages", pullRequests: [{ number: 6 }] }] });
+  world.change(6, "merged");
+  await world.look();
+  expect(world.threads.view("alice", s).state).toEqual({ settled: true });
 });

@@ -44,6 +44,8 @@ You can read the changes of a pull request beside the thread before you decide a
 
 Each changed file shows its added lines in green with a plus sign and its removed lines in red with a minus sign. Catervas reads them from GitHub at that moment, and again when the agent replies. For a picture or a very large file, the view gives only the name.
 
+If the pull request has no description, or if its description is only the name of a file, a red line at the top says so. Ask the agent to write the description again.
+
 The view is only for reading. To merge the pull request, use GitHub or tell the agent. The view is in the dashboard on your computer. The phone app and the phone dashboard do not have it yet.
 
 ::: warning The approval goes to the account that your browser uses

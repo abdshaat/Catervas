@@ -273,8 +273,10 @@ export class FakeGitHub {
     }
     const ofBranch = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(request.url?.split("?")[0] ?? "");
     const head = ofBranch && new URL(request.url!, this.origin).searchParams.get("head");
-    if (ofBranch && head) {
-      const found = this.branchPulls.get(`${ofBranch[1]}:${head.split(":")[1]}`);
+    if (ofBranch) {
+      if (!login) return json({}, 401);
+      // The list of a whole repository names none here: Catervas then asks about each pull request by its number.
+      const found = head && this.branchPulls.get(`${ofBranch[1]}:${head.split(":")[1]}`);
       return json(found ? [found] : []);
     }
     const repo = /^\/repos\/([^/]+\/[^/?]+)$/.exec(request.url?.split("?")[0] ?? "");

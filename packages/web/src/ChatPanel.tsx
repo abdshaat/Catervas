@@ -17,8 +17,8 @@ import { ChangesRows } from "./PullRequestChanges";
 import { store, useCatervas } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
-import { DetailPill, OtherPullRequests, RequestRow } from "./Threads";
-import { REASON_WORDS, type conversationPulls } from "./threadsLogic";
+import { DetailPill, OtherPullRequests, RequestRow, SettleButton } from "./Threads";
+import { canSettle, REASON_WORDS, type conversationPulls } from "./threadsLogic";
 import { Button, SymbolTile } from "./ui";
 import { guidesOf } from "./workspaceItems";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
@@ -291,6 +291,7 @@ export function ChatPanel({
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className={`font-medium ${thread.state.reason === "needs-you" ? "text-wait-ink" : "text-ink-2"}`}>{REASON_WORDS[thread.state.reason]}</span>
               {thread.state.detail && <DetailPill detail={thread.state.detail} needsYou={thread.state.reason === "needs-you"} />}
+              {canSettle(thread.state) && <SettleButton thread={thread} />}
             </p>
           )}
         </Section>

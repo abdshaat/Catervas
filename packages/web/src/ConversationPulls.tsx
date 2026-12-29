@@ -4,7 +4,7 @@ import { UNTITLED } from "./conversationMenu";
 import { anchorBelow, FloatingMenu, MENU_ITEM } from "./Menu";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { useCatervas } from "./store";
-import { conversationPulls, shownPullState, threadOf } from "./threadsLogic";
+import { conversationPulls, PULL_WORDS, pullState, shownPullState, threadOf } from "./threadsLogic";
 
 /**
  * The pull requests that a conversation opened, beside its name: one as its number, which opens GitHub, and several as
@@ -18,12 +18,12 @@ export function ConversationPulls({ agent, session }: { agent: AgentView; sessio
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const first = pulls[0];
   if (!first) return null;
-  const label = (pull: typeof first) => `${pull.url.split("/").slice(3, 5).join("/")} #${pull.number} · ${pull.state}`;
+  const label = (pull: typeof first) => `${pull.url.split("/").slice(3, 5).join("/")} #${pull.number} · ${PULL_WORDS[pullState(pull)]}`;
   const style = "inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[12px] text-ink-2 hover:bg-active hover:text-ink";
   if (pulls.length === 1) {
     return (
       <a className={style} href={first.url} target="_blank" rel="noopener noreferrer" title={label(first)} aria-label={`Pull request ${label(first)}`}>
-        <PullRequestSymbol state={first.state} size={14} />#{first.number}
+        <PullRequestSymbol state={pullState(first)} size={14} />#{first.number}
       </a>
     );
   }
@@ -39,11 +39,11 @@ export function ConversationPulls({ agent, session }: { agent: AgentView; sessio
           {pulls.map(pull => (
             <a key={pull.url} role="menuitem" tabIndex={-1} className={MENU_ITEM} href={pull.url} target="_blank" rel="noopener noreferrer"
               title={label(pull)} onClick={() => setAt(null)}>
-              <PullRequestSymbol state={pull.state} size={14} />
+              <PullRequestSymbol state={pullState(pull)} size={14} />
               {/* A long repository name gives way, never the number. */}
               <span className="min-w-0 truncate">{pull.url.split("/").slice(3, 5).join("/")}</span>
               <span className="shrink-0">
-                #{pull.number} · {pull.state}
+                #{pull.number} · {PULL_WORDS[pullState(pull)]}
               </span>
             </a>
           ))}

@@ -134,7 +134,7 @@ Each export is a folder. The name of the folder is the moment that Catervas made
 - each sheet as an Excel file in `sheets/`, as it was at that moment, without its earlier versions
 - each design system as a folder in `design-systems/`, with its words, values, code and pictures, without its comments and earlier versions
 - each current whiteboard as an SVG file in `whiteboards/`, plus its editable data in `catervas.json`
-- the threads in `threads.md`, with their requests, the state of each request and its results
+- the threads that have requests in `threads.md`, with those requests, the state of each request and its results
 - the jobs
 - the pictures and attached files without changes, and the owner of the workspace in `people.csv`
 - `catervas.json`, a copy that Catervas can read back, and `manifest.json`, which lists every file.

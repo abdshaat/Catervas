@@ -62,6 +62,12 @@ describe("the changed files of a pull request", () => {
     expect(markup).not.toMatch(/merge|approve/i);
   });
 
+  it("warn when the pull request has no description, or only the name of a file in its place", () => {
+    expect(words(shown())).not.toContain("description");
+    expect(words(shown({ noDescription: "" }))).toContain("It has no description. Ask the agent to write one.");
+    expect(words(shown({ noDescription: "/tmp/pr-body.md" }))).toContain("Its description is only the name of a file: /tmp/pr-body.md. Ask the agent to write the description again.");
+  });
+
   it("say how many files are missing from a very large one", () => {
     expect(words(shown({ fileCount: 900 }))).toContain("898 more files are on GitHub");
   });

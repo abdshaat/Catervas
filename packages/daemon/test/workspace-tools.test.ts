@@ -209,7 +209,7 @@ describe("the note on the first message of a conversation", () => {
     expect(note).toMatch(/^<catervas-workspace>\nCatervas added this note when the conversation opened; the person does not see it\./);
     expect(note).toMatch(/\(yours, nothing happens; open: Draft the newsletter\)/);
     expect(note.endsWith("</catervas-workspace>")).toBe(true);
-    // The second message of the same conversation carries no note; the stand-in still has the first one.
+    // The second message says nothing about the workspace again. It only asks for an answer to the first one, which has none.
     const before = (await client.events(bea.id)).length;
     await client.ask(bea.id, session.id, "hello again");
     const events = await client.events(bea.id);
@@ -218,7 +218,8 @@ describe("the note on the first message of a conversation", () => {
       .filter((each) => each.sessionId === session.id && each.event.type === "message.delta" && each.event.role === "user")
       .map((each) => (each.event as { text: string }).text)
       .join("");
-    expect(typed).toBe("hello again");
+    expect(typed).toMatch(/^hello again\n\n<catervas-workspace>\nBefore you end your reply, record this message/);
+    expect(typed).not.toContain("Draft the newsletter");
     // The chat shows what the person typed, with the note kept apart.
     const users = buildTranscript(events, session.id).items.filter((item) => item.kind === "user");
     expect(users.map((item) => (item.kind === "user" ? item.text : null))).toEqual(["workspace", "hello again"]);

@@ -3,6 +3,8 @@
  * The words are written in the daemon (job-runs.ts and loop-book.ts), whose tests read real messages back with this.
  */
 
+import { NEW_LOOP_OPENING } from "./thread-title.js";
+
 /** A message of a run as the chat shows it: what it is, the step's own words, and what Catervas added for the agent. */
 export interface RunMessage {
   label: string;
@@ -13,7 +15,7 @@ export interface RunMessage {
 const STEP = /^(?:Step of the job "(.+?)"|Round (\d+) of the loop "(.+?)"): (.+)$/gm;
 const REPORT = "\n\nWhen this step is finished, call the finish_step tool";
 const FIRST_WORDS = /^(?:This conversation is (?:a run of the job|round \d+ of the loop|the loop) "|(?:Step of the job|Round \d+ of the loop) "|The person looked at the work and asked for changes|Your work on this step was cut short,|The usage limit that stopped this step has ended\.|The loop reached its limit of work while you were on this step,)/;
-const LOOP_IN_WORDS = "The person wants a loop, which they described on your Loops tab in these words:\n\n";
+const LOOP_IN_WORDS = `${NEW_LOOP_OPENING}, which they described on your Loops tab in these words:\n\n`;
 
 /** Why a step is sent again, from the paragraph before it. */
 function whyAgain(before: string): string {

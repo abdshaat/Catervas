@@ -346,6 +346,11 @@ const REQUESTS: Record<PhoneAbout["requests"][number]["state"], { words: string;
   settled: { words: "Settled", tone: "ready" },
   closed: { words: "Closed", tone: "quiet" },
 };
+/** Whether a request waits only for pull requests that Catervas cannot see. */
+const cannotSee = (request: PhoneAbout["requests"][number]) => {
+  const waits = request.state === "merge" ? request.pullRequests.filter((pull) => pull.state === "open" || pull.state === "draft") : [];
+  return waits.length > 0 && waits.every((pull) => pull.unseen);
+};
 /** The state of a pull request as GitHub names it. */
 const pullWords = (state: string) => state.charAt(0).toUpperCase() + state.slice(1).toLowerCase().replace(/[_-]/g, " ");
 
@@ -364,14 +369,14 @@ export function AboutSheet({ agentId, session, title, changes, onGone }: { agent
           {value.requests.map((request) => (
             <article key={request.id} className="d-request">
               <h4>{request.words}</h4>
-              <StateMark {...REQUESTS[request.state]} />
+              <StateMark {...(cannotSee(request) ? { words: "Catervas cannot see its pull request", tone: "quiet" } : REQUESTS[request.state])} />
               {request.result && <Text text={request.result} />}
               {request.pullRequests.map((pull) => (
                 <a key={pull.url} className="d-made" href={pull.url} target="_blank" rel="noopener noreferrer">
                   <Icon name="branch" />
                   <span>
                     <strong>{pull.title || `Pull request ${pull.number}`}</strong>
-                    <small>{`#${pull.number}, ${pullWords(pull.state)}, ${pull.repo}`}</small>
+                    <small>{`#${pull.number}, ${pull.unseen ? "Not visible to Catervas" : pullWords(pull.state)}, ${pull.repo}`}</small>
                   </span>
                   <Icon name="out" size={18} />
                 </a>

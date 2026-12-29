@@ -151,11 +151,11 @@ describe("a job waking up on its schedule", () => {
       ["two", "yes", "it is"],
       ["three", "done", "last thing"],
     ]);
-    // One conversation for the pass, named after the job, the date and the pass, and marked as the job's.
+    // One conversation for the pass, named after the job, the date and the time, and marked as the job's.
     expect(run.sessionIds).toHaveLength(1);
     const sessions = await client.call<SessionView[]>("GET", `/api/agents/${job.agent.id}/sessions`);
     const session = sessions.find((each) => each.id === run.sessionIds[0])!;
-    expect(session.title).toMatch(/^Job \d+ · \d+ [A-Z][a-z]{2} · 1$/);
+    expect(session.title).toMatch(/^Job \d+ · \d+ [A-Z][a-z]{2}, \d\d:\d\d$/);
     expect(session.job).toMatchObject({ runId: run.id });
     // Every step was sent in it, the first with what the conversation is.
     const messages = await sent(job.agent.id, session.id);
@@ -724,7 +724,7 @@ describe("a job that repeats", () => {
     expect(run.sessionIds).toHaveLength(3);
     expect(run.reports).toHaveLength(9);
     const sessions = await client.call<SessionView[]>("GET", `/api/agents/${job.agent.id}/sessions`);
-    expect(run.sessionIds.map((id) => sessions.find((each) => each.id === id)!.title!.slice(-1))).toEqual(["1", "2", "3"]);
+    expect(run.sessionIds.map((id) => sessions.find((each) => each.id === id)!.title!.replace(/^.*, \d\d:\d\d/, ""))).toEqual(["", " · pass 2", " · pass 3"]);
     const [second] = await sent(job.agent.id, run.sessionIds[1]!);
     expect(second).toContain("This is pass 2 of the run. Earlier in this run:");
     expect(second).toContain('Pass 1, "fix": you reported done. fixed it');

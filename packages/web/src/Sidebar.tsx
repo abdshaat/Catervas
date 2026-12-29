@@ -51,7 +51,7 @@ import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
 import { ConversationPulls } from "./ConversationPulls";
-import { UNTITLED } from "./conversationMenu";
+import { listedSessions, UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
 import { accountPerson, onThisComputer } from "./catervasAccountLogic";
 import type { GlobalSection } from "./globalSettingsLogic";
@@ -339,15 +339,15 @@ const CONVERSATIONS_SHOWN = 5;
  * its row on a narrower one (below 1024 px), where there is no room for the second sidebar.
  */
 function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; onShown: () => void }) {
-  const { sessions, selectedSession, agentTab } = useCatervas();
+  const { sessions, selectedSession, agentTab, waiting } = useCatervas();
+  const current = selectedSession[agent.id] ?? null;
   const status = statusOf(agent);
   const context = useContextMenu();
   const [all, setAll] = useState(false);
   const asks = agent.pendingPermissions.length + (agent.chatQuestions?.length ?? 0);
   const stopped = agent.state === "stopped" || agent.state === "error";
-  const list = open && !agent.jobsOnly ? [...(sessions[agent.id] ?? [])].sort((a, b) => lastActive(b) - lastActive(a)) : [];
+  const list = open && !agent.jobsOnly ? listedSessions(agent.id, sessions[agent.id] ?? [], current, waiting).sort((a, b) => lastActive(b) - lastActive(a)) : [];
   const shown = all ? list : list.slice(0, CONVERSATIONS_SHOWN);
-  const current = selectedSession[agent.id] ?? null;
   return (
     <li>
       {/* On a wide screen the open agent's row always takes the Active grey, because its conversations are in the

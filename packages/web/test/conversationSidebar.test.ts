@@ -32,3 +32,16 @@ it("offers search, a new thread and the option to hide the conversations of this
   expect(sidebar).toContain('aria-label="Hide the conversations"');
   expect(sidebar).toContain("Search conversations");
 });
+
+it("leaves out a thread in which nobody wrote, once the person went elsewhere", async () => {
+  const { ConversationSidebar } = await import("../src/ConversationSidebar");
+  const agent = { id: "a", name: "Alex", harness: { id: "fake" } } as AgentView;
+  const { store } = await import("../src/store");
+  const empty = { id: "s2", title: null, status: null, createdAt: 2, lastActiveAt: 2, pushed: false, pullRequest: null };
+  const show = (selected: string) => {
+    Object.assign(store.snapshot(), { sessions: { a: [{ id: "s1", title: "First day", createdAt: 1 }, empty] }, selectedSession: { a: selected } });
+    return renderToStaticMarkup(createElement(ConversationSidebar, { agent, onShown: () => {} })).split("New thread").length;
+  };
+  // The word also stands on the button that opens one.
+  expect(show("s2")).toBeGreaterThan(show("s1"));
+});

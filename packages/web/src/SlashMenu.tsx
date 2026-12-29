@@ -124,7 +124,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
         .filter((each) => each.id !== sessionId && !store.isLocal(each.id))
         .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
         .map((each) => {
-          const name = each.title?.trim() || "Untitled thread";
+          const name = each.title?.trim() || "New thread";
           return { id: each.id, value: name, name, description: ago(each.lastActiveAt) };
         });
     }

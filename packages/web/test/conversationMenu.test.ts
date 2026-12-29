@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as menu from "../src/conversationMenu.js";
 import { buttonTitle, conversationGroups, foldRounds, isWorking, NEWEST_SHOWN, shownSessions, type ListedSession } from "../src/conversationMenu.js";
 
 const now = new Date(2026, 10, 25, 15, 0);
@@ -72,7 +73,7 @@ describe("the menu of an agent's conversations", () => {
   });
 
   it("searches an untitled conversation by the words shown for it", () => {
-    const groups = conversationGroups([session("x", at(25), "done", null)], "new conv", now);
+    const groups = conversationGroups([session("x", at(25), "done", null)], "new thr", now);
     expect(groups.bands[0]?.items.map((each) => each.id)).toEqual(["x"]);
   });
 
@@ -129,9 +130,9 @@ describe("the words on the button that opens the menu", () => {
   it("names the open conversation", () => {
     expect(buttonTitle([session("a", at(25), "done", "Deploy notes")], "a")).toBe("Deploy notes");
   });
-  it("says New conversation for one without a title yet, or when none is open", () => {
-    expect(buttonTitle([session("a", at(25), "done", null)], "a")).toBe("New conversation");
-    expect(buttonTitle([session("a", at(25))], null)).toBe("New conversation");
+  it("says New thread for one without a title yet, or when none is open", () => {
+    expect(buttonTitle([session("a", at(25), "done", null)], "a")).toBe("New thread");
+    expect(buttonTitle([session("a", at(25))], null)).toBe("New thread");
   });
 });
 
@@ -154,5 +155,14 @@ describe("the rounds of a loop in the list of conversations", () => {
     expect(shown.map((each) => each.id)).toEqual(["r1"]);
     const passes = [1, 2].map((number) => ({ ...session(`p${number}`, at(25, number), "done", "Reports · 25 Nov"), job: { runId: "run_3", name: "Reports" } }));
     expect(foldRounds(passes).shown).toHaveLength(2);
+  });
+});
+
+// User test of 28 December 2026: New thread and then another place left an empty thread in every list.
+describe("a thread in which nobody wrote", () => {
+  const empty = (id: string, more: object = {}) => ({ id, title: null, status: null, createdAt: at(25), lastActiveAt: at(25), pushed: false, pullRequest: null, ...more });
+  it("is left out of the lists, unless it is open or holds words that were not sent", () => {
+    const list = [empty("left"), empty("open"), empty("draft"), empty("named", { title: "Menu" }), empty("used", { lastActiveAt: at(25) + 1 }), empty("working", { status: "working" as const })];
+    expect(menu.usedSessions(list, (id) => id === "open" || id === "draft").map((each) => each.id)).toEqual(["open", "draft", "named", "used", "working"]);
   });
 });

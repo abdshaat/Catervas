@@ -71,10 +71,11 @@ describe("the pull requests that a thread's commands open", () => {
   });
 
   it("gives them to the agent and to the dashboard with the thread", async () => {
+    // This workspace has no GitHub sign-in, so Catervas cannot learn what becomes of them.
     const session = await client.newSession(agent.id);
     await run(session.id, "gh pr create --fill", url(8));
-    expect(await client.ask(agent.id, session.id, "workspace-tool read_requests {}")).toContain("catervas/site PR 8 open");
+    expect(await client.ask(agent.id, session.id, "workspace-tool read_requests {}")).toContain("catervas/site PR 8 not visible to Catervas");
     const { threads } = await client.call<{ threads: { sessionId: string; otherPullRequests: unknown[] }[] }>("GET", `/api/groups/${workspace.id}/threads`);
-    expect(threads.find((each) => each.sessionId === session.id)?.otherPullRequests).toEqual([{ url: url(8), repo: "catervas/site", number: 8, state: "open" }]);
+    expect(threads.find((each) => each.sessionId === session.id)?.otherPullRequests).toEqual([{ url: url(8), repo: "catervas/site", number: 8, state: "open", unseen: true }]);
   });
 });

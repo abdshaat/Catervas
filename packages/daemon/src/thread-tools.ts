@@ -1,7 +1,7 @@
 import { readPersonQuestion, type ChatQuestion } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { READS } from "./mcp-server.js";
-import { requestLine, stateLine, type Threads } from "./threads.js";
+import { pullStateWords, requestLine, stateLine, type Threads } from "./threads.js";
 
 /**
  * The tools of threads (owner, 19 December 2026): the agent records each request of the person, settles it with its
@@ -139,7 +139,8 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
       : "";
   switch (name) {
     case "add_request": {
-      const request = threads.add(agentId, sessionId, text(args, "words"), args.code === true);
+      const { request, again } = threads.record(agentId, sessionId, text(args, "words"), args.code === true);
+      if (again) return answer(`This request is recorded already as ${request.id}, so no second one was made. Settle it with settle_request when it is finished.`);
       return answer(`Recorded the request ${request.id}${request.code ? ", which changes code" : ""}. Settle it with settle_request when it is finished.`);
     }
     case "settle_request": {
@@ -174,7 +175,7 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
         const status = threads.reviewStatus(request);
         return requestLine(request) + (status ? ` · Context review: ${status}` : "");
       });
-      const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pull.state}`).join(", ");
+      const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pullStateWords(pull)}`).join(", ");
       return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}${others && `\nPull requests of this thread that no request holds: ${others}.`}\n${stateLine(view.state)}${unanswered()}`;
     }
     case "link_pull_request": {

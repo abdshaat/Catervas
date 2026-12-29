@@ -1,5 +1,6 @@
 import { nextWake } from "@catervas/core";
 import type { AgentView, JobStatus, SessionView, WorkspaceItemSummary } from "@catervas/daemon";
+import { usedSessions } from "./conversationMenu";
 
 /*
  * The plain logic behind the Home and workspace dashboards: which jobs exist,
@@ -63,14 +64,14 @@ export interface RecentConversation {
   session: SessionView;
 }
 
-/** The most recent conversations across these agents, newest first. */
+/** The most recent conversations across these agents, newest first, without those in which nobody wrote. */
 export function recentConversations(
   agents: Pick<AgentView, "id" | "name">[],
   sessions: Record<string, SessionView[]>,
   limit: number,
 ): RecentConversation[] {
   return agents
-    .flatMap((agent) => (sessions[agent.id] ?? []).map((session) => ({ agent: { id: agent.id, name: agent.name }, session })))
+    .flatMap((agent) => usedSessions(sessions[agent.id] ?? [], () => false).map((session) => ({ agent: { id: agent.id, name: agent.name }, session })))
     .sort((a, b) => b.session.createdAt - a.session.createdAt)
     .slice(0, limit);
 }

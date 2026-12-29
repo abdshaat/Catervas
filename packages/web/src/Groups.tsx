@@ -38,6 +38,7 @@ import { WorkspaceExport } from "./WorkspaceExport";
 import { DesignSystemApp } from "./DesignSystem";
 import { ContextCenter } from "./ContextCenter";
 import { WorkspaceNameSection, WorkspaceSettings } from "./WorkspaceSettings";
+import { NEW_THREAD } from "./threadsLogic";
 import { WorkspaceHandover } from "./WorkspaceHandover";
 import { Button, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } from "./ui";
 
@@ -509,7 +510,7 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
             )}
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-medium">
-                {entry.kind === "item" ? entry.item.name : entry.session.title?.trim() || "Untitled conversation"}
+                {entry.kind === "item" ? entry.item.name : entry.session.title?.trim() || NEW_THREAD}
               </span>
               <span className="block truncate text-[12.5px] text-ink-3">
                 {entry.kind === "item" ? itemLabel(entry.item) : `Chat with ${entry.agent.name}`}

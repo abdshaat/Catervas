@@ -175,7 +175,7 @@ The lines show for a chat with four messages or more. A screen as narrow as a ph
 
 ### Finding a conversation
 
-The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New conversation**. Press the button to see the list.
+The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New thread**. Press the button to see the list.
 
 On a screen 1024 pixels wide or wider, the open agent's conversations also show in a second sidebar, to the right of the first sidebar. This second sidebar lists the conversations in the same order as the menu, and it has its own search box. The search box, in the menu too, finds the titles of the conversations. Under **In messages**, it also lists the conversations with the words inside a message. Press one to open it at that message. Its pen button starts a new conversation. To hide the second sidebar, press the button at its top right. To show it again, press the agent in the first sidebar. On a narrower screen, the first sidebar lists the open agent's five newest conversations under its row. **All conversations** under them shows the rest.
 
@@ -183,7 +183,7 @@ At the top, under **Working now**, are the conversations where the agent is stil
 
 A conversation shows in one place only, so a conversation under **Working now** does not show again below. Below **Working now**, the menu lists only the 20 most recent conversations. To see older conversations, press **Show older** at the bottom of the menu. To find a conversation by its title, type in the search box at the top of the menu. The search looks through all the conversations, the older ones too. To choose a conversation with the keyboard, use the up and down arrows and Enter. Escape closes the menu.
 
-While the agent is busy somewhere, the button also says in how many conversations it is busy, such as "2 working". As a result, you do not need to open the menu to know. **New conversation**, at the right of the same line, starts a new conversation.
+While the agent is busy somewhere, the button also says in how many conversations it is busy, such as "2 working". As a result, you do not need to open the menu to know. **New thread**, at the right of the same line, starts a new conversation.
 
 To delete a conversation, do these steps:
 
@@ -350,7 +350,7 @@ In the checkpoints card, each row is a step, in plain words. A row shows the log
 
 While the agent works, the last row shows what it does now. When the agent program tells the cost of the reply, the card shows that cost too. Only the last eight steps show. To see all steps, click "earlier steps" above the card.
 
-Outputs and Used cover the whole conversation, also the earlier parts that you did not scroll to. To close the panel, press the ✕ at its top. To show it again, press the **Progress** button beside **New conversation** above the chat. Your browser remembers your choice. In a narrower window, the panel starts closed, and the **Progress** button opens it over the chat.
+Outputs and Used cover the whole conversation, also the earlier parts that you did not scroll to. To close the panel, press the ✕ at its top. To show it again, press the **Progress** button beside **New thread** above the chat. Your browser remembers your choice. In a narrower window, the panel starts closed, and the **Progress** button opens it over the chat.
 
 To make the panel wider or narrower, drag its left edge. You can also press Tab until the edge is chosen, then use the left and right arrow keys. To go back to the first width, double-click the edge. Your browser remembers the width. The panel cannot grow so wide that the chat beside it becomes narrower than 420 pixels.
 
@@ -560,7 +560,7 @@ You can keep as many threads open as you want. A thread that nobody uses goes to
 
 ## Previews
 
-When an agent starts a web server, for example to show an app that it builds, a link such as **Port 21000** shows. The link is at the right of the line above the chat, beside **New conversation**. Press the link to open what the agent serves. When the agent serves more than one thing, the line shows **Previews** and their number instead. Press **Previews** for a short list with a link to each, such as "Open port 21000".
+When an agent starts a web server, for example to show an app that it builds, a link such as **Port 21000** shows. The link is at the right of the line above the chat, beside **New thread**. Press the link to open what the agent serves. When the agent serves more than one thing, the line shows **Previews** and their number instead. Press **Previews** for a short list with a link to each, such as "Open port 21000".
 
 Each agent has its own block of twenty network ports, and Catervas tells it the first port. As a result, servers that different agents start do not collide. Catervas cannot force a program to stay inside its block. So a program that demands a fixed port can still collide with another program.
 

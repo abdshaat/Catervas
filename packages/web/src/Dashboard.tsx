@@ -24,6 +24,7 @@ import {
 import { WorkspaceMark } from "./Rail";
 import { jobsHowTheyRun } from "./agentWords";
 import { store } from "./store";
+import { NEW_THREAD } from "./threadsLogic";
 import { Button, Seal } from "./ui";
 
 /*
@@ -169,7 +170,7 @@ export function RecentList({ items }: { items: RecentConversation[] }) {
           >
             <Seal agent={agent} size={24} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px]">{session.title?.trim() || "Untitled conversation"}</span>
+              <span className="block truncate text-[13px]">{session.title?.trim() || NEW_THREAD}</span>
               <span className="block truncate text-[12px] text-ink-3">
                 {agent.name} · {ago(session.createdAt)}
               </span>

@@ -2,6 +2,7 @@ import type { MessageHit } from "@catervas/core";
 import { useEffect, useId, useState } from "react";
 import { PAGE_TEXT_MIN_LETTERS } from "./commandActions";
 import { store } from "./store";
+import { NEW_THREAD } from "./threadsLogic";
 
 /** How long the search waits after a key before it asks Catervas. */
 const ASK_AFTER_MS = 200;
@@ -68,7 +69,7 @@ export function MessageHitList({ hits, words, agentName, titleOf, onOpen }: { hi
                 onOpen();
               }}
             >
-              <span className="block truncate text-[13px] text-ink">{titleOf(hit) ?? "New conversation"}</span>
+              <span className="block truncate text-[13px] text-ink">{titleOf(hit) ?? NEW_THREAD}</span>
               <span className="line-clamp-2 text-[12px] text-ink-3 [overflow-wrap:anywhere]">{hitLine(hit, agentName)}</span>
             </button>
           </li>

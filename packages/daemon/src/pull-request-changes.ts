@@ -33,6 +33,11 @@ export interface PullRequestChanges {
   /** How many files it changes. More than `files` holds when there are very many. */
   fileCount: number;
   files: ChangedFile[];
+  /**
+   * Set when nothing describes the change: "" for an empty description, or the name of a file that stands in its place.
+   * An agent can give the name of its text file where GitHub takes the text itself (user test of 28 December 2026).
+   */
+  noDescription?: string;
 }
 
 const PAGE = 100;
@@ -61,11 +66,17 @@ export async function readPullRequestChanges(get: Get, { url, repo, number }: { 
     }
     if (listed.length < PAGE) break;
   }
+  const noDescription = pull.body === undefined ? undefined : missingDescription(text(pull.body).trim());
   return {
+    ...(noDescription !== undefined && { noDescription }),
     url, repo, number, title: text(pull.title), state: stateFrom(pull), branch: text(pull.head?.ref), into: text(pull.base?.ref),
     added: count(pull.additions), removed: count(pull.deletions), fileCount: Math.max(count(pull.changed_files), files.length), files,
   };
 }
+
+/** One word that is a path or the name of a text file, and not an address. */
+const FILE_NAME = /^@?(?!https?:)(?:(?:~|\.{1,2}|[a-z]:)?[\\/]\S+|\S+\.(?:md|markdown|txt))$/i;
+const missingDescription = (body: string): string | undefined => (body === "" || (body.length <= 300 && FILE_NAME.test(body)) ? body : undefined);
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const count = (value: unknown) => (typeof value === "number" ? value : 0);

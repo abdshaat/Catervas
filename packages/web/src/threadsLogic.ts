@@ -1,4 +1,4 @@
-import { closedWords, type ThreadReason, type ThreadRequest } from "@catervas/core";
+import { cannotSeeMerge, closedWords, type LinkedPullRequestState, type ThreadReason, type ThreadRequest, type ThreadState } from "@catervas/core";
 import type { AgentView, GroupView, SessionView, WorkspaceNotice, WorkspaceThread } from "@catervas/daemon";
 import { agentsOn, LOOSE_SPACE } from "./space";
 
@@ -189,12 +189,12 @@ export interface RequestMark {
 }
 
 /** A request's mark: open ○, waiting for merge ◐, settled ✓, closed ✕. */
-export function requestMark(request: Pick<ThreadRequest, "state" | "result">): RequestMark {
+export function requestMark(request: Pick<ThreadRequest, "state" | "result"> & Partial<Pick<ThreadRequest, "pullRequests">>): RequestMark {
   switch (request.state) {
     case "open":
       return { symbol: "○", label: "Open" };
     case "merge":
-      return { symbol: "◐", label: "Waiting for merge" };
+      return { symbol: "◐", label: cannotSeeMerge(request) ? "Catervas cannot see its pull request" : "Waiting for merge" };
     case "settled":
       return { symbol: "✓", label: "Settled" };
     case "closed":
@@ -205,7 +205,21 @@ export function requestMark(request: Pick<ThreadRequest, "state" | "result">): R
 /** The pull requests a request waits on, in words: "PR 344 open", or "PR 344 open, PR 345 open". Null when none. */
 export function pullRequestWords(request: Pick<ThreadRequest, "pullRequests">): string | null {
   const open = request.pullRequests.filter((pull) => pull.state === "open" || pull.state === "draft");
-  return open.length === 0 ? null : open.map((pull) => `PR ${pull.number} ${pull.state === "draft" ? "draft" : "open"}`).join(", ");
+  return open.length === 0 ? null : open.map((pull) => `PR ${pull.number} ${PULL_WORDS[pullState(pull)]}`).join(", ");
+}
+
+/** A pull request's state as a screen shows it. "unseen": it was open when Catervas last saw it, and nobody can say what came of it. */
+export type ShownPullState = LinkedPullRequestState | "unseen";
+
+export function pullState(pull: { state: LinkedPullRequestState; unseen?: true }): ShownPullState {
+  return pull.unseen && (pull.state === "open" || pull.state === "draft") ? "unseen" : pull.state;
+}
+
+export const PULL_WORDS: Record<ShownPullState, string> = { draft: "draft", open: "open", merged: "merged", closed: "closed", unseen: "not visible to Catervas" };
+
+/** Whether the person can settle a thread by hand now: nothing goes on in it, and no question or approval waits there. */
+export function canSettle(state: ThreadState): boolean {
+  return !state.settled && state.reason !== "working" && (state.reason !== "needs-you" || state.detail !== null);
 }
 
 /**
@@ -272,9 +286,9 @@ export function conversationPulls(thread: Pick<WorkspaceThread, "requests"> | nu
 }
 
 /** The order in which a thread with several pull requests shows one symbol: the state that most needs the person first. */
-const SHOWN_FIRST = ["open", "draft", "closed", "merged"] as const;
+const SHOWN_FIRST: readonly ShownPullState[] = ["open", "draft", "closed", "unseen", "merged"];
 
 /** The one state that the symbol of a thread with several pull requests shows. */
-export function shownPullState(pulls: { state: (typeof SHOWN_FIRST)[number] }[]): (typeof SHOWN_FIRST)[number] {
-  return SHOWN_FIRST.find(state => pulls.some(pull => pull.state === state)) ?? "open";
+export function shownPullState(pulls: { state: LinkedPullRequestState; unseen?: true }[]): ShownPullState {
+  return SHOWN_FIRST.find(state => pulls.some(pull => pullState(pull) === state)) ?? "open";
 }

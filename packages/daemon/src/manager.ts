@@ -4,7 +4,7 @@ import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, re
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
+import { listMark, ownWordsTitle, readAttachmentNote, requestIsOpen, shortTitle, titleOfMessage, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -167,7 +167,7 @@ import {
 } from "./manager-shared.js";
 import { WaitingMessages, type WaitingChoice, type WaitingHost } from "./waiting-messages.js";
 import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
-import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
+import { Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import { ThreadNews } from "./thread-news.js";
 import type { Making, ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
@@ -224,12 +224,6 @@ const HISTORY_TURNS = 10;
 const HISTORY_EVENTS = 1_500;
 /** How many events the message tree reads before it lets other work go on. */
 const MARK_EVENTS = 2_000;
-
-/** A conversation's title as the list shows it: one line, at most 80 characters. */
-function shortTitle(text: string): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
-}
 
 /** What an agent is told after it was restarted in the middle of a task to connect something. */
 export function carryOnMessage(connectors: string[]): string {
@@ -710,6 +704,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         projectRepository: (agentId) => this.projectRepositories.view(agentId),
         jobQuestions: (agentId) => this.jobQuestions(agentId),
         chatQuestions: (agentId) => this.chatQuestions(agentId),
+        seenPull: (agentId, pull) => this.threads.seenPull(agentId, pull),
         waitingMessages: (agentId) => this.waitingMessages.list(agentId),
         offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
         offersChatGptConnectors: (spec) => this.offersChatGptConnectors(spec),
@@ -831,6 +826,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       sessionPullRequests: (agentId, sessionId) => pullsOf(this.store.getSession(agentId, sessionId)?.remote),
+      canSee: (agentId, repo, number) => this.canSeePull(agentId, repo, number),
       pushedBranch: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.branch?.name ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
@@ -855,6 +851,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const { accountId } = spec.github;
         const login = this.github.accounts().find((account) => account.id === accountId)?.login;
         return { accountId, repositories: spec.repositories ?? null, ...(login !== undefined && { login }) };
+      },
+      own: (agentId) => {
+        const accountId = this.store.getAgent(agentId)?.spec.github?.accountId;
+        return accountId === undefined ? null : { accountId, repositories: null };
       },
       get: (accountId, route, etag) => this.github.apiGet(accountId, route, etag),
       changed: (agentId, sessionId) => {
@@ -1115,7 +1115,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const account = record ? this.uses(record.spec).github : null;
       if (!before || !account) return;
       if (!mayAsk(account.repositories, before.repo)) return;
-      const state = await this.github.pullRequestState(account.accountId, before.repo, before.number).catch(() => null);
+      const seen = this.canSeePull(agentId, before.repo, before.number);
+      const state = await this.threadPullRequests.state(account.accountId, before.repo, before.number).catch(() => null);
       // The conversation may have been deleted, or have opened another pull request, meanwhile.
       const now = known();
       if (!now) return;
@@ -1127,13 +1128,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         pullRequest: remote.pullRequest && put(remote.pullRequest),
         ...(remote.earlier && { earlier: remote.earlier.map(put) }),
       });
-      if ((news.state !== now.state || news.confirmed !== now.confirmed) && this.store.getAgent(agentId)) {
+      if ((news.state !== now.state || news.confirmed !== now.confirmed || seen !== this.canSeePull(agentId, now.repo, now.number)) && this.store.getAgent(agentId)) {
         this.changed(agentId);
         this.tellThreads(agentId, sessionId);
       }
     }).finally(() => this.pullRequestChecks.delete(key));
     this.pullRequestChecks.set(key, check);
     return check;
+  }
+
+  /** Whether Catervas can read a pull request on GitHub for an agent, with the workspace's sign-in or the agent's own. */
+  private canSeePull(agentId: string, repo: string, number: number): boolean {
+    return this.threadPullRequests.canSee(agentId, this.store.getAgent(agentId)?.spec.group?.groupId ?? null, repo, number);
   }
 
   /** Ask GitHub whether somebody opened a pull request for the branch that a conversation pushed, and link it. */
@@ -1176,11 +1182,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { event, sessionId } = stored;
     if (event.type !== "title.update" || sessionId === null) return false;
     const session = this.store.getSession(agentId, sessionId);
-    const title = shortTitle(titleWithoutNote(event.title));
+    const own = titleWithoutNote(event.title).trim();
+    const title = shortTitle(own);
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
     if (!session || title === "" || title === session.title || event.title === session.title) return false;
-    // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
+    // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the time.
     if (this.store.runSession(agentId, sessionId) !== null) return false;
+    // One that another agent handed over keeps the name that says who did, and what the work is.
+    if (this.store.threadMarks(agentId, sessionId).from) return false;
+    // The program can name it after the text that Catervas adds to a message, which says nothing about this thread.
+    const last = this.lastPrompts.get(`${agentId} ${sessionId}`);
+    if (!ownWordsTitle(own, [session.title, last && !last.automatic && !last.keepsQuestions ? last.text : null])) return false;
     this.store.setSessionTitle(agentId, sessionId, title);
     return true;
   }
@@ -1439,7 +1451,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** What the person asked for in one thread, in the order of asking. */
   requestsOf(agentId: string, sessionId: string): ThreadRequest[] {
-    return this.store.threadRequests(agentId, sessionId);
+    return this.threads.seen(agentId, this.store.threadRequests(agentId, sessionId));
   }
 
   /** What went into one step of a thread and what came out of it, as the step is now. */
@@ -6378,7 +6390,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Read again: the harness may have named the conversation while the message was on its way.
     if (session.title === null && this.store.getSession(agentId, sessionId)?.title === null) {
       // Until the harness names the conversation, it goes by the start of the first message.
-      this.store.setSessionTitle(agentId, sessionId, shortTitle(text.trim() === "" ? files[0]?.name ?? text : text));
+      this.store.setSessionTitle(agentId, sessionId, shortTitle(text.trim() === "" ? files[0]?.name ?? text : titleOfMessage(text)));
       this.threadNews.add(agentId, sessionId);
     }
   }
@@ -7127,15 +7139,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return given.flatMap((each) => {
       const receiver = each.fromSession === sessionId ? this.store.getAgent(each.agentId) : undefined;
       if (!receiver) return [];
-      const requests = this.store.threadRequests(each.agentId, each.sessionId);
+      const requests = this.threads.seen(each.agentId, this.store.threadRequests(each.agentId, each.sessionId));
       const state = this.threads.stateOf(each.agentId, each.sessionId, requests);
       const results = requests.flatMap((request) => (request.state === "closed" ? ["You closed this request."] : request.result ? [request.result] : []));
       return [{ agentId: each.agentId, agentName: receiver.spec.name, sessionId: each.sessionId, words: requests[0]?.words ?? "", state: state.settled ? "settled" : state.reason, result: state.settled && results.length > 0 ? results.join(" ") : null }];
     });
   }
 
-  private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean, given: ReturnType<Store["threadsHandedBy"]>): WorkspaceThread {
+  private threadRow(record: AgentRecord, session: SessionRecord, kept: ThreadView["requests"], marks: ThreadMarks, details: boolean, given: ReturnType<Store["threadsHandedBy"]>): WorkspaceThread {
     const agentId = record.spec.id;
+    const own = this.threads.seen(agentId, kept);
     const pulls = pullsOf(session.remote);
     const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks, pulls);
     // How the last reply ended changes only the words for a thread in which nothing happens.
@@ -7151,7 +7164,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       createdAt: session.createdAt,
       lastActiveAt: session.lastActiveAt ?? session.createdAt,
       requests: own,
-      otherPullRequests: otherPullRequests(own, pulls),
+      otherPullRequests: this.threads.otherPullRequests(agentId, own, pulls),
       state,
       ...(marks.personSettledAt > 0 && { settledByPersonAt: marks.personSettledAt }),
       ...(sender && { handedFrom: { agentId: sender.spec.id, agentName: sender.spec.name, sessionId: marks.from!.sessionId } }),
