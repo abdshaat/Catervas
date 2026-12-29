@@ -1,6 +1,6 @@
 /*
- * The messages of a chat for the message tree beside it: the person's messages and the agent's texts, one for each
- * message that the chat draws. The dashboard holds only the latest turns of a long chat, so the service reads the
+ * The messages of a chat for the message tree beside it and its search: the person's messages and the agent's texts, one
+ * for each message that the chat draws. The tree itself leaves out the agent's texts, and adds what `eventMark` names. The dashboard holds only the latest turns of a long chat, so the service reads the
  * earlier ones with this, and it must split them as `buildTranscript` in the dashboard does (messageTree.test.ts).
  */
 import { readAttachmentNote } from "./attachments.js";
@@ -18,11 +18,16 @@ export interface ChatMessage {
   text: string;
 }
 
-/** One message as the service gives it: its place, who wrote it and its first words. */
+/** What a line of the message tree stands for: a message, or something important that happened in the chat. */
+export type ChatMarkKind = ChatWriter | "pull" | "question" | "file" | "document";
+
+/** One line of the message tree: its place, what it stands for and its first words. */
 export interface ChatMark {
   key: number;
-  who: ChatWriter;
+  kind: ChatMarkKind;
   words: string;
+  /** The address of a pull request. */
+  url?: string;
 }
 
 /** What a person reads of a message of the person's side: without the notes that Catervas wrote for the agent. */
@@ -54,6 +59,20 @@ export function firstWords(text: string): string {
   // Only the start is read, because a reply can be very long.
   const plain = plainWords(text.slice(0, FIRST_WORDS * 8));
   return plain.length > FIRST_WORDS ? `${plain.slice(0, FIRST_WORDS).trimEnd()}…` : plain;
+}
+
+/** The mark of an event that is important by itself: a question to the person, a file for them, or a new document. */
+export function eventMark({ seq, event }: StoredEvent): ChatMark | null {
+  switch (event.type) {
+    case "question.asked":
+      return { key: seq, kind: "question", words: firstWords(event.questions[0]?.question ?? "") };
+    case "file.given":
+      return { key: seq, kind: "file", words: event.name };
+    case "item.changed":
+      return event.made ? { key: seq, kind: "document", words: event.name } : null;
+    default:
+      return null;
+  }
 }
 
 /** Whether a message holds the words that the person typed. Capital letters do not count. */

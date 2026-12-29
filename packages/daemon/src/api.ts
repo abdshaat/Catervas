@@ -1420,7 +1420,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.history(request.params.id, request.params.session!, query.before ?? null, query.from ?? null);
   });
 
-  // The messages of one conversation, or those that hold some words, for the message tree beside the chat.
+  // The important points of one conversation, or the messages that hold some words, for the message tree beside the chat.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/marks", async (request) => {
     const query = MarksQuery.parse(request.query);
     return { marks: await manager.marks(request.params.id, request.params.session!, query.before ?? null, query.words ?? null) };

@@ -1,13 +1,19 @@
-import { Search, X } from "lucide-react";
+import { FileText, MessageCircleQuestion, Paperclip, Search, X, type LucideIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { firstWords, holdsWords, plainWords, type ChatMark, type ChatWriter } from "@catervas/core";
+import { firstWords, holdsWords, plainWords, type ChatMark, type ChatMarkKind, type LinkedPullRequestState } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
-import { itemMessages, nextMatch } from "./messageTreeLogic";
+import { currentMark, itemMarks, itemMessages, leadOf, linesOf, nextMatch } from "./messageTreeLogic";
+import { PULL_REQUEST_TONE, PullRequestSymbol } from "./PullRequestSymbol";
 import { store } from "./store";
 import { FIELD } from "./ui";
 
 /** With fewer messages than this, a person sees the whole chat without help. */
 const FEWEST = 4;
+/** The most lines of the tree. A chat with more points shares them, so its lines are never higher than 240 px. */
+const MOST_LINES = 30;
+/** How long a pointer rests on the lines before their list opens, so that one on its way to the chat opens nothing. */
+const OPEN_AFTER_MS = 120;
+const CLOSE_AFTER_MS = 200;
 /** How long the search waits after a key before it asks Catervas about the messages that are not loaded. */
 const ASK_AFTER_MS = 200;
 const HIGHLIGHT = "chat-search";
@@ -20,15 +26,23 @@ export const roomAtTop = (scroller: HTMLElement): number => parseFloat(scroller.
 /** Where the message with this key is drawn, or null. */
 export const messageRow = (scroller: HTMLElement, key: number): HTMLElement | null => scroller.querySelector(`[data-message="${key}"]`);
 
+interface Pull {
+  url: string;
+  state: LinkedPullRequestState;
+}
+
 /**
- * The narrow column at the left edge of a chat, beside the list of threads: one short line for each message, the
- * person's a little longer. It covers the whole chat, also the part that is not loaded, and searches it.
+ * A few short lines at the left edge of a chat, in the middle of its height: one for each important point, which is a
+ * message of the person, a pull request, a question, a file or a new document (owner, 29 December 2026). A pointer on
+ * the lines opens the list of these points in words. It covers the whole chat, also the part that is not loaded, and
+ * searches it. While it searches, the lines and the list are the messages that hold the words.
  */
 export function MessageTree({
   agentId,
   agentName,
   sessionId,
   items,
+  pulls,
   more,
   scroller,
   find,
@@ -38,6 +52,8 @@ export function MessageTree({
   agentName: string;
   sessionId: string;
   items: ChatItem[];
+  /** The pull requests of the chat, with their states of now. */
+  pulls: readonly Pull[];
   /** Whether the chat has turns before the items held. */
   more: boolean;
   scroller: RefObject<HTMLDivElement | null>;
@@ -47,29 +63,32 @@ export function MessageTree({
 }) {
   const loaded = useMemo(() => itemMessages(items), [items]);
   const firstHeld = items[0]?.key ?? 0;
-  // The messages before those held, read once: what comes later is held by the dashboard.
-  const [earlier, setEarlier] = useState<ChatMark[]>([]);
-  const asked = useRef(false);
+  const holds = firstHeld !== 0;
+  // What the service told: the points before those held, and the places of the pull requests, which are asked for again
+  // when the chat opens another one.
+  const [told, setTold] = useState<ChatMark[]>([]);
+  const addresses = pulls.map((pull) => pull.url).join(" ");
+  const asked = useRef<string | null>(null);
   useEffect(() => {
-    if (!more || firstHeld === 0 || asked.current) return;
-    asked.current = true;
-    void store.chatMarks(agentId, sessionId, firstHeld).then((marks) => marks && setEarlier(marks));
-  }, [agentId, sessionId, more, firstHeld]);
+    if (!holds || (!more && addresses === "") || asked.current === addresses) return;
+    asked.current = addresses;
+    void store.chatMarks(agentId, sessionId, firstHeld).then((marks) => marks && asked.current === addresses && setTold(marks));
+  }, [agentId, sessionId, more, holds, addresses]);
 
-  const marks = useMemo(
-    () => [...earlier.filter((mark) => mark.key < firstHeld), ...loaded.map(({ text, ...message }) => ({ ...message, words: firstWords(text) }))],
-    [earlier, loaded, firstHeld],
+  const points = useMemo(
+    () => [...told.filter((mark) => mark.kind === "pull" || mark.key < firstHeld), ...itemMarks(items)].sort((a, b) => a.key - b.key),
+    [told, items, firstHeld],
   );
-  const shown = marks.length >= FEWEST;
+  const shown = points.length > 0 && (more || loaded.length >= FEWEST);
 
   // ---- search ------------------------------------------------------------
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState("");
   const [chosen, setChosen] = useState<number | null>(null);
   /** What Catervas found in the messages before those held, and for which words. */
-  const [found, setFound] = useState<{ words: string; keys: number[] }>({ words: "", keys: [] });
+  const [found, setFound] = useState<{ words: string; marks: ChatMark[] }>({ words: "", marks: [] });
   useEffect(() => {
-    // A phone shows no column, and so no field.
+    // A phone shows no tree, and so no field.
     if (!find || !shown || !window.matchMedia("(min-width: 768px)").matches) return;
     setSearching(true);
     setWords(find.words);
@@ -81,7 +100,7 @@ export function MessageTree({
     let late = false;
     const wait = setTimeout(() => {
       void store.chatMarks(agentId, sessionId, firstHeld, wanted).then((read) => {
-        if (!late) setFound({ words: wanted, keys: (read ?? []).map((mark) => mark.key) });
+        if (!late) setFound({ words: wanted, marks: read ?? [] });
       });
     }, ASK_AFTER_MS);
     return () => {
@@ -94,11 +113,11 @@ export function MessageTree({
   const waiting = wanted !== "" && more && found.words !== wanted;
   const matches = useMemo(() => {
     if (wanted === "") return null;
-    const before = found.words === wanted ? found.keys.filter((key) => key < firstHeld) : [];
-    return [...before, ...loaded.filter((message) => holdsWords(message.text, wanted)).map((message) => message.key)];
+    const before = found.words === wanted ? found.marks.filter((mark) => mark.key < firstHeld) : [];
+    return [...before, ...loaded.filter((message) => holdsWords(message.text, wanted)).map(({ key, who, text }): ChatMark => ({ key, kind: who, words: firstWords(text) }))];
   }, [wanted, found, loaded, firstHeld]);
-  const matched = useMemo(() => (matches ? new Set(matches) : null), [matches]);
-  const at = matches && chosen !== null ? matches.indexOf(chosen) : -1;
+  const matched = useMemo(() => (matches ? new Set(matches.map((mark) => mark.key)) : null), [matches]);
+  const at = matches && chosen !== null ? matches.findIndex((mark) => mark.key === chosen) : -1;
   const count =
     matches === null ? "" : at >= 0 ? `${at + 1} of ${matches.length}` : matches.length > 0 ? `${matches.length} found` : waiting ? "Searching…" : "No message holds these words";
 
@@ -165,45 +184,60 @@ export function MessageTree({
       cancelAnimationFrame(frame);
     };
   }, [scroller, read, shown]);
-  useEffect(read, [read, marks.length]);
-  const current = onScreen ?? marks[marks.length - 1]?.key ?? null;
+  useEffect(read, [read, items.length]);
+  const reading = onScreen ?? loaded[loaded.length - 1]?.key ?? 0;
 
-  // The column scrolls by itself, only as far as keeps the present place in view.
+  // ---- the lines and their list ------------------------------------------
+  const marks = matches ?? points;
+  const lines = useMemo(() => linesOf(marks, MOST_LINES), [marks]);
+  const current = matches ? (matches[at] ?? null) : currentMark(marks, reading);
+  const stateOf = useMemo(() => new Map(pulls.map((pull) => [pull.url.toLowerCase(), pull.state])), [pulls]);
+  const pullState = (mark: ChatMark) => stateOf.get(mark.url?.toLowerCase() ?? "") ?? "open";
+
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const reveal = (key: number | null) => {
-    const column = list.current;
-    const mark = column?.querySelector<HTMLElement>(`[data-mark="${key}"]`);
-    if (!column || !mark) return;
-    if (mark.offsetTop < column.scrollTop) column.scrollTop = mark.offsetTop;
-    else if (mark.offsetTop + mark.offsetHeight > column.scrollTop + column.clientHeight) column.scrollTop = mark.offsetTop + mark.offsetHeight - column.clientHeight;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const soon = (to: boolean, wait: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setOpen(to), wait);
   };
-  useLayoutEffect(() => reveal(current), [current, marks.length]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const show = (to: boolean) => {
+    clearTimeout(timer.current);
+    setOpen(to);
+  };
+  // The list opens at the reader's place, and a press outside it closes it.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const row = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (list.current && row) list.current.scrollTop = row.offsetTop - (list.current.clientHeight - row.offsetHeight) / 2;
+    const outside = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  /** The keyboard opened the list, so its first stop is the reader's place. */
+  const byKey = useRef(false);
+  useEffect(() => {
+    if (!open || !byKey.current) return;
+    byKey.current = false;
+    (list.current?.querySelector<HTMLElement>('[tabindex="0"]') ?? list.current?.querySelector<HTMLElement>("[data-mark]"))?.focus();
+  }, [open]);
 
-  // ---- marks -------------------------------------------------------------
-  /** The mark under the pointer or with the focus, and where its words go. */
-  const [tip, setTip] = useState<{ key: number; place: { top: number } | { bottom: number } } | null>(null);
-  const [focused, setFocused] = useState<number | null>(null);
-  const point = useCallback((key: number | null, element?: HTMLElement) => {
-    if (key === null || !element) return setTip(null);
-    const column = element.closest("nav")!.getBoundingClientRect();
-    const mark = element.getBoundingClientRect();
-    // In the lower half its words stand above the mark, so that they stay in the window.
-    const low = mark.top - column.top > column.height / 2;
-    setTip({ key, place: low ? { bottom: Math.max(0, column.bottom - mark.bottom - 4) } : { top: Math.max(0, mark.top - column.top - 4) } });
-  }, []);
-  const focus = useCallback(
-    (key: number, element: HTMLElement) => {
-      setFocused(key);
-      point(key, element);
-    },
-    [point],
-  );
   const go = useRef(onGo);
   go.current = onGo;
-  const press = useCallback((key: number) => go.current(key), []);
-  const writer = (mark: ChatMark) => (mark.who === "agent" ? agentName : mark.who === "catervas" ? "Catervas" : "You");
-  // Tab reaches the column once. The arrows move inside it.
-  const tabStop = marks.some((mark) => mark.key === focused) ? focused : current;
+  const searches = matches !== null;
+  const press = useCallback(
+    (key: number) => {
+      if (searches) setChosen(key);
+      go.current(key);
+    },
+    [searches],
+  );
+  // Tab reaches the list once. The arrows move inside it.
   const arrows = (event: KeyboardEvent<HTMLDivElement>) => {
     const all = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-mark]")];
     const here = all.indexOf(document.activeElement as HTMLElement);
@@ -213,38 +247,27 @@ export function MessageTree({
     all[Math.max(0, Math.min(all.length - 1, to))]!.focus();
   };
 
-  const opener = useRef<HTMLButtonElement>(null);
   const close = () => {
     setSearching(false);
     setWords("");
     setChosen(null);
-    opener.current?.focus();
+    // The lines can be away while no message matches, and they come back with this drawing.
+    setTimeout(() => opener.current?.focus());
   };
   const step = (by: 1 | -1) => {
-    const to = nextMatch(matches ?? [], chosen, current ?? 0, by);
+    const to = nextMatch((matches ?? []).map((mark) => mark.key), chosen, reading, by);
     if (to === null) return;
     setChosen(to);
     onGo(to);
   };
 
   if (!shown) return null;
-  const pointed = tip && marks.find((mark) => mark.key === tip.key);
+  const writer = (mark: ChatMark) => (mark.kind === "agent" ? agentName : mark.kind === "catervas" ? "Catervas" : mark.kind === "person" ? "You" : KIND_WORDS[mark.kind]);
   return (
     // It stands in the margin of the chat, so it takes no width from the text. A phone has no room for it.
-    <nav aria-label="Messages of this chat" className="absolute top-2 bottom-4 left-0 z-10 flex w-6 flex-col items-center gap-1 max-md:hidden">
-      <button
-        ref={opener}
-        type="button"
-        className="side-icon !size-6 shrink-0"
-        title="Search this chat"
-        aria-label="Search this chat"
-        aria-expanded={searching}
-        onClick={() => (searching ? close() : setSearching(true))}
-      >
-        <Search size={14} aria-hidden />
-      </button>
+    <nav aria-label="Important points of this chat" className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-6 items-center max-md:hidden">
       {searching && (
-        <div className="absolute top-0 left-7 flex w-64 flex-col gap-1 rounded-lg border border-line-mid bg-raised p-1.5 shadow-pop">
+        <div className="pointer-events-auto absolute top-2 left-1 flex w-64 flex-col gap-1 rounded-lg border border-line-mid bg-raised p-1.5 shadow-pop">
           <div className="flex items-center gap-1">
             <input
               autoFocus
@@ -280,80 +303,135 @@ export function MessageTree({
           </p>
         </div>
       )}
-      <div
-        ref={list}
-        data-marks
-        className="relative min-h-0 w-full flex-1 overflow-y-auto [scrollbar-width:none]"
-        onKeyDown={arrows}
-        onScroll={() => setTip(null)}
-        onPointerLeave={() => setTip(null)}
-      >
-        {marks.map((mark) => (
-          <Mark
-            key={mark.key}
-            id={mark.key}
-            who={mark.who}
-            label={`${writer(mark)}: ${mark.words}`}
-            current={mark.key === current}
-            tabStop={mark.key === tabStop}
-            match={matched ? matched.has(mark.key) : null}
-            onPoint={point}
-            onFocus={focus}
-            onPress={press}
-          />
-        ))}
-      </div>
-      {pointed && (
-        <div role="tooltip" className="pointer-events-none absolute left-7 w-60 rounded-lg border border-line-mid bg-raised px-2 py-1.5 text-[12px] shadow-pop" style={tip.place}>
-          <p className="font-medium text-ink-2">{writer(pointed)}</p>
-          <p className="text-ink [overflow-wrap:anywhere]">{pointed.words}</p>
+      {lines.length > 0 && (
+        <div
+          ref={box}
+          className="pointer-events-auto flex max-h-[60%] w-full"
+          onPointerEnter={(event) => event.pointerType === "mouse" && soon(true, OPEN_AFTER_MS)}
+          onPointerLeave={(event) => event.pointerType === "mouse" && soon(false, CLOSE_AFTER_MS)}
+          onBlur={(event) => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) show(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !open) return;
+            event.preventDefault();
+            event.stopPropagation();
+            show(false);
+            opener.current?.focus();
+          }}
+        >
+          <button
+            ref={opener}
+            type="button"
+            data-lines
+            aria-label={matches ? "Show the messages that the search found" : "Show the important points of this chat"}
+            aria-expanded={open}
+            className="flex w-full flex-col justify-center py-1 pl-1.5"
+            onClick={(event) => {
+              byKey.current = event.detail === 0;
+              show(true);
+            }}
+          >
+            {lines.map((line, index) => {
+              const lead = leadOf(line);
+              return <Line key={index} kind={lead.kind} pull={lead.kind === "pull" ? pullState(lead) : null} current={current !== null && line.includes(current)} found={matches !== null} />;
+            })}
+          </button>
+          {open && (
+            // It covers the lines, so the pointer is in it at once.
+            <div className="pop-in absolute inset-y-0 left-1 my-auto flex h-fit max-h-[min(60%,420px)] min-h-0 w-72 flex-col rounded-lg border border-line-mid bg-raised shadow-pop">
+              {!searching && (
+                <button
+                  type="button"
+                  className="m-1 mb-0 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-[13px] text-ink-3 -outline-offset-2 hover:bg-hover hover:text-ink"
+                  onClick={() => {
+                    show(false);
+                    setSearching(true);
+                  }}
+                >
+                  <Search size={14} aria-hidden />
+                  Search this chat
+                </button>
+              )}
+              <div ref={list} data-marks className="relative min-h-0 flex-1 overflow-y-auto p-1" onKeyDown={arrows}>
+                {marks.map((mark) => (
+                  <Point
+                    key={`${mark.kind} ${mark.url ?? mark.key}`}
+                    id={mark.key}
+                    kind={mark.kind}
+                    pull={mark.kind === "pull" ? pullState(mark) : null}
+                    writer={writer(mark)}
+                    words={mark.words}
+                    current={mark === current}
+                    tabStop={mark === (current ?? marks[0])}
+                    onPress={press}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </nav>
   );
 }
 
-/** One message. It is drawn again only when something of it changes, because a long chat has thousands. */
-const Mark = memo(function Mark({
+const KIND_WORDS: Record<Exclude<ChatMarkKind, "person" | "agent" | "catervas">, string> = {
+  pull: "Pull request",
+  question: "Question for you",
+  file: "File",
+  document: "New document",
+};
+
+const KIND_ICON: Partial<Record<ChatMarkKind, LucideIcon>> = { question: MessageCircleQuestion, file: Paperclip, document: FileText };
+
+/** One line of the tree. A pull request is a dot in the colour of its state, and the person's messages are the longest. */
+function Line({ kind, pull, current, found }: { kind: ChatMarkKind; pull: LinkedPullRequestState | null; current: boolean; found: boolean }) {
+  const shape = pull ? "size-[5px]" : `h-0.5 ${kind === "person" ? (current ? "w-3.5" : "w-2.5") : "w-1.5"}`;
+  const colour = pull ? `${PULL_REQUEST_TONE[pull]} bg-current ${current ? "outline-1 outline-offset-1 outline-ink" : ""}` : current ? "bg-ink" : found ? "bg-focus" : "bg-line-strong opacity-50";
+  return (
+    <span data-line={kind} {...(current && { "data-current": true })} className="flex h-2 min-h-0.5 items-center">
+      <span className={`rounded-full transition-[width] duration-150 ${shape} ${colour}`} />
+    </span>
+  );
+}
+
+/** One point of the list. The person's messages stand at the edge, and what came of them stands under them. */
+const Point = memo(function Point({
   id,
-  who,
-  label,
+  kind,
+  pull,
+  writer,
+  words,
   current,
   tabStop,
-  match,
-  onPoint,
-  onFocus,
   onPress,
 }: {
   id: number;
-  who: ChatWriter;
-  label: string;
+  kind: ChatMarkKind;
+  pull: LinkedPullRequestState | null;
+  writer: string;
+  words: string;
   current: boolean;
   tabStop: boolean;
-  /** Whether it holds the words of the search, or null while there is no search. */
-  match: boolean | null;
-  onPoint: (key: number | null, element?: HTMLElement) => void;
-  onFocus: (key: number, element: HTMLElement) => void;
   onPress: (key: number) => void;
 }) {
-  const colour = match === true ? "bg-focus" : match === false ? "bg-line-strong opacity-35" : current ? "bg-ink" : "bg-line-strong opacity-60";
+  const Icon = KIND_ICON[kind];
+  const mine = kind === "person";
   return (
     <button
       type="button"
       data-mark={id}
-      data-who={who}
-      {...(match !== null && { "data-match": match })}
-      aria-label={label}
+      data-kind={kind}
+      aria-label={pull ? `${words}, ${pull}` : `${writer}: ${words}`}
       aria-current={current ? "true" : undefined}
+      title={words}
       tabIndex={tabStop ? 0 : -1}
-      // 10 px high to press, with a line of 2 px in it.
-      className="flex h-2.5 w-full items-center pl-1 -outline-offset-2"
-      onPointerEnter={(event) => onPoint(id, event.currentTarget)}
-      onFocus={(event) => onFocus(id, event.currentTarget)}
-      onBlur={() => onPoint(null)}
+      className={`flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] -outline-offset-2 hover:bg-hover ${mine ? "pl-2 text-ink" : "pl-4 text-ink-3"} ${current ? "bg-active" : ""}`}
       onClick={() => onPress(id)}
     >
-      <span className={`h-0.5 rounded-full ${who === "person" ? "w-4" : "w-2.5"} ${colour} ${current && match !== null ? "outline-1 outline-ink" : ""}`} />
+      {pull ? <PullRequestSymbol state={pull} size={13} /> : Icon && <Icon size={13} aria-hidden className="shrink-0" />}
+      <span className="min-w-0 truncate">{words}</span>
     </button>
   );
 });

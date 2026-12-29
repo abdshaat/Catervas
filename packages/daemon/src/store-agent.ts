@@ -811,7 +811,8 @@ export class AgentData {
       .prepare(
         `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
          WHERE agent_id = ? AND session_id = ? AND seq > ? AND seq < ?
-           AND type IN ('message.delta', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error')
+           AND type IN ('message.delta', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error',
+                        'question.asked', 'file.given', 'item.changed')
          ORDER BY seq LIMIT ?`,
       )
       .all(agentId, sessionId, after, before, limit) as EventRow[];

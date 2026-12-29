@@ -1252,8 +1252,8 @@ class Store {
   }
 
   /**
-   * The messages of a conversation before event number `before`, or those of them that hold `words`, for the message
-   * tree. Null when they could not be fetched: the tree then shows what the dashboard holds, and says nothing.
+   * The important points of a conversation before event number `before` and all its pull requests, or the messages
+   * before it that hold `words`, for the message tree. Null when they could not be fetched: the tree then shows what the dashboard holds, and says nothing.
    */
   async chatMarks(agentId: string, sessionId: string, before: number, words?: string): Promise<ChatMark[] | null> {
     try {
