@@ -11,6 +11,7 @@ import type { GitHub } from "./github.js";
 import type { AgentUses, AgentView, GroupView, Live, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
 import type { AgentRecord, SessionRecord, Store } from "./store.js";
+import type { Making } from "./store-agent.js";
 
 /** What the views read from the rest of the manager. */
 /** Claude Code's Auto mode asks a second model of Anthropic about each action, which another address does not answer. */
@@ -175,6 +176,7 @@ export class ManagerViews {
     fromRun: { runId: string; name: string } | null = this.store.runSession(record.spec.id, session.id),
     fromCatervas: Set<string> = record.spec.group ? this.store.teamConversations(record.spec.id) : new Set(),
     choices: Record<string, string> = this.store.sessionChoices(record.spec.id, session.id),
+    making: Making | undefined = this.store.makings(record.spec.id).get(session.id),
   ): SessionView {
     const running = record.state === "running";
     // A thread at rest opens again by itself at its next message, so it shows as open (thread-rest.ts).
@@ -204,6 +206,8 @@ export class ManagerViews {
       lastActiveAt: session.lastActiveAt ?? session.createdAt,
       job: fromRun,
       fromCatervas: fromCatervas.has(session.id),
+      // Noted before the message is sent, so a message that was refused left a note and no conversation.
+      ...(making && this.store.hasUserMessage(record.spec.id, session.id) && { making: making.kind }),
       ...(Object.keys(visible).length > 0 && { choices: visible }),
       ...(pause && { modelPause: pause }),
       ...(threadOptions && { options: threadOptions.map((option) => this.marked(record.spec, option)) }),

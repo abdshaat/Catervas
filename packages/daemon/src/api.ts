@@ -1611,7 +1611,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.context,
     manager.threads,
   );
-  await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  await registerJobsMcp(routes, manager.jobs, (agentId, secret, conversation) => manager.jobsCaller(agentId, secret, conversation), manager.loops);
   await registerAgentsMcp(routes, (agentId, secret, conversation) => manager.agentsCaller(agentId, secret, conversation));
   registerPhoneSetup(routes, manager);
   registerPhoneCommands(routes, manager);

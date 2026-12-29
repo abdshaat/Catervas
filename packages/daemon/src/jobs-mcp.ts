@@ -84,20 +84,26 @@ export const JOBS_TEXT = {
   tools: (loops: boolean) => (loops ? TOOLS : TOOLS.filter((tool) => tool.name === "finish_step")),
 };
 
+/** The agent that calls, and what to do once it saved a new loop. */
+export interface JobsCaller {
+  agentId: string;
+  loopSaved: () => void;
+}
+
 export async function registerJobsMcp(
   app: RouteTable,
   jobs: JobRunner,
-  authorise: (agentId: string, secret: string | undefined) => string,
+  authorise: (agentId: string, secret: string | undefined, conversation: string | undefined) => JobsCaller,
   loops?: LoopBook,
 ): Promise<void> {
-  await registerMcpServer<string>(app, {
+  await registerMcpServer<JobsCaller>(app, {
     path: "/agent/:agentId/jobs",
     name: JOBS_CONNECTOR,
     title: "Catervas jobs",
     instructions: JOBS_TEXT.instructions(loops !== undefined),
     tools: () => JOBS_TEXT.tools(loops !== undefined),
     authorise,
-    call: async (agentId, name, args) => {
+    call: async ({ agentId, loopSaved }, name, args) => {
       if (name === "save_loop" && loops) {
         const input = parseLoopSave({
           name: args.name,
@@ -109,6 +115,7 @@ export async function registerJobsMcp(
         });
         const id = typeof args.loop_id === "string" && args.loop_id.trim() !== "" ? args.loop_id.trim() : null;
         const saved = id === null ? loops.create(agentId, input) : loops.save(agentId, id, input);
+        if (id === null) loopSaved();
         return {
           message: `${id === null ? "Saved" : "Changed"} the loop "${saved.name}" on your Loops tab, stopped. It asks the person whether to go on after ${saved.limits.words}. The person starts it there.`,
           data: loopForAgent(saved),

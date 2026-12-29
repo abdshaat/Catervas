@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readRunMessage } from "./run-message.js";
 
 /**
  * A workspace's goal, and what Catervas itself tells a workspace's agent.
@@ -119,5 +120,6 @@ export function catervasOpening(text: string): CatervasOpening | null {
     }
     return { ...opening, body: body.trimEnd(), note: added.join("\n\n") };
   }
-  return null;
+  const run = readRunMessage(text);
+  return run && { from: null, ...run };
 }

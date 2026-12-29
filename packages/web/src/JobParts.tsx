@@ -1,6 +1,7 @@
 import { Bot, CircleHelp, HeartPulse, StickyNote, UserRound, ArrowLeft, SquareTerminal } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { JobDetail, JobSummary } from "@catervas/daemon";
+import type { JobDetail, JobRunView, JobSummary } from "@catervas/daemon";
+import { shownPath } from "./fileChangesLogic";
 import { Switch } from "./ui";
 import { DAY_CHOICES, dayChoice, KIND_WORDS, pullRequestCommentWords, SHORT_DAYS, type EditKind } from "./jobEdit";
 import { store } from "./store";
@@ -93,6 +94,42 @@ export function BackToJobs({ owner }: { owner: JobsOwner }) {
         {owner.name} / Schedule
       </button>
     </nav>
+  );
+}
+
+/** The files that a run changed, each by its place in the project folder of the agent. Nothing when it changed none. */
+export function RunFiles({ files, folder }: { files?: string[]; folder: string | null }) {
+  if (!files || files.length === 0) return null;
+  return (
+    <span className="block text-[12px] wrap-anywhere text-ink-2">
+      {`Files it changed: ${files.map((file) => (folder === null ? file : shownPath(file, folder))).join(", ")}`}
+    </span>
+  );
+}
+
+/** A run that has no conversation to open, shown in place: why it ended, what each step gave back and the files it changed. */
+export function RunDetails({ run, folder }: { run: Pick<JobRunView, "reason" | "reports" | "files"> & { chatDeleted: boolean }; folder: string | null }) {
+  const files = run.files ?? [];
+  return (
+    <div className="space-y-2">
+      {run.reason && <p className="text-[12px] text-ink-2">{run.reason}</p>}
+      {run.reports.length > 0 && (
+        <ol className="space-y-2">
+          {run.reports.map((report, index) => (
+            <li key={index} className="space-y-1">
+              <span className="block text-[12px] font-medium">{`${report.label}: ${report.result}`}</span>
+              {report.summary && (
+                <pre className="max-h-48 overflow-auto rounded-md bg-sunken p-2 font-mono text-[11.5px] whitespace-pre-wrap text-ink-2">{report.summary}</pre>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      <RunFiles files={files} folder={folder} />
+      {!run.reason && run.reports.length === 0 && files.length === 0 && (
+        <p className="text-[12px] text-ink-3">{run.chatDeleted ? "The conversation of this run was deleted, and its report with it." : "This run left no report."}</p>
+      )}
+    </div>
   );
 }
 

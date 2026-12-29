@@ -273,7 +273,7 @@ Under the strip, the jobs stand in four groups:
 
 Each row shows the job's name, when it wakes up and the agent that runs it. Small bars show its last 10 runs, oldest first, in the same colours as the strip. A short grey bar is a wake-up that did not run, for example because the computer was off. At the right of the row are the next wake-up, the switch and a **⋯** menu with **Open the job** and **Run now**. The switch works directly from the list. Press anywhere else on a row to open the job.
 
-**Every run**, at the top, lists the newest runs of every job together, newest first. Press a run to open its conversation.
+**Every run**, at the top, lists the newest runs of every job together, newest first. Press a run to open its conversation. A run of code steps has no conversation, so it opens in place and shows what each step gave back.
 
 If the agent's model refuses a step, the run ends at once as **Failed**. The model can refuse because the workspace has no model key, or because the key was refused. The run's reason says why and what to do. If something only interrupted the agent, for example a restart, the run sends the step again, a few times at most.
 
@@ -313,7 +313,7 @@ The list shows steps by number, but each answer stays with the step that it poin
 
 The card's **⋯** menu also has **Duplicate** and **Delete**.
 
-Changes wait in a bar at the bottom, **You changed this job**, until you press **Save changes**. To drop them, press **Discard**. A job saves only when you tell it to, because it runs by itself. Half-made changes can make a run do the wrong thing. Sometimes a problem will stop the job, such as a step that nothing leads to. Then Catervas writes the problem on that step, and **Save changes** stays off until you fix it.
+Your changes do not count until you press **Save changes** in the bar at the bottom. For a new job, the bar has **Make the job**, and the job does not exist until you press it. To drop them, press **Discard**. A job saves only when you tell it to, because it runs by itself. Half-made changes can make a run do the wrong thing. Sometimes a problem will stop the job, such as a step that nothing leads to. Then Catervas writes the problem on that step, and **Save changes** stays off until you fix it.
 
 **Settings** has:
 
@@ -323,7 +323,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. When you change **Runs as**, the list changes at once. If the new agent does not list the selected model, the job uses **Same as the agent**. The models appear after the agent's first conversation. Like the effort, the model is for the job only.
 - **Only for this job**: skills from **Catervas Skills** that the job's runs get, on top of the agent's own. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. For services, a run uses the connections of the job's agent.
 
-**Runs** starts with how many of the job's runs ended well and how long one run usually takes. A bar for each of the last 14 runs shows its length, red for a run that failed. Under them, the newest five runs show how each one ended, when, and how long it took. **Show all** shows the rest. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
+**Runs** starts with how many of the finished runs ended well and how long one run usually takes. A bar for each of the last 14 runs shows its length, red for a run that failed. Under them, the newest five runs show how each one ended, when, and how long it took. A run that still goes, or waits for you, shows the step that it is at. A run also names the files that its agent changed with its file tools. A file that a command made is not in that list. **Show all** shows the rest. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
 
 ### Jobs that woke when a card landed in a column
 
@@ -341,7 +341,7 @@ A job of a workspace can wake up each time someone comments on a pull request in
 Catervas looks for new comments once a minute. The new comments on one pull request that Catervas finds in one look, such as the comments of one review, start one run together. The first message of the run gives each comment, who wrote it and a link to it. Two rules keep the job safe:
 
 - Only a comment from the repository's owner, a member of the organisation that owns it, or a person invited to work on it wakes the job. On a public repository anyone can comment, and a stranger's comment starts no run.
-- A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If you comment as the same account, your comment starts no run either.
+- A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If the workspace uses your own account, your comments start no run either. **Wakes up** names the account.
 
 If the agent uses your Claude or ChatGPT plan, the comments of other people use that plan. This can break the maker's rules. See [Risks for your account](/guide/signing-in#risks-for-your-account).
 
@@ -398,7 +398,9 @@ Press **New job** in **Schedule**. You get a message box, like a chat, with the 
 - **Effort**: how hard the agent thinks on each step, where its program offers that choice.
 - **Runs** and **at**: the days and the time the job wakes up.
 
-Say in your own words what the job must do. Then send the message. An agent of the workspace writes the job's steps with your settings. The conversation stays on the left, so you can answer its questions or ask for changes. As soon as the job exists, it shows on the right as its steps.
+Say in your own words what the job must do. Then send the message. An agent of the workspace writes the job's steps with your settings. The conversation stays on the left, so you can answer its questions or ask for changes. As soon as the job exists, it shows on the right as its steps. The job gets the settings that you chose, also when the agent leaves them out or chooses others. If you write in the conversation again, for example to change the time, the job gets what the agent writes from your new words.
+
+You can leave the page while the agent works. **Schedule** then has a line at the top that says that the agent writes a new job, that it waits for your answer, or that it finished without a job. **Open the conversation** takes you there, and **Dismiss** removes the line of a job that was not made.
 
 The new job is switched off, so that it does not run before you check it. Press **Run now** to try it once, and switch it on when it is ready. **Open the job** opens the full screen that the sections above describe. There you can change each step yourself.
 

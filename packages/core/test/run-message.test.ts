@@ -28,12 +28,12 @@ it("says which round of a loop it is, and shows its question", () => {
 });
 
 it("says why a step is sent again", () => {
-  expect(catervasOpening(`The person looked at the work and asked for changes: "Shorter, please"\n\n${step}`)!.body).toBe("You asked for changes: “Shorter, please”\n\nWrite about birds.\n\nUse 600 words.");
-  expect(catervasOpening(`The person looked at the work and asked for changes, without saying which. Look at it again.\n\n${step}`)!.body).toMatch(/^You asked for changes\.\n\nWrite about birds\./);
+  expect(catervasOpening(`The person looked at the work and asked for changes: "Shorter, please"\n\n${step}`)?.body).toBe("You asked for changes: “Shorter, please”\n\nWrite about birds.\n\nUse 600 words.");
+  expect(catervasOpening(`The person looked at the work and asked for changes, without saying which. Look at it again.\n\n${step}`)?.body).toMatch(/^You asked for changes\.\n\nWrite about birds\./);
   const again = "Look at what is already done, carry on from there, and report the step when it is finished.";
-  expect(catervasOpening(`Your work on this step was cut short, because the agent or Catervas was restarted. ${again}\n\n${step}`)!.body).toMatch(/^Catervas sent this step again after a restart\.\n\n/);
-  expect(catervasOpening(`The usage limit that stopped this step has ended. ${again}\n\n${step}`)!.body).toMatch(/^Catervas sent this step again after the usage limit ended\.\n\n/);
-  expect(catervasOpening(`The loop reached its limit of work while you were on this step, and the person said to go on. ${again}\n\n${step}`)!.body).toMatch(/^Catervas sent this step again after you said to go on\.\n\n/);
+  expect(catervasOpening(`Your work on this step was cut short, because the agent or Catervas was restarted. ${again}\n\n${step}`)?.body).toMatch(/^Catervas sent this step again after a restart\.\n\n/);
+  expect(catervasOpening(`The usage limit that stopped this step has ended. ${again}\n\n${step}`)?.body).toMatch(/^Catervas sent this step again after the usage limit ended\.\n\n/);
+  expect(catervasOpening(`The loop reached its limit of work while you were on this step, and the person said to go on. ${again}\n\n${step}`)?.body).toMatch(/^Catervas sent this step again after you said to go on\.\n\n/);
   expect(catervasOpening('You ended your reply without reporting the step "Write the post". If it is finished, call the finish_step tool of the catervas-jobs connection with code "1a2b3c4d".')).toMatchObject({
     label: "Reminder from Catervas",
     body: "The agent did not report the step “Write the post”, so Catervas asks for the report.",

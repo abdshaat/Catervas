@@ -17,7 +17,7 @@ import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./know
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
 import { changedFiles, componentsLeft, fieldsFromFiles, itemsFromFiles, type FromFiles, type ImportsOf } from "./design-system-files.js";
 import type { ProjectFolder } from "./project-folder.js";
-import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
+import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS, type AskedNewJob } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
@@ -720,6 +720,10 @@ export interface WorkspaceCaller {
   showItem?: ((item: ShownItem) => void) | string;
   /** The jobs of Catervas, reached by the job tools only for this workspace. */
   book: JobBook;
+  /** What the person chose on New job for the job that this conversation is about, until that job is made. */
+  newJob?: () => AskedNewJob | null;
+  /** The job of this conversation is made. */
+  jobMade?: () => void;
   /** True when the owner lets this agent do everything without asking. */
   fullAccess: boolean;
   /** Ask the owner to approve something. Resolves true when they allow it. */
