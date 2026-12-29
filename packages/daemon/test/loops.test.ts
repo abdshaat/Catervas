@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agentPaths } from "@catervas/core";
+import { agentPaths, catervasOpening } from "@catervas/core";
 import { JOBS_CONNECTOR, LOOP_SYMBOLS, startDaemon, type AgentView, type GroupView, type JobStatus, type LoopTemplateView, type LoopView } from "../src/index.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
@@ -158,6 +158,10 @@ describe("loops", () => {
     expect(rounds.map((each) => each.round)).toEqual([1, 2, 3]);
     expect(new Set(rounds.map((each) => each.sessionId)).size).toBe(3);
     expect(done.last!.sessionId).toBe(rounds[2]!.sessionId);
+    // The chat shows the round and its words, and not the instructions to the agent (user test, F109).
+    const opened = (await sent(agent.id, rounds[1]!.sessionId)).map((text) => catervasOpening(text));
+    expect(opened.map((each) => each?.label)).toEqual([`Loop “${loop.name}”, round 2: Do the work`, `Loop “${loop.name}”, round 2: Go on?`]);
+    expect(opened[0]!.body).toBe(loop.work);
     // One run of the loop holds all three rounds.
     expect(done.last!.id).toBe(started.run!.id);
     const sessions = await client.call<{ id: string; title: string | null }[]>("GET", `/api/agents/${agent.id}/sessions`);
