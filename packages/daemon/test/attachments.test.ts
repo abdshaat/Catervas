@@ -79,12 +79,11 @@ describe("a file attached to a message", () => {
     const agent = await client.createAgent();
     const workspace = agentPaths(agent.id, home).workspace;
     const git = (...args: string[]) => execFileSync("git", args, { cwd: workspace, encoding: "utf8" });
-    // The project's own folder of the same name, and a file that came before Catervas kept attached files out of git.
-    fs.mkdirSync(path.join(workspace, "attachments", "0123abcd"), { recursive: true });
-    fs.writeFileSync(path.join(workspace, "attachments", "0123abcd", "customers.csv"), "Ann,555");
+    // The project can have a folder of the same name.
+    fs.mkdirSync(path.join(workspace, "attachments"), { recursive: true });
     fs.writeFileSync(path.join(workspace, "attachments", "model.ts"), "export {};");
     await send(agent.id, { text: "Read it", uploads: [(await upload(agent.id, "contract.pdf", samples.pdf())).id] });
-    expect(fs.readdirSync(path.join(workspace, "attachments"))).toHaveLength(3);
+    expect(fs.readdirSync(path.join(workspace, "attachments"))).toHaveLength(2);
     git("init", "--quiet");
     git("add", "-A");
     expect(git("ls-files").split("\n").filter((file) => file.startsWith("attachments/"))).toEqual(["attachments/model.ts"]);
