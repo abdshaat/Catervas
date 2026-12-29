@@ -97,6 +97,9 @@ export interface WorkspaceItem extends WorkspaceItemSummary {
   content: PageContent;
 }
 
+/** Says that the pages for agents of a workspace moved into the Context center, which happens once. */
+const guidesMovedKey = (groupId: string): string => `context-guides-moved/${groupId}`;
+
 /** The most a page may hold, so one save cannot fill the disk. */
 const MAX_CONTENT = 8 * 1024 * 1024;
 
@@ -1155,13 +1158,21 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
+   * Leave a new workspace out of that move: it has no page from before the guides. Without this, the first start after
+   * the workspace was made made a guide of each document that an agent had given such a first line.
+   */
+  nothingToMove(groupId: string): void {
+    this.store.setHostSetting(guidesMovedKey(groupId), String(Date.now()));
+  }
+
+  /**
    * Move each page whose first line starts with "Use when:" into the Context center, with every page inside it, once
    * for each workspace (owner, 20 December 2026). A page inside another that moves goes with it and keeps its place.
    * Gives the ids of the pages that moved at the top. A workspace done before is left alone, so a page a person moved
    * back to the artifacts stays there.
    */
   moveKnowledgePagesOnce(groupId: string): string[] {
-    const key = `context-guides-moved/${groupId}`;
+    const key = guidesMovedKey(groupId);
     if (this.store.hostSetting(key) !== null) return [];
     const records = this.pageRows(groupId).filter((record) => !this.store.pages.isDeleted(record.id) && !this.isGuide(record.id));
     const first = this.store.pages.firstBlocksIn(groupId, 2);

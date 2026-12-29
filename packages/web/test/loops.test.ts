@@ -46,6 +46,13 @@ describe("the Loops tab", () => {
     expect(agentTabsFor({ group: { id: "g" } }).slice(1, 3)).toEqual(["skills", "loops"]);
   });
 
+  // F112: the row said Running while the round waited for the person's Yes.
+  it("says that a round waits for the person's Yes", () => {
+    const waits = loop({ state: "running", run: run({ asks: "perm-1" }) });
+    expect(loopStateWords(waits)).toEqual({ words: "Waiting for you", tone: "wait" });
+    expect(loopRunLine(waits)).toBe("Round 3 waits for your answer to this step.");
+  });
+
   it("saves a loop's words, and its own limits only when it has them", () => {
     const draft = { ...emptyLoop({ rounds: 20, minutes: 120 }), name: " Board ", work: "Do a card.", goOn: "More?" };
     expect(loopToSave(draft)).toEqual({ save: { name: "Board", work: "Do a card.", goOn: "More?", rounds: null, minutes: null, effort: "agent", conversations: "each" } });

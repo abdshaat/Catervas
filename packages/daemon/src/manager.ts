@@ -159,6 +159,7 @@ import { ThreadNews } from "./thread-news.js";
 import type { ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
+import { runMayUse } from "./run-tools.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
@@ -309,9 +310,14 @@ export function isDesignSystemToolName(name: string | undefined): boolean {
  * tools do when it is about a document; which of them is read from the call's input (`artifactCallIsForDesignSystem`).
  */
 export function artifactToolOf(name: string | undefined): string | null {
-  if (typeof name !== "string") return null;
-  const match = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
-  return match !== null && match[1] === WORKSPACE_CONNECTOR && ARTIFACT_TOOL_NAMES.has(match[2]!) ? match[2]! : null;
+  const tool = workspaceToolOf(name);
+  return tool !== null && ARTIFACT_TOOL_NAMES.has(tool) ? tool : null;
+}
+
+/** The tool of the workspace connection that a tool's own name is, or null for any other. */
+function workspaceToolOf(name: string | undefined): string | null {
+  const match = typeof name === "string" ? /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name) : null;
+  return match !== null && match[1] === WORKSPACE_CONNECTOR ? match[2]! : null;
 }
 
 /**
@@ -711,6 +717,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         connecting: (agentId) => this.connectionRestarts.has(agentId),
         busy: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? [...this.liveState(agentId).busy] : []),
         hasQuestion: (agentId, id) => this.liveState(agentId).permissions.has(id),
+        waitsForYes: (agentId, sessionId) =>
+          [...this.liveState(agentId).permissions.values()].find((each) => each.sessionId === sessionId && !each.auto && !each.id.startsWith(JOB_QUESTION))?.id ?? null,
         newSession: (agentId, choices) => this.newSession(agentId, choices),
         prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
         afterLimit: (agentId) => this.runAfterLimit(agentId),
@@ -6481,6 +6489,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           ...(event.warnings && { warnings: event.warnings }),
           options: event.options,
           ...(event.review && { review: event.review }),
+          ...(event.auto && { auto: true }),
           askedAt: stored.ts,
         });
         return true;
@@ -6540,7 +6549,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The runner numbers its events by itself. Each one is moved up by the
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
-    let event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    let event: AgentEvent = raw.event.type === "permission.request" && (this.answerOfCatervas(agentId, sessionId, raw.event) ?? this.jobs.answerToFinishStep(agentId, sessionId, raw.event)) ? { ...raw.event, auto: true } : raw.event;
     // The person must read a step in the order in which it runs. The check above reads the name as the program sent it.
     if (event.type === "permission.request") event = this.withWarnings(record.spec, { ...event, tool: withMarksShown(event.tool) });
     if (event.type === "message.delta" && event.role === "user" && event.parent === undefined && this.keepingQuestions.delete(`${agentId} ${sessionId}`)) {
@@ -6673,12 +6682,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private allowCatervasTool(agentId: string, stored: StoredEvent): void {
     if (stored.event.type !== "permission.request") return;
-    const allow = this.answerOfCatervas(agentId, stored.event);
+    const allow = this.answerOfCatervas(agentId, stored.sessionId, stored.event);
     if (allow) void this.resolvePermission(agentId, stored.event.id, allow.id).catch(() => undefined);
   }
 
   /** The answer Catervas itself gives to a harness's question, or null when the person is asked. */
-  private answerOfCatervas(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
+  private answerOfCatervas(agentId: string, sessionId: string | null, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
     // Once only: an answer that holds for good is the person's to give.
     const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
     if (!this.store.getAgent(agentId)?.spec.group) return null;
@@ -6686,7 +6695,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
     const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName);
-    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return null;
+    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input) && !this.runMayUse(agentId, sessionId, event)) return null;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
     if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return null;
     return allow;
@@ -6701,11 +6710,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const tool = artifactToolOf(toolName);
     const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
     if (tool === null || !groupId) return false;
-    if (input !== undefined && input !== null) return artifactCallIsForDesignSystem(this.items, groupId, tool, input);
-    if (!toolCallId) return false;
+    return artifactCallIsForDesignSystem(this.items, groupId, tool, this.inputOfCall(agentId, toolCallId, input));
+  }
+
+  /** The input of a tool call: the one the harness sent with its question, or else the one of the call it began before. */
+  private inputOfCall(agentId: string, toolCallId: string | undefined, input: unknown): unknown {
+    if (input !== undefined && input !== null) return input;
+    if (!toolCallId) return undefined;
     const call = this.store.recentEventsOfType(agentId, "tool.call", 50).find((stored) => stored.event.type === "tool.call" && stored.event.id === toolCallId);
-    if (!call || call.event.type !== "tool.call") return false;
-    return artifactCallIsForDesignSystem(this.items, groupId, tool, call.event.input);
+    return call?.event.type === "tool.call" ? call.event.input : undefined;
+  }
+
+  /** Whether a question comes from a run of a job or a loop, about a tool of the workspace a run uses alone (run-tools.ts). */
+  private runMayUse(agentId: string, sessionId: string | null, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
+    const tool = workspaceToolOf(event.toolName);
+    const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
+    if (tool === null || !groupId || sessionId === null || !this.jobs.owns(agentId, sessionId)) return false;
+    return runMayUse(tool, this.inputOfCall(agentId, event.toolCallId, event.input), (named, pageTool) =>
+      this.items.isGuide((pageTool ? this.items.resolve(groupId, named, "page") : this.items.resolveArtifact(groupId, named)).id),
+    );
   }
 
   /** Add an event of the daemon's own making to an agent's history. */

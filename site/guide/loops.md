@@ -100,6 +100,12 @@ Time that the loop waits for your answer does not count as work. When the time e
 
 You can change both numbers for every loop in **Settings**, under **Loops**. For one loop, change them under **When it stops to ask you** when you change the loop. A loop set to **As in Settings** follows Settings from its next start.
 
+## When a step waits for your yes
+
+An agent that asks before some steps also asks in a loop. The loop then waits until you answer, also at night. If the agent works in such a mode, a line at the top of the **Loops** tab says so before you press **Start**. **Change when it asks** opens the agent's [Approvals](/guide/chat-and-approvals#approvals).
+
+While a round waits, the loop shows **Waiting for you** with the step and its answer buttons. The step also waits in **Waiting on you**. The agent reads and changes the documents of the workspace in a loop without a question. [Approvals in a job or a loop](/guide/chat-and-approvals#approvals-in-a-job-or-a-loop) lists what it can do alone.
+
 ## How hard it thinks
 
 A loop's rounds think as hard as the agent is set to, unless you choose another level under **How hard it thinks**. A job is different, because its runs are at low effort unless you choose otherwise. The reason is that a loop usually does real work round after round, such as one fix after another. A higher level takes longer and costs more with the model's maker.

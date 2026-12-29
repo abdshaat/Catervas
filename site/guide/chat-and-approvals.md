@@ -372,6 +372,15 @@ A change takes effect the next time that the agent starts.
 
 The same setting counts for the services that the agent connected, because the agent program asks before it uses them.
 
+### Approvals in a job or a loop
+
+A run of a [job](/guide/workspaces#when-a-run-waits-for-your-yes) or a [loop](/guide/loops#when-a-step-waits-for-your-yes) can start when you are not there. So the agent uses these tools of Catervas in a run without a question:
+
+- It reads what the workspace holds, such as documents, sheets, guides and jobs.
+- It makes, changes, renames and moves documents and sheets. Each change keeps the earlier version.
+
+Everything else in a run follows the agent's setting and mode, as in a chat. A shell command, a change of a file and the use of a service wait for your yes. So do a deletion, a new job, work for another agent and a change of a guide, because every agent follows the guides.
+
 ### Warnings on a dangerous step
 
 Some steps can cause harm that nobody can repair. When Catervas knows such a danger, the request shows a warning in plain words above the answers. Catervas knows these dangers:

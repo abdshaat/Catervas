@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, ArrowUp, CornerLeftUp, Play } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView, LoopSettings, LoopView } from "@catervas/daemon";
+import { AsksFirstLine } from "./AsksFirstLine";
 import { Chooser } from "./Chooser";
 import { forgetLoop, keepLoop, readKeptLoop } from "./loopDrafts";
 import { TemplateDetailsForm } from "./LoopTemplates";
@@ -277,6 +278,7 @@ export function LoopEditor({
           {templated}
         </p>
       )}
+      {offerStart && <AsksFirstLine agents={[agent]} what="loop" />}
       {/* Always on screen, so that a long loop is saved without a scroll to its end. */}
       <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 md:-mx-6 md:px-6">
         <Button variant={offerStart ? "plain" : "primary"} disabled={saving || unchanged} onClick={() => void save()}>

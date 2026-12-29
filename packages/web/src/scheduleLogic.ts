@@ -4,7 +4,7 @@
  * that it can be tested without a browser.
  */
 import { nextWake } from "@catervas/core";
-import type { JobRunBrief, JobSummary } from "@catervas/daemon";
+import type { AgentView, JobRunBrief, JobSummary } from "@catervas/daemon";
 
 /** How many bars a job row shows. The daemon sends at most as many runs (RECENT_RUNS). */
 export const BARS = 10;
@@ -25,6 +25,15 @@ export interface ScheduleGroups {
 /** The newest of a job's last runs, or null when it never ran. */
 export function newestRun(job: JobSummary): JobRunBrief | null {
   return job.recentRuns.at(-1) ?? null;
+}
+
+/** The question that a job's run asks now, with the agent that asks it, or null when it is not there. */
+export function questionOf<Agent extends Pick<AgentView, "id" | "pendingPermissions">>(job: JobSummary, agents: readonly Agent[]): { agent: Agent; question: Agent["pendingPermissions"][number] } | null {
+  // Each agent's program numbers its own questions, so the number alone can name a question of another agent.
+  const agentId = newestRun(job)?.agentId ?? job.agent?.id;
+  const agent = agents.find((each) => each.id === agentId);
+  const question = agent?.pendingPermissions.find((each) => each.id === job.questionId);
+  return agent && question ? { agent, question } : null;
 }
 
 /** What a switched-on job needs from the person. A switched-off job needs nothing: it waits in Switched off. */
@@ -71,7 +80,8 @@ export const BAR_WORDS: Record<Bar, string> = {
 
 export function barOf(run: JobRunBrief): Bar {
   if (run.state === "done") return "done";
-  if (run.state === "asking") return "asks";
+  // Also while the run goes on but its agent waits for the person's Yes to a step of the work.
+  if (run.state === "asking" || run.result === "waiting-for-you") return "asks";
   if (run.state === "running" || run.state === "waiting") return "running";
   if (run.state === "missed" || run.state === "skipped") return "missed";
   if (run.state === "stopped") return "stopped";

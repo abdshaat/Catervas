@@ -100,6 +100,7 @@ export function workedWords(ms: number): string {
 
 /** How a loop stands, in a few words for its row, and the tone of its label. */
 export function loopStateWords(loop: LoopView): { words: string; tone: "run" | "wait" | "idle" | "fail" | "done" } {
+  if (loop.run?.asks) return { words: "Waiting for you", tone: "wait" };
   if (loop.state === "running") return { words: loop.run?.stopAfterRound ? "Stopping after this round" : "Running", tone: "run" };
   if (loop.state === "waiting") return { words: "Waiting for the agent", tone: "wait" };
   if (loop.state === "asking") return { words: "Waiting for you", tone: "wait" };
@@ -120,6 +121,7 @@ export function loopRunLine(loop: LoopView): string {
         ? `Round ${run.round} could not be done.`
         : `It reached its limit after ${rounds}.`;
     }
+    if (run.asks) return `Round ${run.round} waits for your answer to this step.`;
     return `Round ${run.round}, ${workedWords(run.workedMs)} of work so far. It asks you after round ${run.until.round} or ${workedWords(run.until.workMs)} of work.`;
   }
   const how = run.state === "done" ? "Finished" : run.state === "failed" ? "Failed" : "Stopped";
