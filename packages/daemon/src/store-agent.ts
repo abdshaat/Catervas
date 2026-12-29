@@ -632,6 +632,18 @@ export class AgentData {
     ).map((row) => ({ agentId: row.agent_id, sessionId: row.session_id, reported: row.reported === 1 }));
   }
 
+  /** The threads that opened when this agent handed work over, oldest first, each with the thread that gave it. */
+  threadsHandedBy(agentId: string): { fromSession: string; agentId: string; sessionId: string }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT m.from_session, m.agent_id, m.session_id FROM thread_marks m JOIN sessions s ON s.agent_id = m.agent_id AND s.id = m.session_id
+           WHERE m.from_agent = ? AND m.from_session IS NOT NULL ORDER BY s.created_at`,
+        )
+        .all(agentId) as { from_session: string; agent_id: string; session_id: string }[]
+    ).map((row) => ({ fromSession: row.from_session, agentId: row.agent_id, sessionId: row.session_id }));
+  }
+
   /**
    * Shorten the long texts in the tool calls of up to `limit` conversations last used before `cutoff`, which were not
    * shortened since that use (owner, 6 December 2026). Messages are not touched. Each conversation is one change, and

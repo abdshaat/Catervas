@@ -329,6 +329,7 @@ function ItemBody({
                   groupId={groupId}
                   pageId={item.id}
                   editable={false}
+                  gone={earlier.goneBlocks}
                 />
               ) : (
                 <PageEditor

@@ -64,7 +64,7 @@ Under **Your own app**, Catervas signs you in to GitHub through catervas.com. In
 - **Tokens by kind of work** splits the tokens into Coding, Sub-agents, Reasoning, Connectors, Replies, Read and search, and Summaries. The totals are the numbers that the API reports. The split is an estimate, because one request can do several things.
 - The bar under the kinds shows how much came from the prompt cache. Each request sends the whole context again, so cache reads are most of the tokens. They cost a fraction of the input price.
 - **Threads** lists the thread that draws most first. Press a thread to see its kinds of work, its sub-agents by name and its context now. **Open thread** opens it.
-- **Cost at API prices** adds what the agent programs report. On a subscription, it is not a bill. Catervas notes it from the day that you first used a version with this part.
+- **Cost at API prices** adds what the agent programs report. It is an estimate, and on a subscription it is not a bill. A model at another address than its maker's, such as one on your computer, adds no cost. Catervas notes it from the day that you first used a version with this part.
 
 Catervas reads the session records that Claude Code keeps on this computer. The first time takes a while, and the page says how far it is. The numbers stay when you delete a thread or its records. The line **Deleted threads and terminal use** holds them, together with the use of Claude Code in an agent's terminal.
 

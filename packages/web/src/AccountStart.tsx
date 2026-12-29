@@ -31,7 +31,7 @@ export function AccountStart({ onDone, resume = false }: { resume?: boolean; onD
   const words = {
     ask: {
       title: "Welcome to Catervas",
-      lead: "Sign in to reach your agents from another device. For a new account, this computer becomes your main computer.",
+      lead: "Catervas runs AI agents on your computer. Each project gets its own workspace and its own agent, and nothing goes from one project to another.",
     },
     remote: { title: "Open your dashboard", lead: "Your agents run on your main computer. This device opens the conversation in your browser." },
     waiting: {
@@ -96,7 +96,9 @@ export function AccountStart({ onDone, resume = false }: { resume?: boolean; onD
             )}
           </div>
           {step === "ask" && (
-            <p className="mt-4 text-[13px] leading-relaxed text-ink-3">Without an account, your agents run here. You can sign in later in Settings.</p>
+            <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
+              An account is optional. With one, you reach your agents from another device, and this computer becomes your main computer. You can also sign in later in Settings.
+            </p>
           )}
         </div>
       </div>

@@ -243,7 +243,7 @@ export class AcpConnection implements HarnessConnection {
     /** For how long the first conversation after a start stays the only one, in milliseconds. Asked when it opens. */
     private readonly firstAlone: () => number = () => 0,
   ) {
-    this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
+    this.waiting = new WaitingTracker((sessionId, items, unfinished) => this.emit(sessionId, { type: "waiting.update", items, ...(unfinished && { unfinished }) }), recordsDir);
     onLines(input, (line) => this.onLine(line));
   }
 

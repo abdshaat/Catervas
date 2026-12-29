@@ -61,7 +61,7 @@ afterAll(async () => {
 
 describe("finding what the workspace's pages say", () => {
   it("searches pages for words and names the heading each line sits under", async () => {
-    await mcp.call("create_page", { name: "Billing", markdown: "# Billing\n\n## Refunds\n\nA refund is paid within 14 days of the request." });
+    await mcp.call("create_page", { name: "Billing", markdown: "# Money\n\n## Refunds\n\nA refund is paid within 14 days of the request." });
     await mcp.call("create_page", { name: "Holidays", markdown: "The office is closed in August." });
     const found = await mcp.call("search_pages", { words: "refund days" });
     expect(found.words).toEqual(["refund", "days"]);
@@ -102,7 +102,7 @@ describe("finding what the workspace's pages say", () => {
     expect(part.message).toContain("edit_page");
     expect(part.revision).toBeUndefined();
     expect((await mcp.call("read_page", { page: "Billing", section: 1 })).markdown).toContain("## Refunds");
-    expect((await mcp.call("read_page", { page: "Billing", section: "Costs" })).error).toContain("1. Billing; 2. Refunds");
+    expect((await mcp.call("read_page", { page: "Billing", section: "Costs" })).error).toContain("1. Money; 2. Refunds");
   });
 
   it("answers a page too long to read in one go with its outline, and gives it whole only when asked", async () => {

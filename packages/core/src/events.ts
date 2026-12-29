@@ -192,8 +192,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
    * What the conversation is still waiting on after the reply ended, as the harness reported each one: a command
    * left running in the background, a watch on a condition, a wake-up the agent set, a helper agent, or a turn the
    * harness began by itself when one of them ended. Each list replaces the one before; an empty list means nothing.
+   *
+   * `unfinished` names the subagents that left the list now without finishing their work. Left out where nobody knows
+   * how one ended, and in events from before 29 December 2026.
    */
-  z.object({ type: z.literal("waiting.update"), items: z.array(WaitingItem) }),
+  z.object({ type: z.literal("waiting.update"), items: z.array(WaitingItem), unfinished: z.array(z.string()).optional() }),
   /** The harness's commands, as it lists them now. Each list replaces the one before. */
   z.object({ type: z.literal("commands.update"), commands: z.array(SlashCommand) }),
   /**

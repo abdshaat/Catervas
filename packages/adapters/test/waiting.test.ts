@@ -47,6 +47,21 @@ describe("what still runs in a conversation that does not wait", () => {
   });
 });
 
+describe("a subagent in the background that ended", () => {
+  it.each([["failed", ["a1"]], ["killed", ["a1"]], ["completed", []]] as const)("is told with how it ended: %s", (status, unfinished) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "waiting-"));
+    const told: unknown[] = [];
+    const waits = new WaitingTracker((...given: unknown[]) => told.push(given[2]), dir);
+    waits.toolResult("s1", "Agent", { isAsync: true, agentId: "a1" }, null);
+    fs.mkdirSync(path.join(dir, "project"));
+    fs.writeFileSync(path.join(dir, "project", "s1.jsonl"), JSON.stringify({ content: `<task-notification>\n<task-id>a1</task-id>\n<status>${status}</status>\n</task-notification>` }) + "\n");
+    waits.cycleEnded("s1");
+    expect(waits.list("s1")).toEqual([]);
+    expect(told).toEqual([undefined, unfinished]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe("what a conversation waits on", () => {
   it("notes a command left running, and drops it once the record says it ended", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "waiting-"));

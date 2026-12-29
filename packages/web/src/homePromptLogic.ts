@@ -74,7 +74,7 @@ export function messageFor(mode: HomeMode, text: string): string {
 
 /** The greeting over the box, for the hour of the day on the person's own clock. */
 export function greetingFor(hour: number): string {
-  if (hour < 5) return "Good evening";
+  if (hour < 5) return "Hello";
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";

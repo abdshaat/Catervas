@@ -233,7 +233,7 @@ export async function callAskPerson(ask: (question: ChatQuestion) => Promise<{ i
 export const HAND_TO_AGENT_TOOL = {
   name: "hand_to_agent",
   description:
-    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once. When you run in a container and the other agent runs on the person's computer, the person is asked first, and the work goes over only if they say yes.",
+    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. When the person names another agent, use this, never a subagent of your own. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once. When you run in a container and the other agent runs on the person's computer, the person is asked first, and the work goes over only if they say yes.",
   inputSchema: {
     type: "object",
     properties: {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as asked from "../src/asked-step.js";
 import { unsaidOf, withMarksShown } from "../src/asked-step.js";
 
 const input = (value: unknown) => JSON.stringify(value, null, 2);
@@ -75,5 +76,22 @@ describe("marks that turn the direction of a text", () => {
 
   it("leave other languages and joined signs as they are", () => {
     for (const text of ["مرحبا", "שלום", "👩‍💻 ls", "naïve"]) expect(withMarksShown(text)).toBe(text);
+  });
+});
+
+describe("why an agent asks for a command", () => {
+  const why = (given: unknown, toolKind = "execute", tool = "find / -name notes") => (asked as { saidWhy?: (step: unknown) => unknown }).saidWhy?.({ tool, toolKind, input: typeof given === "string" ? given : input(given) });
+
+  it("is what the agent wrote beside it", () => {
+    expect(why({ command: "find / -name notes", description: "Look for the  document" })).toBe("Look for the document");
+    expect(why({ command: ["bash", "-lc", "ls"], justification: "Do you want me to list the files?" })).toBe("Do you want me to list the files?");
+  });
+
+  it("is nothing where it wrote nothing, or where the question says it", () => {
+    expect(why({ command: "ls" })).toBeNull();
+    expect(why({ command: "ls", description: " " })).toBeNull();
+    expect(why("{\"command\": \"ls")).toBeNull();
+    expect(why({ command: "ls", description: "find / -name notes" })).toBeNull();
+    expect(why({ title: "A page", description: "Its words" }, "other", "shop: add")).toBeNull();
   });
 });

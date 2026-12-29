@@ -21,11 +21,12 @@ export const AgentName = z
 /**
  * The name of the agent Catervas makes with a new workspace: the workspace's name followed by "-agent", as "Catervas-agent".
  * A workspace's name may hold punctuation an agent's name may not (& ' ( ) ,), so those are left out ("R&D" gives
- * "RD-agent"), and a long name is shortened so that the whole stays within 64 characters. When the name is taken, a
- * number is added: "Catervas-agent-2".
+ * "RD-agent"), except that an "&" between two words is written as "and". A long name is shortened so that the whole
+ * stays within 64 characters. When the name is taken, a number is added: "Catervas-agent-2".
  */
 export function workspaceAgentName(workspaceName: string, taken: ReadonlySet<string> = new Set()): string {
   const words = workspaceName
+    .replace(/\s&\s/g, " and ")
     .replace(/[^\p{L}\p{M}\p{N} ._-]/gu, "")
     .replace(/\s+/g, " ")
     .replace(/^[^\p{L}\p{N}]+/u, "")

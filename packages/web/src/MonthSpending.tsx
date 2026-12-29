@@ -16,6 +16,15 @@ export function monthName(month: string): string {
 }
 
 /**
+ * The words beside the workspace's name, or null while its agents used no model yet. The agent programs work the
+ * amount out from the makers' prices, so it is an estimate: with a subscription nobody pays it.
+ */
+export function spendingWords(spending: WorkspaceSpending): string | null {
+  if (spending.months.every((each) => each.usd === 0)) return null;
+  return `${dollars(spending.months.find((each) => each.month === spending.month)?.usd ?? 0)} model use this month (estimate)`;
+}
+
+/**
  * What the workspace's agents spent on model use this month, beside the workspace's name. A
  * press opens each agent's part and the months before, so that a freelancer can put the sum on the client's invoice.
  * Catervas only shows the amount: each person pays the model's maker directly.
@@ -34,18 +43,18 @@ export function MonthSpending({ groupId }: { groupId: string }) {
       current = false;
     };
   }, [groupId, changes]);
-  const thisMonth = spending?.months.find((each) => each.month === spending.month);
-  if (!spending || !thisMonth) return null;
+  const words = spending && spendingWords(spending);
+  if (!spending || !words) return null;
   return (
     <>
       <button
         ref={button}
         type="button"
         className="underline decoration-dotted underline-offset-2 hover:text-ink-2"
-        title="Model use this month, as the agent programs report it"
+        title="An estimate from the agent programs, at the model makers' prices"
         onClick={() => setOpen(open ? null : anchorBelow(button.current, 288))}
       >
-        {dollars(thisMonth.usd)} model use this month
+        {words}
       </button>
       {open && (
         <FloatingMenu at={open} width={288} opener={button} onClose={() => setOpen(null)} label="Model use by month">
@@ -65,7 +74,7 @@ export function MonthSpending({ groupId }: { groupId: string }) {
               </div>
             ))}
             <p className="mt-1 border-t border-line pt-2 text-[11.5px] text-ink-3">
-              At the model makers' prices. Catervas charges nothing for model use: you pay the model's maker, or your subscription.
+              An estimate at the model makers' prices. With a subscription, you pay the subscription and not this amount. Catervas charges nothing for model use.
             </p>
           </div>
         </FloatingMenu>

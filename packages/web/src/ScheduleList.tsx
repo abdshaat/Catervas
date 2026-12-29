@@ -214,7 +214,7 @@ function Group({ tone, title, count, aside, folds = false, children }: { tone: s
     <>
       <span aria-hidden className={`size-2 rounded-full ${tone}`} />
       {title}
-      <span className="text-ink-3/75 tabular">{count}</span>
+      <span className="text-ink-3 tabular">{count}</span>
     </>
   );
   return (
@@ -228,7 +228,7 @@ function Group({ tone, title, count, aside, folds = false, children }: { tone: s
         ) : (
           heading
         )}
-        {aside && <span className="ml-auto font-normal text-ink-3/75">{aside}</span>}
+        {aside && <span className="ml-auto font-normal text-ink-3">{aside}</span>}
       </h3>
       {open && <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">{children}</ul>}
     </section>
@@ -287,7 +287,7 @@ function TodayStrip({ today, now }: { today: Today; now: number }) {
         <div aria-hidden className="absolute top-1.5 bottom-[18px] -ml-px w-0.5 rounded-sm bg-ink" style={{ left: place(now) }}>
           <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-ink px-1.5 text-[10.5px] leading-[15px] font-semibold whitespace-nowrap text-canvas">{clock(now)}</span>
         </div>
-        <div aria-hidden className="absolute inset-x-0 bottom-0 h-3.5 text-[10.5px] text-ink-3/75">
+        <div aria-hidden className="absolute inset-x-0 bottom-0 h-3.5 text-[10.5px] text-ink-3">
           {["00:00", "06:00", "12:00", "18:00", "24:00"].map((words, index) => (
             <span key={words} className={`absolute ${index === 0 ? "" : index === 4 ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: `${index * 25}%` }}>
               {words}
@@ -334,7 +334,7 @@ function TodayStrip({ today, now }: { today: Today; now: number }) {
 function JobSymbol({ job }: { job: JobSummary }) {
   const Icon = job.pullRequestComment || job.card ? MessageSquare : job.schedule?.everyMinutes ? Repeat : Clock;
   return (
-    <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-sunken ${job.on ? "text-ink-2" : "text-ink-3/75"}`}>
+    <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-sunken ${job.on ? "text-ink-2" : "text-ink-3"}`}>
       <Icon size={15} aria-hidden />
     </span>
   );
@@ -361,7 +361,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           </button>
           <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-ink-3">
             <span className="truncate">{wakesWords(job.schedule, job.card, job.pullRequestComment)}</span>
-            <span aria-hidden className="text-ink-3/75">
+            <span aria-hidden className="text-ink-3">
               ·
             </span>
             {job.agent ? (
@@ -562,7 +562,7 @@ export function EveryRun({ jobs, agents = [], onClose }: { jobs: JobSummary[]; a
                 <span className="min-w-0 flex-1 truncate font-medium">{job.name}</span>
                 {run.chatDeleted && <span className="shrink-0 text-[12px] text-ink-3">Conversation deleted</span>}
                 <span className="tabular shrink-0 text-[12px] text-ink-3">{wakeWords(new Date(run.at))}</span>
-                <span className="tabular hidden w-24 shrink-0 text-right text-[12px] text-ink-3/75 sm:block">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
+                <span className="tabular hidden w-24 shrink-0 text-right text-[12px] text-ink-3 sm:block">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
               </button>
               {shown?.runId === run.runId && (
                 <div className="px-1.5 pt-1 pb-2.5 sm:pl-6">

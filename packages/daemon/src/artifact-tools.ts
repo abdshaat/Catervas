@@ -143,7 +143,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "create_artifact",
     description:
-      'Only when the person\'s own words ask for a new artifact, or a step of a job names one: make a new artifact. A request to analyze, audit, test, research, plan or build is not one: answer in your reply, or change the document that covers the subject. The one exception is a first design system, before you design a screen in a workspace that has none. The kinds: a document, a whiteboard for system diagrams (give "nodes" and "edges"), a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
+      'Only when the person\'s own words ask for a new artifact, or a step of a job names one: make a new artifact. A request to analyze, audit, test, research, plan or build is not one: answer in your reply, or change the document that covers the subject. The one exception is a first design system, before you design a screen in a workspace that has none. The kinds: a document, a whiteboard for system diagrams (give "nodes" and "edges"), a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "We launch in May.\\n\\n## Steps\\n\\n…"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -153,7 +153,7 @@ export const ARTIFACT_TOOLS = [
         ...sheetChanges,
         ...boardData,
         emoji: { type: "string", description: "For a document: one emoji, such as 📘. It may be left out." },
-        markdown: { type: "string", description: "For a document: its first text, in Markdown. It may be left out." },
+        markdown: { type: "string", description: "For a document: its first text, in Markdown, without its name as a heading, as the name already stands above the text. It may be left out." },
         pinned: pinnedArg("True to pin it to the top of Artifacts and to the workspace's Home. Default: false. Pin only when the person asks for it."),
       },
       required: ["kind", "name"],
@@ -209,12 +209,12 @@ export const ARTIFACT_TOOLS = [
   {
     name: "rewrite_artifact",
     description:
-      'Replace the whole text of a document with new Markdown, which makes a new version of it. Pass the revision that read_artifact gave, to be refused if someone changed the document since. The "↳" lines for the documents inside are left out, and those documents stay where they are; to put one inside, use move_artifact. Name another document in plain words: each stands alone. For a small change use edit_artifact instead, so that you do not undo what someone else changed meanwhile. A design system has no whole text to replace: change it one section at a time with edit_artifact. Example: {"artifact": "Launch plan", "markdown": "# Launch plan\\n\\nWe launch in June.", "revision": 4}.',
+      'Replace the whole text of a document with new Markdown, which makes a new version of it. Pass the revision that read_artifact gave, to be refused if someone changed the document since. The "↳" lines for the documents inside are left out, and those documents stay where they are; to put one inside, use move_artifact. Name another document in plain words: each stands alone. For a small change use edit_artifact instead, so that you do not undo what someone else changed meanwhile. A design system has no whole text to replace: change it one section at a time with edit_artifact. Example: {"artifact": "Launch plan", "markdown": "We launch in June.\\n\\n## Steps\\n\\n…", "revision": 4}.',
     inputSchema: {
       type: "object",
       properties: {
         artifact,
-        markdown: { type: "string", description: "The document's whole new text, in Markdown." },
+        markdown: { type: "string", description: "The document's whole new text, in Markdown, without its name as a heading, as the name already stands above the text." },
         revision: { type: "integer", description: "The revision read_artifact gave. Optional." },
       },
       required: ["artifact", "markdown"],

@@ -1,4 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
+import { sentLine } from "../../../../packages/web/src/phoneWords";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
@@ -274,7 +275,7 @@ function Mine({ text }: { text: string }) {
 const Item = memo(function Item({ item }: { item: Shown }) {
   switch (item.kind) {
     case "user":
-      if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
+      if (item.fromCatervas || item.automatic) return <Line>{sentLine(item.fromCatervas)}</Line>;
       return <Mine text={`${item.text}${item.files?.map((file) => `\n${file.name}`).join("") ?? ""}`} />;
     case "assistant":
       return (

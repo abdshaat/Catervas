@@ -25,6 +25,21 @@ export interface ConversationOverview {
   pagesRead: number;
   /** The skills the agent loaded, by name. */
   skills: string[];
+  /**
+   * What the commands of the conversation show of code work: that it began a branch, and how the last run of the tests
+   * ended. "ran" does not say that they passed: a command such as "npm test | tail" hides that. Left out when neither was seen.
+   */
+  work?: { branch?: true; tests?: "ran" | "failed" };
+}
+
+const BRANCH = /^git (?:-[cC] \S+ )*(?:worktree add|checkout (?:\S+ )?-[bB]|switch (?:\S+ )?(?:-[cC]|--create))(?= )/;
+const RUNS_TESTS =
+  /^(?:(?:npx|pnpm exec|yarn|bunx) )?(?:vitest|jest|mocha|playwright test|pytest|rspec|phpunit)(?= |$)|^(?:npm|pnpm|yarn|bun) (?:(?:-\S+|--(?:filter|prefix|dir) \S+) )*(?:run )?(?:t|test)(?::\S+)?(?= |$)|^python3? -m (?:pytest|unittest)(?= |$)|^node (?:-\S+ )*--test(?= |$)|^(?:go|cargo|mvn|gradle|\.\/gradlew|dotnet|swift|mix|deno|make) test(?= |$)/;
+
+/** What one command did for code work, by each command in its line. */
+function codeWork(line: string): { branch: boolean; tests: boolean } {
+  const commands = line.replace(/"[^"]*"|'[^']*'/g, "x").split(/&&|\|\||[;|\n]/).map((each) => each.trim().replace(/^(?:\w+=\S* )+/, "").replace(/\s+/g, " "));
+  return { branch: commands.some((each) => BRANCH.test(each)), tests: commands.some((each) => RUNS_TESTS.test(each)) };
 }
 
 /** Catervas's own connectors, which are how agents reach Catervas and are not counted as connectors used. */
@@ -95,8 +110,15 @@ export class OverviewReader {
     const skills = new Set<string>();
     let searches = 0;
     let pagesRead = 0;
+    const work: NonNullable<ConversationOverview["work"]> = {};
     // A call is counted by the name it ended with, which says more than the one it began with.
     for (const tool of this.tools.values()) {
+      if (tool.kind === "execute" && (tool.status === "ok" || tool.status === "failed")) {
+        const given = (tool.input as { command?: unknown } | null | undefined)?.command;
+        const did = codeWork(typeof given === "string" ? given : tool.name);
+        if (did.branch && tool.status === "ok") work.branch = true;
+        if (did.tests) work.tests = tool.status === "ok" ? "ran" : "failed";
+      }
       if (tool.status === "failed") continue;
       const use = toolUse(tool.name, tool.kind);
       if (!use) continue;
@@ -105,7 +127,7 @@ export class OverviewReader {
       else if ("skill" in use) skills.add(use.skill);
       else connectors.add(use.connector);
     }
-    return { outputs: [...this.outputs.values()].reverse(), uploads: [...this.uploads, ...this.lastUploads()], connectors: [...connectors], searches, pagesRead, skills: [...skills] };
+    return { outputs: [...this.outputs.values()].reverse(), uploads: [...this.uploads, ...this.lastUploads()], connectors: [...connectors], searches, pagesRead, skills: [...skills], ...(Object.keys(work).length > 0 && { work }) };
   }
 
   private lastUploads(): string[] {

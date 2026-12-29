@@ -41,6 +41,10 @@ describe("the pages of the Artifacts place", () => {
     expect(changedByWords(page("x", "X", 1, { updatedByPerson: { id: "owner", name: "Owner" } }), agents)).toBe("You");
     expect(changedByWords(page("x", "X", 1, { updatedBy: "ag_gone" }), agents)).toBe("An agent");
   });
+
+  it("names the agent, because a page keeps the name of the agent that changed it", () => {
+    expect(changedByWords(page("x", "X", 1, { updatedBy: "Baker" }), agents)).toBe("Baker");
+  });
 });
 
 // The Artifacts place (19 December 2026): the pages and the design systems of a workspace on one screen.

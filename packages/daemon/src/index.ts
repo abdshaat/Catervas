@@ -54,6 +54,7 @@ export type {
   PendingPermission,
   SessionView,
   WorkspaceSpending,
+  HandedWork,
   WorkspaceThread,
 } from "./manager.js";
 export type { DeviceNews, PhoneView, PhonesView } from "./phones/phones.js";
