@@ -1040,13 +1040,17 @@ async function runPrompt(sessionId, text) {
       say(sessionId, "ran it");
       return "end_turn";
     }
+    // `tool-asks <command>` asks for that command, as Claude Code does: the command is the title and goes with the question.
+    case "tool-asks":
     case "tool":
     case "tool-long":
     case "longtool": {
       const toolCallId = `call-${Date.now()}`;
       const kind = command === "tool" ? (rest[0] ?? "execute") : "execute";
-      const title =
-        command === "tool"
+      const asked = command === "tool-asks" ? rest.join(" ") : null;
+      const title = asked !== null
+        ? asked
+        : command === "tool"
           ? "run ls"
           : command === "tool-long"
             ? "run mkdir -p reports && echo 'May sales 410' > reports/may.txt && cat reports/may.txt"
@@ -1057,7 +1061,7 @@ async function runPrompt(sessionId, text) {
         title,
         kind,
         status: "pending",
-        rawInput: { command: "ls" },
+        rawInput: { command: asked ?? "ls" },
       });
       if ((modes.get(sessionId) ?? "auto") === "auto") {
         update(sessionId, {
@@ -1071,9 +1075,9 @@ async function runPrompt(sessionId, text) {
       }
       const answer = await ask("session/request_permission", {
         sessionId,
-        toolCall: { toolCallId, title, kind },
+        toolCall: { toolCallId, title, kind, ...(asked !== null && { rawInput: { command: asked } }) },
         options: [
-          ...(command === "tool-long"
+          ...(command === "tool-long" || asked !== null
             ? [
                 {
                   optionId: "allow-always",
