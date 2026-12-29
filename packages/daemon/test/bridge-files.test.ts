@@ -183,8 +183,8 @@ describe("files through Discord", () => {
   });
 
   it("answers a refused file with the chat's sentence", async () => {
-    const answer = await discord.say(THREAD, "", "owner", [{ name: "archive.zip", bytes: samples.docx() }]);
-    expect(answer).toMatch(/"archive\.zip" was not passed on\. Catervas accepts PDF, Word, Excel and PowerPoint files/);
+    const answer = await discord.say(THREAD, "", "owner", [{ name: "archive.rar", bytes: samples.docx() }]);
+    expect(answer).toMatch(/"archive\.rar" was not passed on\. Catervas accepts PDF, Word, Excel and PowerPoint files/);
   });
 
   it("says where to download the agent's file when the bot may not attach files", async () => {

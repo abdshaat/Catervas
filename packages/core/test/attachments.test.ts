@@ -16,8 +16,8 @@ import {
 import { join, samples, zipOf } from "./samples.js";
 
 describe("the kinds of file a message can carry", () => {
-  it("are the seventeen the design names and ten kinds of video, each in a group", () => {
-    expect(ACCEPTED_ATTACHMENTS.map((each) => each.extension).sort()).toEqual(
+  it("are the seventeen the design names, ten kinds of video, archives and code, each in a group", () => {
+    expect(ACCEPTED_ATTACHMENTS.filter((each) => (each.group as string) !== "code" && (each.group as string) !== "archive").map((each) => each.extension).sort()).toEqual(
       [".pdf", ".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt", ".csv", ".tsv", ".txt", ".md", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif",
         ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".3gp"].sort(),
     );
@@ -35,7 +35,9 @@ describe("the kinds of file a message can carry", () => {
     expect(attachmentProblem("notes.md", 10)).toBeNull();
     expect(attachmentProblem("NOTES.MD", 10)).toBeNull();
     expect(attachmentProblem("setup.exe", 10)).toBe(wrongKindSentence());
-    expect(attachmentProblem("archive.zip", 10)).toBe(wrongKindSentence());
+    expect(attachmentProblem("archive.rar", 10)).toBe(wrongKindSentence());
+    // A drawing can hold a script, and a script of Windows runs with one press.
+    for (const name of ["drawing.svg", "setup.bat", "setup.ps1"]) expect(attachmentProblem(name, 10)).toBe(wrongKindSentence());
     expect(attachmentProblem("song.mp3", 10)).toBe(wrongKindSentence());
     expect(attachmentProblem(".md", 10)).not.toBeNull();
   });
@@ -67,6 +69,30 @@ describe("the kinds of file a message can carry", () => {
 
   it("can be held to a smaller limit, for a way in that carries less", () => {
     expect(attachmentProblem("a.mp4", MAX_ATTACHMENT_BYTES + 1, MAX_ATTACHMENT_BYTES)).toContain("larger than 20 MB");
+  });
+});
+
+describe("code files and archives (user test, December 2026)", () => {
+  it("can be attached, as text that the agent reads", () => {
+    for (const name of ["app.js", "app.ts", "view.tsx", "main.py", "page.html", "style.css", "server.log", "config.yml", "config.yaml", "query.sql", "run.sh", "Main.java", "main.go", "lib.rs", "data.xml", "settings.toml"]) {
+      expect([name, attachmentBytesProblem(name, samples.text("one line\n"))]).toEqual([name, null]);
+      expect([name, attachmentKind(name)?.group]).toEqual([name, "code"]);
+      // The browser is told that it is plain text, so that no page of a file runs.
+      expect([name, attachmentKind(name)?.type]).toEqual([name, "text/plain"]);
+    }
+    expect(attachmentBytesProblem("app.js", samples.program())).toContain("not a");
+  });
+
+  it("takes a whole zip archive, and nothing that only has its name", () => {
+    expect(attachmentBytesProblem("site.zip", zipOf({ "index.html": "<p>hi</p>" }))).toBeNull();
+    expect(attachmentKind("site.zip")?.group).toBe("archive");
+    expect(attachmentBytesProblem("site.zip", samples.program())).toContain("not a zip archive");
+    expect(attachmentBytesProblem("site.zip", zipOf({ "index.html": "<p>hi</p>" }).subarray(0, 40))).toContain("not a zip archive");
+  });
+
+  it("are named where Catervas says what it accepts", () => {
+    expect(wrongKindSentence()).toMatch(/code/);
+    expect(wrongKindSentence()).toMatch(/\.zip/);
   });
 });
 

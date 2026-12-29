@@ -59,6 +59,7 @@ export type {
 } from "./manager.js";
 export type { DeviceNews, PhoneView, PhonesView } from "./phones/phones.js";
 export type { WorkspaceNotice } from "./store-workspace.js";
+export type { WaitingMessageView } from "./waiting-messages.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export type { SkillCatalogEntry } from "./catalog.js";
 export { ECOSYSTEMS, type Ecosystem } from "./ecosystems.js";

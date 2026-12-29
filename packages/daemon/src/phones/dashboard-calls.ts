@@ -69,7 +69,7 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
       const said = (result.body as { error?: unknown } | null)?.error;
       const error =
         // About the person's own file, choice or message, such as that a file is too large. These name nothing of this computer.
-        typeof said === "string" && ((result.status < 500 && /\/(uploads\/[^/]+|choice)$/.test(path)) || (result.status === 400 && /\/(prompt|steer)$/.test(path)))
+        typeof said === "string" && ((result.status < 500 && /\/(uploads\/[^/]+|choice|take-back)$/.test(path)) || (result.status === 400 && /\/(prompt|steer)$/.test(path)))
           ? said
           : result.status === 404
           ? "This thread or action no longer exists. Open the thread again."

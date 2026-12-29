@@ -1,8 +1,9 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isCommandText } from "@catervas/core";
+import type { PhoneWaiting } from "@catervas/remote";
 import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown, type ToolItem, sentLine } from "../phoneWords";
+import { answeredWords, askedSteps, didNotWork, saidWords, sentLine, stepsWords, waitsFor, withSteps, type Shown, type ToolItem } from "../phoneWords";
 import { Approval, AskCard, Questions } from "./asked";
 import { fits, giveBack, hasKeyboard, MessageBox, useDraft } from "./composer";
 import { useAway, useDeskOf, useShared } from "./context";
@@ -10,7 +11,7 @@ import { chatKey, useDesk } from "./desk";
 import { Away, AwayNote, Bar, Connection, Problem } from "./frame";
 import { AboutSheet, ChangesSheet, GivenFile, SentFile, StepSheet } from "./look";
 import { useMenu, type MenuItem } from "./menu";
-import { AgentCato, Calm, Copy, Done, Dot, Icon, IconButton, Spinner } from "./parts";
+import { AgentCato, Button, Calm, Copy, Done, Dot, Icon, IconButton, Spinner } from "./parts";
 import { nowLine, stepLine, type StepLine as OneLine } from "../phoneSteps";
 import { changedNames, clockWords, tookWords, withEnds, type TurnEnd } from "./reading";
 import { open, push, topOf } from "./route";
@@ -102,6 +103,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
   const asks = permissions.length + questions.length;
+  const waiting = agent?.waitingMessages?.filter((each) => each.sessionId === session) ?? [];
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
 
@@ -190,6 +192,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
               </AskCard>
             ))}
             {works && asks === 0 && <Works agentId={agentId} waitsFor={online ? null : computer} now={now ? nowLine(now) : writes ? WRITES : null} since={busy ? began : undefined} />}
+            {waiting.length > 0 && <WaitingMessages agentId={agentId} session={session} messages={waiting} why={waitsFor(agent, session)} can={online} />}
           </div>
           <div ref={room} aria-hidden />
         </div>
@@ -585,6 +588,46 @@ export function Leaving({ text, files }: { text: string; files: BoxFile[] }) {
       )}
       {text !== "" && <Mine text={text} />}
     </>
+  );
+}
+
+/** What the person wrote while the agent worked. The computer keeps it and sends it when the agent is free. */
+function WaitingMessages({ agentId, session, messages, why, can }: { agentId: string; session: string; messages: PhoneWaiting[]; why: string; /** Whether the computer can be asked now. */ can: boolean }) {
+  const desk = useDeskOf();
+  const [asked, setAsked] = useState<string | null>(null);
+  const takeBack = async (id: string) => {
+    setAsked(id);
+    await desk.takeBackWaiting(agentId, session, id);
+    setAsked(null);
+  };
+  return (
+    <section className="d-waiting" aria-label="Messages waiting to be sent">
+      {messages.map((message) => (
+        <div key={message.id}>
+          {message.files.length > 0 && (
+            <div className="d-sent-files">
+              {message.files.map((file, index) => (
+                <span key={index} className="d-sent-file">
+                  <Icon name="file" />
+                  <span>
+                    <strong>{file.name}</strong>
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+          {message.text !== "" && <Mine text={message.text} />}
+          <p>
+            <span>{message.sending ? "Sending…" : (message.problem ?? why)}</span>
+            {!message.sending && (
+              <Button kind="quiet" disabled={!can || asked !== null} onClick={() => void takeBack(message.id)}>
+                Take back
+              </Button>
+            )}
+          </p>
+        </div>
+      ))}
+    </section>
   );
 }
 

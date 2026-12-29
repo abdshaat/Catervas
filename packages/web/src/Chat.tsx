@@ -10,7 +10,7 @@ import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_SOURCE_INFO } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_SOURCE_INFO } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
 import { FileChanges } from "./FileChanges";
@@ -49,6 +49,8 @@ import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { firstMessage, keepFirstMessage } from "./firstMessage";
 import { store, useCatervas } from "./store";
+import { waitsFor } from "./phoneWords";
+import type { WaitingCard } from "./waitingLogic";
 import { choiceWarning, NEVER_ASKS } from "./modeWords";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
@@ -1018,7 +1020,10 @@ export function Permission({
  * model and the effort are what new threads open with.
  */
 function ConversationChoices({ agent, session }: { agent: AgentView; session: SessionView | null }) {
-  const held = useCatervas().heldChoices[chatDraftKey(agent.id, session?.id ?? null)];
+  const held = [
+    ...(agent.waitingMessages ?? []).flatMap((message) => (message.sessionId === session?.id ? message.choices : [])),
+    ...(useCatervas().heldChoices[chatDraftKey(agent.id, session?.id ?? null)] ?? []).map((each) => ({ option: each.route.option, value: each.value })),
+  ];
   const next = store.nextModeOf(agent.id, session?.id ?? null);
   // An agent that opened no thread yet has said nothing of its modes, and the first message is the one that needs them.
   const unknown = agent.state === "running" && agent.options.length === 0;
@@ -1049,7 +1054,7 @@ function ConversationChoices({ agent, session }: { agent: AgentView; session: Se
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {/* The name and the choice are one control: the whole of it lights up on hover and focus. */}
         {shown.map((option) => {
-          const pending = held?.find(each => each.route.option === option.id);
+          const pending = held.findLast((each) => each.option === option.id);
           return (
             <Chooser
               key={option.id}
@@ -1087,13 +1092,18 @@ function SentFiles({ files }: { files?: NotedAttachment[] }) {
   );
 }
 
-function ModelPause({ agent, session, cancel }: { agent: AgentView; session: SessionView; cancel: () => void }) {
+/**
+ * The program answered with another model than the one chosen, or did not say which one it uses, so the person chooses
+ * before the thread goes on. The reply that shows it is there already: only a message that waits for the choice is held.
+ */
+function ModelPause({ agent, session, waits, onTakeBack }: { agent: AgentView; session: SessionView; waits: boolean; onTakeBack: () => void }) {
   const [pending, setPending] = useState(false);
   const pause = session.modelPause!;
   const choices = (session.options ?? agent.options).find(option => option.id === pause.option)?.choices ?? [];
-  const choice = (value?: string) => choices.find(item => item.value === value);
-  const requested = choice(pause.wanted);
-  const reported = choice(pause.reported);
+  const nameOf = (value: string) => choices.find(item => item.value === value)?.name ?? value;
+  const offered = [pause.wanted, pause.reported, "default"].flatMap((value) => choices.filter((item) => item.value === value));
+  // One of them is nearly always on the list. Where none is, the person chooses from the whole list.
+  const ways = offered.length > 0 ? [...new Set(offered)] : choices;
   const disabled = pending || session.status === "working" || session.status === "waiting";
   const choose = async (value: string) => {
     setPending(true);
@@ -1103,15 +1113,19 @@ function ModelPause({ agent, session, cancel }: { agent: AgentView; session: Ses
   const button = "rounded-lg bg-active px-3 py-1.5 hover:text-ink disabled:opacity-50";
   return (
     <aside role="alert" className="mb-2 rounded-xl border border-line p-3 text-[13px] text-ink-2 [overflow-wrap:anywhere]">
-      <strong className="text-ink">Message paused</strong>
-      <p className="my-1">{pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
-        "The program did not confirm the model. Choose a model to continue."}</p>
+      <strong className="text-ink">{waits ? "Message paused" : pause.reported ? `${agent.name} used another model` : "Choose a model"}</strong>
+      <p className="my-1">
+        {pause.reported && pause.wanted ? `You chose ${nameOf(pause.wanted)}, but the program reported ${nameOf(pause.reported)}.` :
+          pause.reported ? `The program reported ${nameOf(pause.reported)}.` : "The program did not confirm the model of this thread."}{" "}
+        {waits ? "Your message goes when you choose the model." : "Choose the model for your next message."}
+      </p>
       <div className="flex flex-wrap gap-2">
-        {requested && <button className={button} disabled={disabled} onClick={() => void choose(requested.value)}>
-          Retry {requested.name}
-        </button>}
-        {reported && reported.value !== requested?.value && <button className={button} disabled={disabled} onClick={() => void choose(reported.value)}>Use {reported.name}</button>}
-        <button className={button} disabled={pending} onClick={cancel}>Cancel</button>
+        {ways.map((item) => (
+          <button key={item.value} className={button} disabled={disabled} onClick={() => void choose(item.value)}>
+            {item.value === "default" ? "Let the program choose" : `Use ${item.name}`}
+          </button>
+        ))}
+        {waits && <button className={button} disabled={pending} onClick={onTakeBack}>Take the message back</button>}
       </div>
     </aside>
   );
@@ -1195,7 +1209,8 @@ function Composer({
   const later = busy && sessionId !== null && awake;
   // A message waits for its files to reach Catervas before it can go.
   const canSend = !session?.modelPause && writable && (text.trim() !== "" || attached.length > 0) && (allUploaded(attached) || isCommandText(text));
-  const waiting = useCatervas().waiting[`${agent.id} ${sessionId}`] ?? [];
+  useCatervas();
+  const waiting = sessionId === null ? [] : store.waitingIn(agent.id, sessionId);
   const box = useRef<HTMLTextAreaElement>(null);
   // Opening an agent puts the keyboard in its message box, when there is a mouse. On a touch
   // screen it is left alone, so that the on-screen keyboard does not cover the page.
@@ -1221,16 +1236,38 @@ function Composer({
   });
 
   // While the agent works, a message can also go into its work now, where its program reads one at its next pause.
-  // A message with files always waits for the end, because only an ordinary message carries files. So does a command,
-  // which the program reads only at the start of a reply.
-  const canSteerNow = later && agent.canSteer === true && canSend && attached.length === 0 && text.trim() !== "" && !isCommandText(text);
+  // A command always waits for the end, because the program reads it only at the start of a reply.
+  const canSteerNow = later && agent.canSteer === true && canSend && !isCommandText(text);
 
   function steerNow() {
     if (!canSteerNow || sessionId === null) return;
     const message = text.trim();
+    const files = attached;
     setText("");
+    if (files.length > 0) setAttached([]);
     onRefusal(null);
-    void store.steer(agent.id, sessionId, message);
+    void store.steer(agent.id, sessionId, message, files);
+  }
+
+  // The thread that the box shows now, because the answer to `changeAgain` comes a moment later.
+  const boxFor = useRef<string | null>(draftKey);
+  useEffect(() => {
+    boxFor.current = draftKey;
+    return () => { boxFor.current = null; };
+  }, [draftKey]);
+
+  /** Put a waiting message back in the box of its thread, with its files. */
+  async function changeAgain(id: string) {
+    if (sessionId === null) return;
+    const taken = await store.takeBack(agent.id, sessionId, id);
+    if (taken === null) return;
+    if (boxFor.current !== draftKey) {
+      keepChatDraft(draftKey, afterFailedSend(taken.text, readChatDraft(draftKey) ?? ""));
+      return;
+    }
+    setText((current) => afterFailedSend(taken.text, current));
+    if (taken.attachments.length > 0) setAttached((current) => (current.length > 0 ? current : taken.attachments));
+    requestAnimationFrame(() => box.current?.focus());
   }
 
   function send(message: string) {
@@ -1318,9 +1355,12 @@ function Composer({
 
   return (
     <div>
-      {session?.modelPause && <ModelPause agent={agent} session={session} cancel={() => {
-        for (const message of waiting) store.unwait(agent.id, session.id, message.id);
+      {session?.modelPause && <ModelPause agent={agent} session={session} waits={waiting.length > 0} onTakeBack={() => {
         store.dismissProblem();
+        void (async () => {
+          // The last one first, so that the box has them in the order in which they were written.
+          for (const message of [...waiting].reverse()) await changeAgain(message.id);
+        })();
       }} />}
       {/* Above the box, not below it: the box sits at the bottom of the window, so a
           line below it would push the microphone out from under the pointer. */}
@@ -1341,19 +1381,17 @@ function Composer({
         <WaitingList
           agentName={agent.name}
           messages={waiting}
-          local={store.isLocal(sessionId)}
-          asleep={!awake}
-          failed={agent.state === "error"}
-          canSteer={later && agent.canSteer === true}
+          why={
+            store.isLocal(sessionId) ? "Waiting for the new thread"
+            : session?.modelPause ? "Waiting for you to choose the model"
+            : agent.state === "error" ? `${agent.name} did not start. This waits until it does`
+            : waitsFor(agent, sessionId)
+          }
+          busy={later}
+          canSteer={agent.canSteer === true && !session?.modelPause}
           onSteer={(id) => store.steerWaiting(agent.id, sessionId, id)}
-          onRemove={(id) => store.unwait(agent.id, sessionId, id)}
-          onEdit={(id) => {
-            const taken = store.unwait(agent.id, sessionId, id);
-            if (taken === null) return;
-            setText((current) => afterFailedSend(taken.text, current));
-            if (taken.attachments) setAttached((current) => (current.length > 0 ? current : taken.attachments!));
-            requestAnimationFrame(() => box.current?.focus());
-          }}
+          onRemove={(id) => void store.takeBack(agent.id, sessionId, id)}
+          onEdit={(id) => void changeAgain(id)}
         />
       )}
       {slash.answer}
@@ -1410,7 +1448,7 @@ function Composer({
             !writable
               ? `${agent.name} only runs jobs, so it wakes up for its jobs, not for a message`
               : awake
-              ? later
+              ? later && attached.length === 0
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
                   : `Write your next message. It is sent when ${agent.name} has finished…`
@@ -1480,78 +1518,75 @@ function Composer({
 }
 
 /**
- * Messages written while the agent was busy, above the message box. They are
- * sent in this order, each once the agent has finished with the one before.
- * Each can be taken back into the box to change it, or removed.
+ * Messages written while the agent was busy, above the message box. Catervas sends them in this order, each once the
+ * agent has finished with the one before. Each can be taken back into the box to change it, or removed.
  */
 function WaitingList({
-  local,
-  asleep,
-  failed,
   agentName,
   messages,
+  why,
+  busy,
   canSteer,
   onSteer,
   onRemove,
   onEdit,
 }: {
   agentName: string;
-  local: boolean;
-  /** Whether the agent is not running yet, so that the messages wait for it to wake up. */
-  asleep: boolean;
-  /** Whether its last start failed, so that nothing brings it up by itself. */
-  failed: boolean;
-  messages: { id: number; text: string; attachments?: unknown[] }[];
-  /** Whether a message can go into the agent's work now, where its program reads one at its next pause. */
+  messages: WaitingCard[];
+  /** What they wait for. */
+  why: string;
+  /** Whether the agent works in this thread. */
+  busy: boolean;
+  /** Whether its program reads a message in the middle of its work. */
   canSteer: boolean;
-  onSteer: (id: number) => void;
-  onRemove: (id: number) => void;
-  onEdit: (id: number) => void;
+  onSteer: (id: string) => void;
+  onRemove: (id: string) => void;
+  onEdit: (id: string) => void;
 }) {
+  const round = "shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink";
   return (
     <section aria-label="Messages waiting to be sent" className="mb-2 space-y-1">
-      <p className="px-1.5 text-[12px] text-ink-3">
-        {local ? "Waiting for the new thread" : failed ? `${agentName} did not start. This waits until it does` : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
-      </p>
+      {!(messages[0]!.problem !== null && !busy) && <p className="px-1.5 text-[12px] text-ink-3">{why}</p>}
       <ul className="space-y-1">
-        {messages.map((message) => (
-          <li
-            key={message.id}
-            className="panel flex items-start gap-2 px-3 py-1.5 text-[13px] text-ink-2"
-          >
-            <span className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap break-words">{message.text}</span>
-            {/* A message with files waits for the end, and so does a command: the program reads neither during its work. */}
-            {canSteer && (message.attachments?.length ?? 0) === 0 && message.text.trim() !== "" && !isCommandText(message.text) && (
-              <button
-                type="button"
-                className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-                aria-label="Send this message now"
-                title={`Send it into ${agentName}'s work now. ${agentName} reads it at its next pause and goes on without stopping.`}
-                onClick={() => onSteer(message.id)}
-              >
-                <CornerDownRight size={13} aria-hidden />
-              </button>
-            )}
-            <button
-              type="button"
-              className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-              aria-label="Change this message"
-              title="Put it back in the message box to change it"
-              onClick={() => onEdit(message.id)}
-            >
-              <Pencil size={13} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-              aria-label="Remove this message"
-              title="Remove it, so it is not sent"
-              onClick={() => onRemove(message.id)}
-            >
-              <X size={13} aria-hidden />
-            </button>
-          </li>
-        ))}
+        {messages.map((message) => {
+          const command = isCommandText(message.text);
+          return (
+            <li key={message.id} className="panel flex items-start gap-2 px-3 py-1.5 text-[13px] text-ink-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                {message.text.trim() !== "" && <p className="line-clamp-2 whitespace-pre-wrap break-words"><TypedWords text={message.text} /></p>}
+                {message.files.length > 0 && (
+                  <ul aria-label="Files of this message" className="flex flex-wrap gap-1.5">
+                    {message.files.map((file, index) => <FileChip key={index} name={file.name} size={attachmentSize(file.bytes)} group={file.group} />)}
+                  </ul>
+                )}
+                {message.problem !== null ? <p className="text-[12px] text-wait-ink">{message.problem}</p>
+                  : busy && command ? <p className="text-[12px] text-ink-3">A command starts when the work has ended.</p>
+                  : busy && !canSteer && <p className="text-[12px] text-ink-3">{agentName} reads no message in the middle of its work.</p>}
+              </div>
+              {message.sending ? <span className="shrink-0 text-[12px] text-ink-3">Sending…</span> : (
+                <>
+                  {(busy ? canSteer && !command : message.problem !== null) && (
+                    <button
+                      type="button"
+                      className={round}
+                      aria-label="Send this message now"
+                      title={busy ? `Send it into ${agentName}'s work now. ${agentName} reads it at its next pause and goes on without stopping.` : "Send it now"}
+                      onClick={() => onSteer(message.id)}
+                    >
+                      <CornerDownRight size={13} aria-hidden />
+                    </button>
+                  )}
+                  <button type="button" className={round} aria-label="Change this message" title="Put it back in the message box to change it" onClick={() => onEdit(message.id)}>
+                    <Pencil size={13} aria-hidden />
+                  </button>
+                  <button type="button" className={round} aria-label="Remove this message" title="Remove it, so it is not sent" onClick={() => onRemove(message.id)}>
+                    <X size={13} aria-hidden />
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

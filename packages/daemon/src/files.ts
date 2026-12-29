@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { imageSize } from "image-size";
-import { DEFAULT_OWNER, fileKind, withArticle, wrongKindSentence } from "@catervas/core";
+import { DEFAULT_OWNER, canBeGiven, fileKind, givenKindsSentence, withArticle } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { ProjectFolder } from "./project-folder.js";
@@ -195,10 +195,11 @@ export class WorkspaceFiles {
   async give(groupId: string, name: string, bytes: Uint8Array, addedBy: string | null): Promise<WorkspaceFileSummary> {
     if (bytes.length > MAX_FILE_BYTES) throw tooLargeToGive();
     if (bytes.length === 0) throw new CatervasError(400, `"${name}" is empty. Give the person a file that holds what they asked for.`);
-    const found = fileKind(name, bytes);
+    const kind = fileKind(name, bytes);
+    const found = kind.problem === null && !canBeGiven(kind.kind) ? ({ problem: "unknown", kind: null } as const) : kind;
     switch (found.problem) {
       case "unknown":
-        throw new CatervasError(415, `"${name}" is not a kind of file Catervas can give to the person. ${wrongKindSentence()} Save the result as one of those, or tell the person where the file is in your project folder.`);
+        throw new CatervasError(415, `"${name}" is not a kind of file Catervas can give to the person. ${givenKindsSentence()} Save the result as one of those, or tell the person where the file is in your project folder.`);
       case "macros":
         throw new CatervasError(415, `"${name}" can hold macros, which are small programs inside a file, and Catervas does not give those to the person. Save it as ${found.instead} without macros, and give that.`);
       case "not-that-kind":

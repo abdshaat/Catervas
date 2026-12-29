@@ -181,5 +181,5 @@ Only an agent with [Can make agents](/guide/first-agent#let-an-agent-make-other-
 | Tool | What it does |
 | --- | --- |
 | `read_agents` | Lists the agents of the workspace, with the program, the state and the purpose of each. It reads one agent in full, and it tells which requests still wait for the person. |
-| `find_agent_parts` | Finds the installed programs with their known models, the ecosystems, and the skills that fit given words. |
-| `save_agent` | Makes an agent for one job, or changes one that was made this way. It sets the role, the ecosystem, the skills, the connectors, a loop, the model, the effort, the kinds of tools that the agent goes without, and the approvals. Catervas asks the person first, except when the calling agent has full access. |
+| `find_agent_parts` | Finds the installed programs with their known models, the ready-made sets, and the skills that fit given words. |
+| `save_agent` | Makes an agent for one job, or changes one that was made this way. It sets the role, the ready-made set, the skills, the connectors, a loop, the model, the effort, the kinds of tools that the agent goes without, and the approvals. Catervas asks the person first, except when the calling agent has full access. |

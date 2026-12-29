@@ -30,6 +30,11 @@ describe("the commands on offer", () => {
     expect(new Set(names(offered)).size).toBe(offered.length);
   });
 
+  it("says that a mode is for this thread only", () => {
+    const offered = menuCommands(claude, everything);
+    for (const name of ["permissions", "plan"]) expect(one(offered, name).description, name).toMatch(/in this thread/);
+  });
+
   it("leaves /status and /plan to Codex, which lists them", () => {
     const offered = menuCommands(codex, everything);
     expect(one(offered, "status").own).toBeNull();
@@ -57,13 +62,39 @@ describe("the commands on offer", () => {
     expect(offered).toContain("resume");
   });
 
-  it("sets commands, skills and connectors apart", () => {
+  it("sets the commands of Catervas, those of the program, skills and connectors apart", () => {
     const offered = menuCommands([...claude, command("$imagegen")], everything);
-    expect(one(offered, "compact").group).toBe("Commands");
+    expect(one(offered, "new").group).toBe("Catervas");
+    expect(one(offered, "model").group).toBe("Catervas");
+    expect(one(offered, "compact").group).toBe("Program");
     expect(one(offered, "code-review").group).toBe("Skills");
     expect(one(offered, "$imagegen").group).toBe("Skills");
     expect(one(offered, "$imagegen").text).toBe("$imagegen");
     expect(one(offered, "mcp:notes:summary").group).toBe("Connectors");
+  });
+});
+
+describe("the words beside a command of the program", () => {
+  // As Claude Code 2.1 gives them, in the words of its makers.
+  const own = [
+    command("mcp", "Manage MCP servers", "[enable|disable|reconnect] [server]"),
+    command("reload-skills", "Rescan skill directories and pick up new or changed SKILL.md files without restarting"),
+    command("remote-control", "Connect this terminal session to claude.ai/code"),
+    command("plugin", "Manage Claude Code plugins"),
+    command("autocompact", "Configure the auto-compact window size"),
+    command("something-new", "What its maker wrote"),
+  ];
+
+  it("are plain for the commands that Catervas knows, and its maker's for the others", () => {
+    const offered = menuCommands(own, everything);
+    for (const { name, description } of own.slice(0, 5)) {
+      const said = one(offered, name).description;
+      expect(said, name).not.toBe(description);
+      expect(said, name).not.toMatch(/MCP|SKILL\.md|terminal session|window size/);
+      // It fits on one line of the menu.
+      expect(said.length, name).toBeLessThanOrEqual(80);
+    }
+    expect(one(offered, "something-new").description).toBe("What its maker wrote");
   });
 });
 
@@ -104,9 +135,11 @@ describe("finding a command", () => {
   it("shows every command for a bare slash, in groups, with the most used first in each", () => {
     const shown = matchCommands(offered, "", { context: 3, "code-review": 1 });
     expect(shown).toHaveLength(offered.length);
-    expect(shown[0]!.name).toBe("context");
+    // What Catervas runs itself stands first, then the program's own, the most used of them first.
+    expect(shown[0]!.group).toBe("Catervas");
+    expect(shown.find((each) => each.group === "Program")!.name).toBe("context");
     const groups = shown.map((each) => each.group);
-    expect(groups).toEqual([...groups].sort((a, b) => ["Commands", "Skills", "Connectors"].indexOf(a) - ["Commands", "Skills", "Connectors"].indexOf(b)));
+    expect(groups).toEqual([...groups].sort((a, b) => ["Catervas", "Program", "Skills", "Connectors"].indexOf(a) - ["Catervas", "Program", "Skills", "Connectors"].indexOf(b)));
     expect(shown.find((each) => each.group === "Skills")!.name).toBe("code-review");
   });
 });

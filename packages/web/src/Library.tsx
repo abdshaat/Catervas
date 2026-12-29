@@ -7,10 +7,11 @@ import type {
   SkillCatalogEntry,
   SkillInfo,
 } from "@catervas/daemon";
-import { AgentMark, Directory, EcosystemsSection, ItemDialog, ListRow, Modal, Shelf } from "./Directory";
+import { AgentMark, Directory, EcosystemsSection, ItemDialog, ListRow, Shelf } from "./Directory";
 import { directoryItems } from "./directoryLogic";
+import { NewSkill } from "./NewSkill";
 import { store } from "./store";
-import { Button, ConfirmButton, FIELD, PageHeader } from "./ui";
+import { Button, ConfirmButton, PageHeader } from "./ui";
 
 /** One skill on the shelf, as the page lists it. */
 interface ShelfEntry {
@@ -58,13 +59,10 @@ export function Library({
   const recipients = everyone.filter((one) => workspaceTargets.has(one.id));
   const holders = (entry: ShelfEntry) => recipients.filter((one) => one.skills.includes(entry.name));
 
-  const mine: ShelfEntry[] = skills.map((skill) => ({
-    name: skill.name,
-    title: skillCatalog.find((entry) => entry.name === skill.name)?.title ?? skill.name,
-    readyMade: skillCatalog.some((entry) => entry.name === skill.name),
-    description: skill.description,
-    by: skill.by,
-  }));
+  const mine: ShelfEntry[] = skills.map((skill) => {
+    const known = skillCatalog.find((entry) => entry.name === skill.name);
+    return { name: skill.name, title: known?.title ?? skill.name, readyMade: known !== undefined, description: known?.about ?? skill.description, by: skill.by };
+  });
   // A skill opens on the same card as in every other list, read from the shelf.
   const managed = mine.some((entry) => entry.name === managing) ? directoryItems({ skillCatalog, skills }).find((item) => item.name === managing) : undefined;
 
@@ -151,13 +149,7 @@ export function Library({
         />
       </div>
       {adding && (
-        <Modal label="Write a skill" onClose={() => setAdding(false)}>
-          <h2 className="pr-8 text-[16px] font-semibold">Write a skill</h2>
-          <p className="mt-1 pr-8 text-[13px] text-ink-2">Instructions an agent reads when a task needs them.</p>
-          <div className="mt-4">
-            <NewSkill onClose={() => setAdding(false)} />
-          </div>
-        </Modal>
+        <NewSkill intro="Instructions an agent reads when a task needs them." onClose={() => setAdding(false)} />
       )}
       {managed && (
         <ItemDialog
@@ -197,103 +189,5 @@ function SkillMark() {
     >
       <SkillsSymbol size={36 * 0.6} />
     </span>
-  );
-}
-
-function Field({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label htmlFor={id} className="text-[13px] font-medium">
-        {label}
-      </label>
-      {hint && <p className="text-[12px] text-ink-2">{hint}</p>}
-      <div className="mt-1">{children}</div>
-    </div>
-  );
-}
-
-function NewSkill({ onClose }: { onClose: () => void }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [body, setBody] = useState("");
-
-  const close = onClose;
-
-  async function submit() {
-    if (await store.addSkill({ name, description, body })) close();
-  }
-
-  // A box of spaces passes the browser's "required", so the trimmed text is what counts.
-  const ready = name.trim() !== "" && description.trim() !== "" && body.trim() !== "";
-
-  return (
-    <form
-      className="space-y-4"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") close();
-      }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <Field
-        id="skill-name"
-        label="Name"
-        hint="Lowercase letters, digits and dashes."
-      >
-        <input
-          id="skill-name"
-          value={name}
-          required
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="code-review"
-          className={FIELD}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </Field>
-      <Field
-        id="skill-description"
-        label="When to use it"
-        hint="One sentence. The agent reads this to decide whether the skill applies."
-      >
-        <input
-          id="skill-description"
-          value={description}
-          required
-          className={FIELD}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </Field>
-      <Field id="skill-body" label="Instructions">
-        <textarea
-          id="skill-body"
-          value={body}
-          required
-          rows={8}
-          className={`${FIELD} font-mono text-[12px]`}
-          onChange={(event) => setBody(event.target.value)}
-        />
-      </Field>
-      <div className="flex gap-2">
-        <Button variant="quiet" onClick={close}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" disabled={!ready}>
-          Add skill
-        </Button>
-      </div>
-    </form>
   );
 }

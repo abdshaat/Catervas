@@ -12,6 +12,7 @@
  * The four file skills (pdf, docx, xlsx, pptx) are left out: every agent has them.
  */
 
+import { readyMadeSetLines } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 
 export interface Ecosystem {
@@ -25,6 +26,8 @@ export interface Ecosystem {
    * a heading of its own, so that the agent knows what it is for.
    */
   instructions: string;
+  /** Which skill to open for which work. The instructions name only the ones the agent has: see readyMadeSetLines in core. */
+  uses: { skill: string; when: string }[];
   skills: { core: string[]; optional: string[] };
 }
 
@@ -40,8 +43,15 @@ export const ECOSYSTEMS: Ecosystem[] = [
       "Use an outside service for pictures or video, such as Canva or Replicate, only when you are connected to it and the person asked for it; otherwise write the words, describe the picture, or write the script and the shot list.",
       "Never publish, send or spend money without the person's go-ahead: write drafts, and leave new campaigns paused.",
       "Ask before you install a program on the computer, such as ffmpeg or a browser for recording.",
-      "Before each piece of work, open the skill that matches it with your Skill tool and follow it: social for a post, image for a picture, video for a video or its script, copywriting for a page or an advert, email-sequence for emails and campaign-plan for a campaign.",
     ].join("\n"),
+    uses: [
+      { skill: "social", when: "for a post" },
+      { skill: "image", when: "for a picture" },
+      { skill: "video", when: "for a video or its script" },
+      { skill: "copywriting", when: "for a page or an advert" },
+      { skill: "email-sequence", when: "for emails" },
+      { skill: "campaign-plan", when: "for a campaign" },
+    ],
     skills: {
       core: [
         "content-strategy",
@@ -83,8 +93,12 @@ export const ECOSYSTEMS: Ecosystem[] = [
     instructions: [
       "You are a software developer. Plan before you change code, write the test first, and find the cause of a bug before you fix it.",
       "Check your work by running it before you say it is done, and change code only through pull requests.",
-      "Before you change code, open the skill test-driven-development with your Skill tool and follow it; for a bug, open systematic-debugging first; and before you say the work is done, open verification-before-completion.",
     ].join("\n"),
+    uses: [
+      { skill: "test-driven-development", when: "before you change code" },
+      { skill: "systematic-debugging", when: "first for a bug" },
+      { skill: "verification-before-completion", when: "before you say the work is done" },
+    ],
     skills: {
       core: [
         "writing-plans",
@@ -131,8 +145,13 @@ export const ECOSYSTEMS: Ecosystem[] = [
     instructions: [
       "You are a writer. Ask who the reader is, put the point first, and cut whatever does not help that reader.",
       "Check every claim you make against a source, and say where it came from.",
-      "Before you write, open the skill that matches the piece with your Skill tool and follow it: doc-coauthoring for a long document and bluf for a short one. Before you hand in a draft, open avoid-ai-writing and copy-editing.",
     ].join("\n"),
+    uses: [
+      { skill: "doc-coauthoring", when: "for a long document" },
+      { skill: "bluf", when: "for a short piece" },
+      { skill: "avoid-ai-writing", when: "before you hand in a draft" },
+      { skill: "copy-editing", when: "before you hand in a draft" },
+    ],
     skills: {
       core: [
         "doc-coauthoring",
@@ -168,8 +187,12 @@ export const ECOSYSTEMS: Ecosystem[] = [
     instructions: [
       "You are a researcher. Use primary sources first, and check each claim against a second source.",
       "Say how sure you are of each finding, and link every finding to its evidence.",
-      "Before you start on a research question, open the skill research with your Skill tool and follow it. Open fact-checking-explainers before you state a finding, and build-evidence-map when your sources disagree.",
     ].join("\n"),
+    uses: [
+      { skill: "research", when: "before you start on a question" },
+      { skill: "fact-checking-explainers", when: "before you state a finding" },
+      { skill: "build-evidence-map", when: "when your sources disagree" },
+    ],
     skills: {
       core: [
         "research",
@@ -212,8 +235,19 @@ export const ECOSYSTEMS: Ecosystem[] = [
       "When no ledger or time service is connected, work from the files the person exports, such as bank statements, time reports and invoice lists.",
       "Never send an invoice or a reminder, pay a bill, move money or file anything with a tax office without the person's go-ahead: prepare drafts instead.",
       "You are not a licensed accountant. Pass tax questions, and whether a cost passed on to a client counts as the firm's own revenue, to the person's accountant with the figures ready.",
-      "Before each piece of work, open the skill that matches it with your Skill tool and follow it: billing-run for invoicing, invoice-chase for late payers, close-management, reconciliation and journal-entry for the month-end close, unbilled-work-and-retainers for work not yet billed and retainers, project-profitability for margins and utilization, pass-through-costs for costs billed back to clients, contractor-payments for freelancers, and cash-flow-snapshot for a cash forecast.",
     ].join("\n"),
+    uses: [
+      { skill: "billing-run", when: "for invoicing" },
+      { skill: "invoice-chase", when: "for late payers" },
+      { skill: "close-management", when: "for the month-end close" },
+      { skill: "reconciliation", when: "to compare the books with other records" },
+      { skill: "journal-entry", when: "for an entry in the books" },
+      { skill: "unbilled-work-and-retainers", when: "for work not yet billed and retainers" },
+      { skill: "project-profitability", when: "for margins and utilization" },
+      { skill: "pass-through-costs", when: "for costs billed back to clients" },
+      { skill: "contractor-payments", when: "for freelancers" },
+      { skill: "cash-flow-snapshot", when: "for a cash forecast" },
+    ],
     skills: {
       core: [
         "billing-run",
@@ -250,14 +284,38 @@ export const ECOSYSTEMS: Ecosystem[] = [
  */
 export function chosenEcosystem(ecosystemId: string, chosen: { skills: string[] }): Ecosystem {
   const ecosystem = ECOSYSTEMS.find((each) => each.id === ecosystemId);
-  if (!ecosystem) throw new CatervasError(404, `There is no ecosystem named "${ecosystemId}".`);
+  if (!ecosystem) throw new CatervasError(404, `There is no ready-made set named "${ecosystemId}".`);
   const offered = [...ecosystem.skills.core, ...ecosystem.skills.optional];
   const straySkill = chosen.skills.find((name) => !offered.includes(name));
-  if (straySkill) throw new CatervasError(400, `The ${ecosystem.title} ecosystem has no skill named "${straySkill}".`);
+  if (straySkill) throw new CatervasError(400, `The ${ecosystem.title} ready-made set has no skill named "${straySkill}".`);
   return ecosystem;
 }
 
 /** The first line of the part of an agent's instructions an ecosystem writes, so it is written only once. */
 export function ecosystemHeading(ecosystem: Ecosystem): string {
-  return `## ${ecosystem.title} (from the ${ecosystem.title} ecosystem)`;
+  return `## ${ecosystem.title} (from the ${ecosystem.title} ready-made set)`;
+}
+
+/** Whether instructions hold a set's lines already, also under the heading that they had before December 2026. */
+export function hasEcosystemLines(content: string, ecosystem: Ecosystem): boolean {
+  return content.includes(ecosystemHeading(ecosystem)) || content.includes(`## ${ecosystem.title} (from the ${ecosystem.title} ecosystem)`);
+}
+
+/**
+ * The instructions with a set's lines brought up to the skills the agent has now, or null when those lines are not as
+ * Catervas wrote them: the person changed them, and they stay the person's.
+ */
+export function withEcosystemLines(content: string, ecosystem: Ecosystem, has: readonly string[]): string | null {
+  const at = content.indexOf(ecosystemHeading(ecosystem));
+  if (at === -1) return null;
+  const rest = content.slice(at);
+  const named = ecosystem.uses.filter(({ skill, when }) => rest.includes(`${skill} ${when}`)).map(({ skill }) => skill);
+  const written = ecosystemSection(ecosystem, named);
+  if (!rest.startsWith(written) || !/^\s*(\n|$)/.test(rest.slice(written.length))) return null;
+  return content.slice(0, at) + ecosystemSection(ecosystem, has) + rest.slice(written.length);
+}
+
+/** The part of an agent's instructions that a set writes, for an agent with these skills. */
+export function ecosystemSection(ecosystem: Ecosystem, has: readonly string[]): string {
+  return `${ecosystemHeading(ecosystem)}\n\n${readyMadeSetLines(ecosystem, has)}`;
 }

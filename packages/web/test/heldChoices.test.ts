@@ -19,8 +19,8 @@ const event = (body: Record<string, unknown>): void => {
 const start = () => event({ type: "turn.start" });
 const end = () => event({ type: "turn.end", reason: "end_turn" });
 const model = { kind: "thread", option: "model" } as const;
+const changes = () => calls.filter((each) => each.startsWith("PUT") || /\/(prompt|waiting)$/.test(each));
 const mode = { kind: "thread", option: "mode", atOnce: true } as const;
-const changes = () => calls.filter((each) => each.startsWith("PUT") || each.endsWith("/prompt"));
 
 beforeEach(async () => {
   vi.resetModules();
@@ -57,13 +57,15 @@ describe("a model or an effort chosen in the chat", () => {
     expect(changes()).toEqual([`PUT ${list}/s/options/model`]);
   });
 
-  it("waits in a busy thread, and goes before the message that waits after it", async () => {
+  it("waits in a busy thread, and goes with the message that waits after it", async () => {
     start();
     expect(await store.makeChoice("a", "s", model, "haiku")).toBe("held");
     store.wait("a", "s", "next");
-    expect(changes()).toEqual([]);
+    // The service has both now, and gives the model before the message (waitingAtService.test.ts).
+    await vi.waitFor(() => expect(changes()).toEqual([`POST ${list}/s/waiting`]));
+    await vi.waitFor(() => expect(store.snapshot().heldChoices).toEqual({}));
     end();
-    await vi.waitFor(() => expect(changes()).toEqual([`PUT ${list}/s/options/model`, `POST ${list}/s/prompt`]));
+    expect(changes()).toHaveLength(1);
   });
 
   it("keeps only the last of two choices of the same thing", async () => {
@@ -84,10 +86,10 @@ describe("a model or an effort chosen in the chat", () => {
     refuse = true;
     start();
     await store.makeChoice("a", "s", model, "haiku");
-    store.wait("a", "s", "next");
     end();
+    await vi.waitFor(() => expect(store.snapshot().problem).toBe("No."));
+    store.wait("a", "s", "next");
     await vi.waitFor(() => expect(changes()).toContain(`POST ${list}/s/prompt`));
-    expect(store.snapshot().problem).toBe("No.");
   });
 
   it("changes the mode of the thread at once, also in a busy one", async () => {

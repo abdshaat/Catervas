@@ -201,11 +201,11 @@ What you added yourself is under **Yours**, with the agents of the current works
 
 A ready-made set is a group of skills chosen for one kind of work. With a ready-made set, a new agent is ready for that work, and you do not choose the skills one by one. There are five: **Marketing**, **Software development**, **Writing**, **Research** and **Accounting**. They are near the top of the **Catervas Skills** page, each with a logo of its own. Press one to see what it holds.
 
-Choose an agent from the current workspace. You see every skill in the set as a tick box. The ones that every agent of that kind needs are ticked already. The others are marked optional. Untick anything that you do not want and press **Add**.
+Choose an agent from the current workspace. You see every skill in the set as a tick box. The ones that every agent of that kind needs are ticked already. The others are marked optional. Untick anything that you do not want, or start with **Select none**. Then press **Add**.
 
 The agent then gets its own copy of each skill that you ticked. What it has already, as its own or from its workspace, stays as it was.
 
-A few lines go at the end of the agent's instructions. They say what the agent is for, and which skill to open for which kind of work. You can change these lines in the agent's settings. If you add the same ready-made set again, Catervas does not write the lines twice.
+A few lines go at the end of the agent's instructions. They say what the agent is for, and which skill to open for which kind of work. They name only skills that the agent has. The window shows the lines before you press **Add**. If the agent runs at that moment, press **Restart now** after it, because the agent sees new skills only after a restart. You can change these lines in the agent's settings. If you add the same ready-made set again, Catervas does not write the lines twice.
 
 The **Accounting** ready-made set is made for firms that sell their people's time, such as agencies and consultancies. Its agent does these tasks:
 
@@ -237,7 +237,7 @@ If the agent has more than six skills, use **Next** and **Previous** to see six 
 
 **Switch off** removes the agent's own copy of a skill. To remove a shared skill, change the skill in the workspace.
 
-Below the list, **Add a skill** is the same directory as Catervas Skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
+Below the list, **Add a skill** is the same directory as Catervas Skills. Search, or browse the rows and the categories, and press a skill to add it to this agent. **Write your own skill** opens an empty skill. When you save it, this agent gets it.
 
 Skills that you wrote yourself are under the category **Made by you**. A skill that the agent has through its workspace says so, and you switch it off on the workspace's screen.
 
@@ -245,7 +245,7 @@ Skills that you wrote yourself are under the category **Made by you**. A skill t
 
 Press any skill to open its card, in the **Skills** tab, in Catervas Skills or in a workspace's list. The files of the skill are on the left. The open file is on the right. The card starts with `SKILL.md`, the instructions that the agent reads.
 
-- Press a file to read it. A link in a text to another file of the skill opens that file.
+- Press a file to read it. A link in a text to another file of the skill opens that file. If the skill does not hold the file, only the words of the link show.
 - The card shows texts, programs and pictures. For another kind of file, such as a font or a sound, it shows only the kind and the size.
 - The up and down arrow keys move through the files. **Esc** closes the card.
 
@@ -293,9 +293,9 @@ Catervas does not install LibreOffice for you. When a task needs LibreOffice and
 
 ## Writing your own skill
 
-On the **Catervas Skills** page, press **Write a skill**. Then give the skill these parts:
+On the **Catervas Skills** page, press **Write a skill**. To give the skill to one agent at once, press **Write your own skill** in the **Skills** tab of that agent. Then give the skill these parts:
 
-- a name
+- a name, in your own words. Catervas writes it in small letters with dashes, such as `code-review`
 - one sentence that says when to use it
 - the instructions.
 

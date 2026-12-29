@@ -388,6 +388,36 @@ describe("what a browser does with files, models and news", () => {
   });
 });
 
+describe("a message that waits for the agent", () => {
+  const waiting = { id: "m1", sessionId: "ses_1", text: "And the foo…", files: [{ name: "footer.png", bytes: 12 }], problem: null };
+  const at = "/api/agents/ag_1/sessions/ses_1/waiting/m1/take-back";
+
+  it("comes back to the box of its thread with all its words, before what is written there", async () => {
+    const { desk, online, posts } = computer({ "GET /api/agents": () => [{ ...AGENT, waitingMessages: [waiting] }], [`POST ${at}`]: () => ({ text: "And the footer", files: waiting.files, choices: [] }) });
+    desk.start();
+    online();
+    await settled();
+    desk.write(chatKey("ag_1", "ses_1"), "typed since");
+    await (desk as unknown as { takeBackWaiting?: (agent: string, thread: string, id: string) => Promise<void> }).takeBackWaiting?.("ag_1", "ses_1", "m1");
+    await settled();
+    expect(posts().map((call) => call.path)).toEqual([at]);
+    expect(desk.get().drafts[chatKey("ag_1", "ses_1")]).toBe("And the footer\ntyped since");
+    // The computer holds the files for a message of its own, so the person hears that they must be added again.
+    expect(desk.get().problem).toMatch(/footer\.png/);
+  });
+
+  it("stays when the computer sent it in the meantime", async () => {
+    const { desk, online } = computer({ [`POST ${at}`]: () => { throw new RemoteError(409, "The message is on its way."); } });
+    desk.start();
+    online();
+    await settled();
+    await (desk as unknown as { takeBackWaiting?: (agent: string, thread: string, id: string) => Promise<void> }).takeBackWaiting?.("ag_1", "ses_1", "m1");
+    await settled();
+    expect(desk.get().drafts).toEqual({});
+    expect(desk.get().problem).toBe("The message is on its way.");
+  });
+});
+
 describe("the choices that a browser keeps", () => {
   it("keeps ids only, and offers them again", async () => {
     const choices = storage();

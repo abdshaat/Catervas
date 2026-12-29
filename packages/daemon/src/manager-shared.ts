@@ -6,6 +6,7 @@ import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
 import type { ProjectRepository } from "./project-repository.js";
 import type { RemoteCommands, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
+import type { WaitingMessageView } from "./waiting-messages.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
@@ -182,6 +183,8 @@ export interface AgentView {
   pendingPermissions: PendingPermission[];
   /** The questions it asked inside its chats that wait for the person. Absent where Catervas offers no questions in the chat. */
   chatQuestions?: OpenChatQuestion[];
+  /** What people wrote while the agent worked, oldest first, which goes when it is free. A daemon from before December 2026 has none. */
+  waitingMessages?: WaitingMessageView[];
   createdAt: number;
   updatedAt: number;
 }

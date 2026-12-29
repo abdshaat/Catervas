@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { aboutSkill } from "./skill-about.js";
 
 /** A ready-made skill that ships with Catervas, copied from an openly licensed collection. */
 export interface SkillCatalogEntry {
@@ -9,6 +10,8 @@ export interface SkillCatalogEntry {
   category: string;
   /** When an agent should use it, in its author's words. */
   description: string;
+  /** What it does, in a line for the person who chooses it (skill-about.ts). */
+  about: string;
   /** The licence it was published under. Its licence file is inside the skill's folder. */
   license: string;
   /** The exact version it was copied from. */
@@ -26,8 +29,8 @@ let skillCatalog: SkillCatalogEntry[] | null = null;
 
 /** The ready-made skills, as written by scripts/vendor-skills.mjs. */
 export function skillCatalogEntries(): SkillCatalogEntry[] {
-  skillCatalog ??= JSON.parse(
-    fs.readFileSync(`${skillCatalogDir()}/catalog.json`, "utf8"),
-  ) as SkillCatalogEntry[];
+  skillCatalog ??= (JSON.parse(fs.readFileSync(`${skillCatalogDir()}/catalog.json`, "utf8")) as Omit<SkillCatalogEntry, "about">[]).map(
+    (entry) => ({ ...entry, about: aboutSkill(entry) }),
+  );
   return skillCatalog;
 }

@@ -65,14 +65,17 @@ beforeAll(async () => {
   github = new FakeGitHub();
   await github.start();
   home = tempHome();
-  client = new Client(
+  client = await bootHere();
+});
+
+const bootHere = async () =>
+  new Client(
     await startDaemon({
       home,
       port: 0,
       github: { clientId: "Iv23li8L4ohtrjzwxLzk", webUrl: github.origin, apiUrl: github.origin, cloneUrl: github.origin },
     }),
   );
-});
 
 /** Hold every copy until the function given back is called. */
 function holdCopies(): () => void {
@@ -241,6 +244,55 @@ describe("the repository of a workspace and an agent with an empty project folde
     expect(await client.ask(agent.id, session.id, "workspace")).toContain("again/site is in your project folder");
     expect(await client.ask(agent.id, session.id, "recall")).toContain("blue");
     expect(await stateOf(agent)).toBeUndefined();
+  });
+
+  it("lets a message that waited in a busy thread wait for the copy too, and gives it once after a restart in the middle", async () => {
+    github.setRepositories("later", [{ fullName: "later/site", private: false }]);
+    onGitHub("later/site");
+    const account = await signInAs("later");
+    const space = await client.call<GroupView>("POST", "/api/groups", { name: "later work" });
+    const agent = await agentIn(space);
+    const session = await client.newSession(agent.id);
+    const place = `/api/agents/${agent.id}/sessions/${session.id}`;
+    const waits = async () => (await client.agent(agent.id)).waitingMessages ?? [];
+    const words = async () => (await saidTo(agent, session.id)).filter((text) => text.includes("recall")).length;
+    const untilTold = async (count: number) => {
+      for (let tries = 0; tries < 400 && ((await words()) < count || (await waits()).length > 0); tries++) await sleep(25);
+      await sleep(300);
+      expect(await words()).toBe(count);
+      expect(await waits()).toEqual([]);
+    };
+    /** Keep the agent at work while a message comes, and end the work. Its message then waits for the copy. */
+    const waitForCopy = async (id: string) => {
+      github.gitCopies = 0;
+      await client.prompt(agent.id, session.id, "tool-until-stopped");
+      await client.waitForAgent(agent.id, (view) => view.activity === "busy");
+      await client.call("POST", `${place}/waiting`, { id, text: "recall" });
+      await client.call("PATCH", `/api/groups/${space.id}`, { githubAccountId: account.id });
+      await client.call("PUT", `/api/groups/${space.id}/repositories`, { repositories: ["later/site"] });
+      const release = holdCopies();
+      await client.call("POST", `${place}/cancel`);
+      await copyBegan();
+      expect(await waits()).toMatchObject([{ id, sending: true }]);
+      return release;
+    };
+
+    // The agent starts again in the middle of the copy.
+    let release = await waitForCopy("waits-for-a-copy-1");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    release();
+    await untilTold(1);
+    expect(filesOf(agent)).toContain("README.md");
+
+    // Catervas itself starts again in the middle of the copy.
+    await client.call("PUT", `/api/groups/${space.id}/repositories`, { repositories: [] });
+    for (const name of filesOf(agent)) fs.rmSync(path.join(folderOf(agent), name), { recursive: true });
+    release = await waitForCopy("waits-for-a-copy-2");
+    await client.daemon.close();
+    release();
+    client = await bootHere();
+    await untilTold(2);
+    expect(filesOf(agent)).toContain("README.md");
   });
 
   it("refuses a message in plain words when the agent stopped while the repository was on its way, and keeps its file", async () => {

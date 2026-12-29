@@ -181,7 +181,7 @@ describe("a file attached to a message", () => {
       status: 400,
       message: expect.stringContaining("Catervas accepts PDF, Word, Excel and PowerPoint files"),
     });
-    await expect(upload(agent.id, "photos.zip", samples.docx())).rejects.toMatchObject({ status: 400 });
+    await expect(upload(agent.id, "photos.rar", samples.docx())).rejects.toMatchObject({ status: 400 });
     expect(fs.existsSync(path.join(agentPaths(agent.id, home).workspace, "attachments"))).toBe(false);
   });
 

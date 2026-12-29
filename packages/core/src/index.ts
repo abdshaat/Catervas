@@ -13,6 +13,7 @@ export * from "./run-message.js";
 export * from "./workspace-note.js";
 export * from "./commands.js";
 export * from "./attachments.js";
+export * from "./ready-made-sets.js";
 export * from "./chat-questions.js";
 export * from "./outside-links.js";
 export * from "./conversation-overview.js";

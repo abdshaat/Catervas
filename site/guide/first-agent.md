@@ -105,7 +105,7 @@ An agent can make other agents for you, each for one job, such as a sales resear
 4. Restart the agent.
 5. Tell the agent which job the new agent must do.
 
-The agent can choose the program (Claude Code, Codex or Gemini), the role, an ecosystem, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
+The agent can choose the program (Claude Code, Codex or Gemini), the role, a ready-made set, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
 
 Catervas then asks you, and the question shows the full role and each connector with its address or command. Nothing is made before you press **Yes**. An agent with **Allow everything** does not ask, except when the new agent also gets **Allow everything**.
 
