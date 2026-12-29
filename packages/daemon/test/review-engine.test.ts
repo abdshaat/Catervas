@@ -86,3 +86,35 @@ it("keeps untrusted instructions out of the shell and runs the hosted reviewer w
   expect(prompts[0]).toContain(instructions);
   expect(f.posts.at(-1)!.body.conclusion).toBe("success");
 });
+
+it("recovers an accepted review beyond the first page without trusting another author", async () => {
+  const f = fixture();
+  const marker = "<!-- catervas-review:5:" + f.pull.head.sha + ":" + f.pull.base.sha + " -->";
+  const posted = { commit_id: f.pull.head.sha, body: "No confirmed issues\n\n" + marker, user: { login: "reviewer" } };
+  const api = async (path: string, method = "GET", body?: unknown) => {
+    if (method === "GET" && path.includes("/reviews")) {
+      if (path.includes("page=2")) return [posted];
+      return Array(100).fill({ ...posted, user: { login: "other" } });
+    }
+    return f.api(path, method, body);
+  };
+  await runReview(profile, 5, f.pull.head.sha, api, f.ask, () => true, "reviewer");
+  expect(f.count()).toBe(0);
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
+it("does not accept a claim the verification pass rejects", async () => {
+  const f = fixture();
+  await runReview(profile, 5, f.pull.head.sha, f.api, async () => f.count() ? '{"findings":[]}' : f.ask());
+  expect(f.posts.find(p => p.path.endsWith("/reviews"))?.body.comments).toEqual([]);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
+it("does not post an unsupported location or claim a clean review", async () => {
+  const f = fixture();
+  await expect(runReview(profile, 5, f.pull.head.sha, f.api, async () =>
+    JSON.stringify({ findings: [{ ...finding, line: 11 }] }))).rejects.toThrow();
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+});
