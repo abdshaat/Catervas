@@ -350,6 +350,9 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     expect(await env(agent, "ENABLE_CLAUDEAI_MCP_SERVERS")).toBe("false");
     const settings = JSON.parse(await say(agent, "session-meta")).claudeCode.options.settings;
     expect(settings).toMatchObject({ disableClaudeAiConnectors: true, syncClaudeAiPlugins: false, syncClaudeAiSkills: false });
+    // Claude Code also reads the instructions in every folder above its project folder, such as the person's own in
+    // their home folder, which belong to no workspace (F77 of the user test of 29 December 2026).
+    expect(settings.claudeMdExcludes).toContain(path.join(path.dirname(home), "CLAUDE.md"));
   });
 
   it("show after a sign-in on Anthropic's page, all off, while the agent keeps its own key", async () => {

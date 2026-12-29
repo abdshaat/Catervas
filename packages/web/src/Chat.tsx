@@ -46,6 +46,7 @@ import { firstMessage, keepFirstMessage } from "./firstMessage";
 import { store, useCatervas } from "./store";
 import { waitsFor } from "./phoneWords";
 import type { WaitingCard } from "./waitingLogic";
+import { choiceWarning, NEVER_ASKS } from "./modeWords";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
 import { Button, Cato, Seal, StatusPill, type Status } from "./ui";
@@ -963,34 +964,41 @@ export function Permission({
  * The mode, the model and the effort, chosen from the chat. They are the
  * harness's own choices, so each harness offers its own modes (Claude Code has
  * Manual, Accept edits, Plan and more; Codex has Read-only, Full access and
- * more), and a harness that offers none of them shows nothing here. A mode
- * applies to the whole agent. In an open thread, the model and the effort apply
- * to that thread alone (owner, 19 December 2026); in a new chat they are what
- * new threads open with.
+ * more), and a harness that offers none of them shows nothing here. In an open
+ * thread, each applies to that thread alone (owner, 19 and 29 December 2026). In
+ * a new chat, the mode is for the thread that the first message opens, and the
+ * model and the effort are what new threads open with.
  */
 function ConversationChoices({ agent, session }: { agent: AgentView; session: SessionView | null }) {
   const held = [
     ...(agent.waitingMessages ?? []).flatMap((message) => (message.sessionId === session?.id ? message.choices : [])),
     ...(useCatervas().heldChoices[chatDraftKey(agent.id, session?.id ?? null)] ?? []).map((each) => ({ option: each.route.option, value: each.value })),
   ];
+  const next = store.nextModeOf(agent.id, session?.id ?? null);
+  // An agent that opened no thread yet has said nothing of its modes, and the first message is the one that needs them.
+  const unknown = agent.state === "running" && agent.options.length === 0;
+  useEffect(() => {
+    if (unknown) void store.learnOptions(agent.id);
+  }, [unknown, agent.id]);
   const pickFrom = (options: AgentView["options"], category: string, id: string) =>
     options.find((option) => option.category === category) ?? options.find((option) => option.id === id);
   const pick = (category: string, id: string) => pickFrom(agent.options, category, id);
-  // An open thread's model and effort are its own, with the effort levels its model offers.
+  // An open thread's mode, model and effort are its own, with the effort levels its model offers.
   const ofThread = (category: string, id: string) => (session?.options && pickFrom(session.options, category, id)) || pick(category, id);
-  const shown = [pick("mode", "mode"), ofThread("model", "model"), ofThread("thought_level", "effort")].filter(
+  const shown = [ofThread("mode", "mode"), ofThread("model", "model"), ofThread("thought_level", "effort")].filter(
     (option): option is AgentView["options"][number] => option !== undefined,
   );
   if (shown.length === 0) return null;
   const mode = shown.find((option) => option.category === "mode" || option.id === "mode");
-  const modeChoice = mode?.choices.find((choice) => choice.value === mode.value);
   const own = session?.choices ?? {};
-  const isMode = (option: AgentView["options"][number]) => option === mode;
   // The thread's own value, where it chose one that is still on offer; else the agent's.
-  const valueOf = (option: AgentView["options"][number]) =>
-    !isMode(option) && own[option.id] !== undefined && option.choices.some((choice) => choice.value === own[option.id]) ? own[option.id]! : option.value;
+  const valueOf = (option: AgentView["options"][number]) => {
+    const chosen = (option === mode ? next : undefined) ?? own[option.id];
+    return chosen !== undefined && option.choices.some((choice) => choice.value === chosen) ? chosen : option.value;
+  };
+  const modeChoice = mode?.choices.find((choice) => choice.value === valueOf(mode));
   const choose = (option: AgentView["options"][number], value: string) =>
-    void store.makeChoice(agent.id, session?.id ?? null, { kind: session && !isMode(option) ? "thread" : "agent", option: option.id }, value);
+    void store.makeChoice(agent.id, session?.id ?? null, option === mode ? { kind: "thread", option: option.id, atOnce: true } : { kind: session ? "thread" : "agent", option: option.id }, value);
   return (
     <div className="-mt-1.5 px-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1002,7 +1010,7 @@ function ConversationChoices({ agent, session }: { agent: AgentView; session: Se
               key={option.id}
               label={pending ? `${option.name} (next message)` : option.name}
               value={pending?.value ?? valueOf(option)}
-              choices={option.choices}
+              choices={option.choices.map((choice) => ({ ...choice, warning: choiceWarning(choice) ?? undefined }))}
               onChange={(value) => choose(option, value)}
             />
           );
@@ -1010,7 +1018,7 @@ function ConversationChoices({ agent, session }: { agent: AgentView; session: Se
       </div>
       {modeChoice?.neverAsks && (
         <p role="note" className="mt-1 px-1.5 text-[12px] text-wait-ink">
-          In this mode the agent acts without asking you first. Its approval setting no longer applies.
+          {NEVER_ASKS}
         </p>
       )}
     </div>

@@ -174,12 +174,10 @@ export function SkillsPage({
   agent,
   shelf,
   catalog,
-  restartWaiting,
 }: {
   agent: AgentView;
   shelf: SkillInfo[];
   catalog: SkillCatalogEntry[];
-  restartWaiting: boolean;
 }) {
   const [homeSkills, readAgain] = useHomeSkills(agent);
   const library = skillLibrary({ catalog, shelf, own: agent.skills, inherited: agent.inheritedSkills, made: homeSkills }).filter((entry) => entry.state !== "off");
@@ -195,18 +193,6 @@ export function SkillsPage({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="@container max-w-5xl space-y-10 px-4 pt-5 pb-12 md:px-6">
-        {restartWaiting && agent.state === "running" && (
-          <div className="sticky top-0 z-10 -mt-5 bg-canvas pt-5 pb-2">
-            <div role="status" className="notice flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
-              <span className="min-w-0 flex-1">
-                Changes are waiting. They take effect when the agent restarts.
-              </span>
-              <Button variant="primary" onClick={() => void store.lifecycle(agent.id, "restart")}>
-                Restart now
-              </Button>
-            </div>
-          </div>
-        )}
         {made.length > 0 && (
           <Shelf title={`${agent.name}'s own skills`} note="In its home folder, where the agent or its program put them. They are always on.">
             <RowGrid>

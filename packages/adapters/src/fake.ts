@@ -55,7 +55,7 @@ export const fakeAdapter: HarnessAdapter = {
     { value: "medium", label: "Medium" },
     { value: "high", label: "High" },
   ],
-  askMode: { option: "mode", value: "ask", neverAsks: ["auto"] },
+  askMode: { option: "mode", value: "ask", neverAsks: ["auto"], order: ["plan", "ask", "auto"] },
   briefing: "session",
   async detect() {
     return { path: fakeAgentPath, version: "test" };

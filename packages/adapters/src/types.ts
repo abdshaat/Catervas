@@ -183,8 +183,11 @@ export interface HarnessAdapter {
    * told otherwise, which would leave an agent set to "ask" never asking.
    * `neverAsks` names the choices of that option in which the harness acts
    * without asking anyone, so the dashboard can warn when one is picked.
+   * `order` names all its choices, the one that lets the agent do least by
+   * itself first. A thread takes a stricter mode than the one asked for, and
+   * never a freer one. Without an order only the very same mode counts.
    */
-  askMode?: { option: string; value: string; neverAsks?: string[] };
+  askMode?: { option: string; value: string; neverAsks?: string[]; order?: string[] };
   /**
    * The effort levels a job's run can be given, each with its plain name, in
    * order from least to most. The harness must offer the same values in its

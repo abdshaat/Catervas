@@ -299,8 +299,8 @@ A few commands belong to the window of a terminal. Catervas does their work in t
 | `/new`, `/clear` | Open a new thread. The old thread stays in the list |
 | `/resume` | Go back to an earlier thread |
 | `/model`, `/effort` | Change the model or the effort of this thread. On Home, the change is for new threads |
-| `/permissions` | Choose what the agent can do without a question to you. The choice is for all threads of the agent |
-| `/plan` | Make the agent plan first and change nothing. The choice is for all threads of the agent. Words after the command go to the agent as your message |
+| `/permissions` | Choose what the agent can do without a question to you. The choice is for this thread only |
+| `/plan` | Make the agent plan first and change nothing. The choice is for this thread only. Words after the command go to the agent as your message |
 | `/status` | Show the model, the mode and the GitHub account |
 | `/copy` | Copy the last reply. `/copy 2` copies the reply before it |
 | `/export` | Save the thread as a text file |
@@ -474,16 +474,20 @@ Until you answer, **Waiting on you** also shows the same questions on the card o
 
 ## Modes
 
-Each agent program also has its own modes. A mode decides when the agent stops to ask you and how freely it works. The modes are different for each program, so Catervas shows the modes that the agent's program offers. Choose a mode from **Mode**, under the message box in the chat, next to the model. The change applies at once to every conversation of the agent, from the next message, and to new conversations too.
+Each agent program also has its own modes. A mode decides when the agent stops to ask you and how freely it works. The modes are different for each program, so Catervas shows the modes that the agent's program offers. Choose a mode from **Mode**, under the message box in the chat, next to the model. **Mode** shows the mode of the open thread, and a change applies to that thread only. It applies at once, also in the middle of a reply. The other threads of the agent keep their modes.
 
-A new agent learns its modes when its first conversation opens. To choose a mode before your first message, first press **New conversation** above the chat. The conversation opens, and **Mode** shows.
+In a new chat, the mode that you choose is for the thread that your first message opens. When you choose nothing, a new thread opens in the mode of the agent. To change that one, open the agent's **Customize** tab, then **Safety**, and use **Mode of new threads**. Threads that are open keep their own mode.
+
+A thread keeps its mode when the agent or Catervas restarts. If the program does not accept the mode, Catervas holds your message back and says so. A thread never works in a freer mode than the one that you chose. A job, a loop and a subagent also stay in the mode of their thread.
 
 | Program | Its modes |
 | --- | --- |
 | Claude Code | **Manual** asks before it makes changes. **Accept edits** changes files and does not ask, but still asks before it runs commands. **Plan** writes a plan and asks you to approve it before it changes anything. **Auto** lets Claude decide what needs a question. **Bypass permissions** never asks. |
 | Codex | **Read-only** asks before it changes a file or uses the internet. **Workspace access** changes the project files and asks for anything outside them. **Auto review** asks only about actions that it thinks are unsafe. **Full access** never asks. |
 
-The approvals setting above still applies in addition to the mode. A mode that never asks sends you nothing to answer. As a result, Catervas shows a warning under the message box when you choose such a mode.
+The mode decides what the agent asks about. The approvals setting above decides who answers those questions. **Safety** shows the two together. A mode that never asks sends you nothing to answer, so the approvals setting has no effect in it. The list of modes has a warning at such a mode, and the warning also shows under the message box.
+
+Claude Code can use **Auto** only at Anthropic's own address. When the settings of the agent name another address, the list says so at **Auto**.
 
 ### Plan mode
 
@@ -502,7 +506,7 @@ To change the plan, press **No, and say why** and write what is different. This 
 
 The chat shows the plan. Waiting on you, Discord and Slack show only the buttons, so open the chat to read the plan.
 
-After you approve, the agent's program changes to the mode that you chose, and **Mode** shows it. That choice belongs to that conversation. A new conversation starts in the agent's own mode again, so an agent set to Plan starts each new conversation with a plan. A conversation that left plan mode stays out of it when the agent restarts, until you choose a mode again.
+After you approve, the agent's program changes to the mode that you chose, and **Mode** shows it. That choice belongs to that conversation. A new conversation starts in the agent's own mode again. An agent whose **Mode of new threads** is Plan starts each new conversation with a plan. A conversation that left plan mode stays out of it when the agent restarts, until you choose a mode again.
 
 ## If Catervas itself restarts
 
@@ -510,7 +514,11 @@ Agents do not need Catervas to stay up. A task in progress continues while Cater
 
 ## If your computer restarts, or you restart an agent
 
-A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. When the agent is back, Catervas tells it to continue.
+A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. Catervas first asks you, and names the threads whose work stops. When the agent is back, Catervas tells it to continue.
+
+Some changes wait until the agent starts again, for example a new skill or a changed approvals setting. A line above every page of the agent says so, with the button **Restart now**. The line stays until the agent starts again, also after a reload of the page. The phone shows it too, without the button.
+
+Catervas restarts an agent by itself after some changes, such as a new sign-in to Claude. It then waits until the agent finished its work, and until you answered its questions.
 
 This rule also covers a conversation whose reply ended while the agent still waited for something that it started. Examples are a command that still ran in the background, or a time that the agent set to look again. A restart stops that command or that wait, so Catervas tells the agent what stopped. Then the agent checks what is already done. It does the work again if it is still necessary, and then it continues.
 
@@ -546,7 +554,7 @@ The list shows only servers inside the agent's own block. Development tools also
 
 Every agent program has a file of standing instructions, which the agent reads at the start of every conversation. Each agent has its own copy, and you can change it in its Settings under **Instructions**. In this way, two agents on the same program can get different instructions. For example, one agent acts as a reviewer and one as a writer.
 
-A new agent's instructions already ask it to write to you plainly. The agent puts the main point first, shows every step of its reasoning, and explains technical terms. You can change or remove that text like any other text.
+A new agent's instructions already ask it to write to you plainly. The agent puts the main point first, shows every step of its reasoning, and explains technical terms. In the instructions, this text is folded below the box, under **Catervas also tells it how to write to you**. The box holds only your own words. To change or remove the text of Catervas too, open it and press **Change this text**.
 
 Each time an agent starts, Catervas also tells it that it works inside Catervas. The note tells the agent these items:
 
@@ -574,11 +582,11 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 ## The agent program's own options
 
-Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
+Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, when the agent runs and has a model. The keys and plans come from each agent's Model center, so these options hold no key and no account. A change there is for new threads. An open thread has its own mode, model and effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
 On **Home**, use `/model` to choose the model for new threads of that agent. Existing threads and jobs that specify a model keep their choices.
 
-If you did not choose a model, new Claude Code threads start on **Opus 5.6**. New Codex threads start on **GPT-6.3-Astra**. If your account does not offer that model, Catervas keeps the usual choice.
+A model that the agent itself names, in its settings file or in an environment variable of that file, wins over the choice of Catervas. If you did not choose a model and the agent names none, new Claude Code threads start on **Opus 5.6**. New Codex threads start on **GPT-6.3-Astra**. If your account does not offer that model, Catervas keeps the usual choice.
 
 New Astra threads use **Persistent** effort when Codex offers it. You can change the effort under the message box. Jobs keep their own effort settings.
 
@@ -588,9 +596,9 @@ Under the reply, **Answered by** shows the name of the model if the program supp
 
 The card has a **Use** button for the model that you chose, and one for the reported model when the program offers it. **Let the program choose** gives the choice to the program. You can also select another model from the menu. If a message waits, it goes after your choice. **Take the message back** puts it in the message box again.
 
-Each thread keeps its own model and effort. For example, one thread can use Opus while a research thread uses Sonnet. A change under the message box applies only to that thread from its next message. The agent does not restart.
+Each thread keeps its own mode, model and effort. For example, one thread can use Opus while a research thread uses Sonnet. A change under the message box applies only to that thread. A new model or effort applies from the next message, and a new mode applies at once. The agent does not restart.
 
-If the agent still writes a reply, the menu marks your choice **(next message)**. You can close the tab. Catervas applies your last choice before it sends the next message in the queue. A mode change applies to the whole agent.
+If the agent still writes a reply, the menu marks a new model or effort **(next message)**. You can close the tab. Catervas applies your last choice before it sends the next message in the queue.
 
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 
@@ -603,13 +611,15 @@ Each agent has a **Terminal** tab. This tab is a command line that runs inside t
 
 ## The Customize tab
 
-The **Customize** tab holds everything that you can change about the agent: **Details**, **General**, **Instructions**, **Access**, **Safety** and **Manage**. It is the only place for the agent's settings. **Details** and **Settings** in the agent's **⋯** menu open this tab on that section, and so does the agent's state beside its name. **Delete…** in the menu opens **Manage** with the question already showing. When you open the tab yourself, it opens on **Instructions**.
+The **Customize** tab holds everything that you can change about the agent: **Details**, **General**, **Instructions**, **Access**, **Safety** and **Manage**. It is the only place for the agent's settings. **Customize** and **Details** in the agent's **⋯** menu open this tab, and so does the agent's state beside its name. **Delete…** in the menu opens **Manage** with the question already showing. When you open the tab yourself, it opens on **Instructions**.
 
 **Instructions** shows the agent program's own instructions file, such as `CLAUDE.md` for Claude Code. The agent reads this file at the start of every conversation. Below it, **Add a file** makes another instructions file beside it. Type a name such as `RULES.md` and press **Add**. The new file shows as a card of its own, where you write it, save it, or delete it. If the name has no `.md` ending, Catervas adds it.
 
 Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex reads only its one instructions file, so the tab offers no added files for it.
 
-Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. The agent program's own settings file is under **Instructions**.
+Claude Code normally also reads the instruction files in the folders above the project folder. Those can be your own files, so Catervas switches them off for each agent.
+
+Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. **Mode of new threads** is below it. **Allowed for good** lists each step that the agent does not ask about again, because an answer of yours said so. Press **Ask me again** beside one, and the agent asks about it again after its next start. The agent program's own settings file is under **Instructions**.
 
 ## Stopping and deleting
 
