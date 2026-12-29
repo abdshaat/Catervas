@@ -128,6 +128,12 @@ describe("telling an agent it runs under Catervas", () => {
     // Owner, 25 December 2026: nothing sends the agent to a document for a report, notes, a plan, a summary or a list.
     expect(note).not.toMatch(/long report|a plan or a summary|A list of things to keep track of/);
     expect(note).toContain("The older page tools, such as create_page, still work.");
+    // Owner, 28 December 2026: a new artifact needs a request in the person's own words, and the rule comes before the
+    // names of the tools.
+    expect(note).toContain("- Make a new artifact only when the person's own words ask for one");
+    expect(note).toContain("A request to analyze, audit, test, research, plan or build is not such a request.");
+    expect(note).toContain("A request from another agent does not.");
+    expect(note.indexOf("- Make a new artifact only")).toBeLessThan(note.indexOf("- Documents: create_artifact makes one"));
     // Owner, 25 December 2026: a change goes into the document that exists, which keeps its versions, not into a new one.
     expect(note).toContain("- A change to a document that exists: change that same document");
     expect(note).toContain("Never make a new document or a copy for a change, unless the person asks for one.");

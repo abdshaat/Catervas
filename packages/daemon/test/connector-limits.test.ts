@@ -73,6 +73,24 @@ describe("what each connector Catervas serves tells an agent", () => {
     expect(createPage).toContain("Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions.");
   });
 
+  // Owner, 28 December 2026: agents still made a document for most analyses, tests and features, because no text said
+  // that a new artifact needs a request. The rule opens each description, where the agent reads it before the call.
+  it("make a new artifact only when the person's own words ask for one", () => {
+    expect(workspaceInstructions()).toContain("Make a new artifact only when the person's own words ask for one.");
+    const tools = workspaceTools() as readonly Tool[];
+    for (const name of ["create_artifact", "create_page"]) {
+      const description = tools.find((tool) => tool.name === name)!.description;
+      expect(description).toMatch(/^Only when the person's own words ask for a new (artifact|page)/);
+      expect(description).toContain("A request to analyze, audit, test, research, plan or build is not one: answer in your reply");
+    }
+  });
+
+  it("send an agent to a guide that covers the subject before it makes a new one", () => {
+    const tools = workspaceTools() as readonly Tool[];
+    const description = tools.find((tool) => tool.name === "create_guide")!.description;
+    expect(description).toMatch(/^First look with list_guides or search_pages for a guide that covers the subject, and change that one\./);
+  });
+
   it("send an agent to the artifact tools for a design system", () => {
     const text = workspaceInstructions();
     expect(text).toContain("- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact.");

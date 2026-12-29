@@ -12,7 +12,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | The person asks for | The agent uses |
 | --- | --- |
-| A document | `create_artifact` |
+| A new document | `create_artifact` |
 | A change to a document that exists | The same document, with `edit_artifact` or `rewrite_artifact`. Catervas keeps the earlier versions |
 | A system diagram | `create_artifact` and `edit_artifact` for a whiteboard |
 | A sheet for data in rows | `create_artifact` and `edit_artifact` |
@@ -44,7 +44,7 @@ The Artifacts place holds documents, sheets, whiteboards and design systems. The
 | Tool | What it does |
 | --- | --- |
 | `list_artifacts` | Lists the documents, sheets, whiteboards and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
-| `create_artifact` | Makes a document, a sheet, a whiteboard or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
+| `create_artifact` | Only when the person's own words ask for a new artifact, or a step of a job names one. Makes a document, a sheet, a whiteboard or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
 | `read_artifact` | Reads a document as Markdown, or one part of it. Reads the columns, rows and revision of a sheet. Reads the parts, arrows, pen strokes and revision of a whiteboard. Reads a design system in short, or one section or item in full. |
 | `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a sheet, it uses the current revision to change cells, rows or columns. In a whiteboard, it changes parts, arrows or pen strokes by ID. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
 | `rewrite_artifact` | Replaces the whole text of a document. A design system has no whole text, so the agent changes it with `edit_artifact`. |
@@ -63,7 +63,7 @@ The Artifacts place holds documents, sheets, whiteboards and design systems. The
 | `add_skill` | Puts a skill that the agent made in Catervas Skills, with all its files. It gives the skill to no agent, and it never replaces a skill that is there already. Agents of other workspaces do not see the skill until you give it to them. |
 | `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a guide of the Context center. A lesson about a project's code goes to `propose_context_change` instead. |
 | `list_guides` | Lists the guides of the [Context center](./context-center.md#guides): the pages for agents, with the first line of each and whether it is append-only. |
-| `create_guide` | Makes a guide: a page for agents, such as rules, a code map, a runbook or a decision log. It can be append-only. |
+| `create_guide` | Makes a guide, when no guide covers the subject yet: a page for agents, such as rules, a code map, a runbook or a decision log. It can be append-only. |
 | `move_guide` | Moves a page, with the pages inside it, between Artifacts and the Context center. It keeps its id, text and versions. |
 | `propose_context_change` | Proposes a lesson about a project's code, tests or repository for the [Context center](./context-center.md). It waits there until a person approves it. |
 
