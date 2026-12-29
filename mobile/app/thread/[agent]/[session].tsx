@@ -286,9 +286,17 @@ const Item = memo(function Item({ item }: { item: Shown }) {
       return <StepLine tools={item.tools} />;
     case "permission": {
       const option = item.options.find((each) => each.id === item.choice);
+      const no = !option || option.kind.startsWith("reject");
+      const { words, exact } = stepLine({ name: item.tool, toolKind: "execute" });
       return (
-        <View style={{ marginBottom: -12 }}>
-          <Done no={!option || option.kind.startsWith("reject")}>{`${option ? saidWords(option.kind) : "Nobody answered"}: ${item.tool}`}</Done>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20 }}>
+          <Icon name={no ? "no" : "ok"} size={20} tone={no ? "ink3" : "ready"} />
+          <View style={{ flex: 1 }}>
+            <Words tone="ink3">{option ? saidWords(option.kind) : "Nobody answered"}</Words>
+            <Words size={13} tone="ink3" lines={1} style={exact === null ? undefined : { fontFamily: FONT.mono }}>
+              {exact ?? words}
+            </Words>
+          </View>
         </View>
       );
     }

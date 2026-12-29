@@ -3,7 +3,7 @@ import type { MessageHit } from "@catervas/core";
 import type { PhoneAgent } from "@catervas/remote";
 import { greeting } from "../phonePlaces";
 import { agentState, needsYou, threadsOf, waitingOf, type PhoneThread } from "../phoneWords";
-import { LogoMark } from "../ui";
+import { Cato, LogoMark } from "../ui";
 import { fits, giveBack, MessageBox, useDraft } from "./composer";
 import { useAgentsOf, useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { chatKey, useDesk } from "./desk";
@@ -86,7 +86,7 @@ export function NewThread() {
           {chosen && <Works agentId={chosen.id} waitsFor={online ? null : computer} now={{ icon: "list", words: agentState(chosen).tone === "ready" ? "Reading this" : "Starting", exact: null }} />}
         </div>
       ) : (
-        <div className="d-scroll d-first">{away ? <Away /> : <Now key={space?.id ?? "none"} name={space?.name ?? null} id={space?.id ?? ""} />}</div>
+        <div className="d-scroll d-first">{away ? <Away /> : !loaded ? <Cato program="brand" size={64} /> : <Now key={space?.id ?? "none"} name={space?.name ?? null} id={space?.id ?? ""} />}</div>
       )}
       {chosen ? (
         <MessageBox place="new" agent={chosen} session={null} label="Message for a new thread" placeholder={fits(chosen.name) ? `Ask ${chosen.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} above={<AgentChoice />} />
@@ -119,7 +119,7 @@ function Now({ name, id }: { name: string | null; id: string }) {
   return (
     <div className="d-now" data-quiet={quiet || undefined}>
       <div className="d-hello">
-        {quiet && <LogoMark size={52} />}
+        {quiet ? <LogoMark size={52} /> : <Cato program="brand" size={38} />}
         <h1>{greeting(name)}</h1>
       </div>
       {part("Waiting on you", [

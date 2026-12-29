@@ -95,7 +95,7 @@ export function WaitingOnYou() {
   const all = useDesk(desk, (state) => state.threads[space?.id ?? ""]) ?? NONE;
   const away = useAway();
   // What the person answered shows where the question was, until they leave this place.
-  const [said, setSaid] = useState<{ key: string; thread: string; title: string; askedAt: number; words: string; no: boolean }[]>([]);
+  const [said, setSaid] = useState<{ key: string; thread: string; title: string; askedAt: number; words: string; no: boolean; about?: string | undefined }[]>([]);
 
   const agents = everybody.filter((agent) => agent.groupId === space?.id);
   const elsewhere = spaces.filter((each) => each.id !== space?.id && (counts[each.id] ?? 0) > 0);
@@ -126,13 +126,14 @@ export function WaitingOnYou() {
           return (
             <Done key={each.key} no={each.no}>
               <span className="d-done-words">{each.words}</span>
+              {each.about && <code>{each.about}</code>}
               <small>{each.title}</small>
             </Done>
           );
         const { sessionId } = each;
         const openThread = () => sessionId && push({ at: "thread", agent: each.agent.id, session: sessionId });
         const title = all.find((thread) => thread.agentId === each.agent.id && thread.sessionId === sessionId)?.title?.trim() || "New thread";
-        const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, askedAt: each.askedAt, words, no }]);
+        const onSaid = (words: string, no: boolean, about?: string) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, askedAt: each.askedAt, words, no, about }]);
         const detail = `${each.agent.name}, ${ago(each.askedAt, Date.now())}`;
         return (
           <AskCard
@@ -232,7 +233,7 @@ export function Artifacts() {
       {!away && artifacts && artifacts.length >= SEARCH_FROM && <Search label="Search the artifacts" words={words} onWords={setWords} />}
       {!away &&
         rows.map(({ artifact, depth }) => (
-          <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 20 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
+          <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 16 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
             <span className="d-artifact-mark">{artifact.emoji ?? <Icon name={artifact.kind === "whiteboard" ? "whiteboard" : artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}</span>
             <span className="d-artifact-name">{artifact.name}</span>
             <small>{ago(artifact.updatedAt, Date.now())}</small>

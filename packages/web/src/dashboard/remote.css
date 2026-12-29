@@ -23,6 +23,8 @@ html:has(.desk-wait) {
   --d-merge: #7951ca;
   --d-code-string: #22744a;
   --d-code-word: #7a3fb8;
+  --d-button: #f3f3f1;
+  --d-tint: 9%;
   --d-left: env(safe-area-inset-left, 0px);
   --d-right: env(safe-area-inset-right, 0px);
   --d-bottom: env(safe-area-inset-bottom, 0px);
@@ -42,6 +44,8 @@ html:has(.desk-wait) {
   --d-merge: #8e6dd2;
   --d-code-string: #8fd0a5;
   --d-code-word: #c5a3f5;
+  --d-button: #2a2e35;
+  --d-tint: 24%;
   --color-raised: #1d2024;
 }
 html[data-keyboard] .desk {
@@ -59,7 +63,8 @@ html[data-keyboard] .desk {
   color: inherit;
   text-align: left;
   cursor: pointer;
-  touch-action: manipulation;
+  /* As the page (.d-shell): a finger that goes sideways moves the page, also when it begins on a row. */
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -294,7 +299,7 @@ html[data-keyboard] .desk {
   align-items: center;
   gap: 10px;
   min-height: 60px;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) calc(12px + var(--d-right)) 6px calc(12px + var(--d-left));
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) calc(16px + var(--d-right)) 6px calc(16px + var(--d-left));
   background: var(--color-canvas);
 }
 /* What scrolls goes softly out of sight under the bar, and in the same way above the message box. */
@@ -558,7 +563,7 @@ html[data-keyboard] .desk {
   align-items: center;
   gap: 8px;
   margin: 26px 0 4px;
-  padding: 0 20px;
+  padding: 0 16px;
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
@@ -575,7 +580,7 @@ html[data-keyboard] .desk {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 9px 20px;
+  padding: 9px 16px;
   text-decoration: none;
   color: inherit;
 }
@@ -583,8 +588,8 @@ html[data-keyboard] .desk {
   content: "";
   position: absolute;
   top: 0;
-  left: 20px;
-  right: 20px;
+  left: 16px;
+  right: 16px;
   height: 1px;
   background: var(--d-line);
 }
@@ -655,6 +660,48 @@ html[data-keyboard] .desk {
   font-size: 14px;
   color: var(--color-ink-3);
 }
+.d-done code {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 13px/20px var(--font-mono);
+}
+/* The same in a thread: quiet, because the work goes on under it. */
+.d-answer {
+  margin-block: -8px;
+}
+.d-answer > :is(button, div) {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  color: var(--color-ink-3);
+}
+.d-answer > * > .d-icon:first-child {
+  flex-shrink: 0;
+  color: var(--color-run);
+}
+.d-answer[data-no] > * > .d-icon:first-child {
+  color: var(--color-ink-3);
+}
+.d-answer > * > span {
+  min-width: 0;
+}
+.d-answer > * > span > * {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.d-answer code {
+  font: 13px/20px var(--font-mono);
+}
+.d-answer small {
+  font-size: 13px;
+}
 .d-calm {
   display: flex;
   flex-direction: column;
@@ -695,8 +742,6 @@ html[data-keyboard] .desk {
   color: var(--color-ink-2);
 }
 .d-note > .d-icon {
-  align-self: flex-start;
-  margin-top: 1px;
   color: var(--color-ink-3);
 }
 .d-note > div {
@@ -736,7 +781,7 @@ html[data-keyboard] .desk {
 }
 .d-quiet,
 .d-no-agent {
-  padding: 12px 20px;
+  padding: 12px 16px;
   font-size: 15px;
   color: var(--color-ink-3);
 }
@@ -756,7 +801,7 @@ html[data-keyboard] .desk {
 .d-trouble {
   display: flex;
   gap: 10px;
-  padding: 0 20px 16px;
+  padding: 0 16px 16px;
   font-size: 15px;
   color: var(--color-ink-2);
   overflow-wrap: anywhere;
@@ -870,7 +915,7 @@ html[data-keyboard] .desk {
   width: 100%;
   max-width: 784px;
   margin: 0 auto;
-  padding: 6px calc(10px + var(--d-right)) max(var(--d-bottom), 10px) calc(10px + var(--d-left));
+  padding: 6px calc(16px + var(--d-right)) max(var(--d-bottom), 12px) calc(16px + var(--d-left));
 }
 .d-box-field {
   display: grid;
@@ -883,11 +928,11 @@ html[data-keyboard] .desk {
   cursor: text;
 }
 /* One row until the person writes, so that the thread has the room. */
-.d-box-field:not([data-full], :focus-within) {
+.d-box-field:not([data-full], [data-open]) {
   grid-template-areas: "above above above" "files files files" "add words ends";
   grid-template-rows: auto auto auto;
 }
-.d-box-field:not([data-full], :focus-within) > .d-model {
+.d-box-field:not([data-full], [data-open]) > .d-model {
   display: none;
 }
 .d-box-field > textarea {
@@ -907,7 +952,7 @@ html[data-keyboard] .desk {
   justify-self: start;
   margin-left: 6px;
 }
-.d-box-field:focus-within {
+.d-box-field[data-open] {
   box-shadow: 0 0 0 1px var(--d-line-strong), 0 4px 20px var(--d-box-shade);
 }
 .d-box textarea {
@@ -922,6 +967,9 @@ html[data-keyboard] .desk {
   font-size: 17px;
   line-height: 23px;
   overscroll-behavior: contain;
+  /* The lines of a long message go softly out of sight at the top. */
+  -webkit-mask-image: linear-gradient(transparent, #000 10px);
+  mask-image: linear-gradient(transparent, #000 10px);
 }
 .desk textarea::placeholder,
 .desk input::placeholder {
@@ -950,7 +998,7 @@ html[data-keyboard] .desk {
   border-radius: 50%;
 }
 .d-box-button {
-  background: var(--d-bubble);
+  background: var(--d-button);
   color: var(--color-ink);
 }
 .d-box-button::after,
@@ -969,7 +1017,7 @@ html[data-keyboard] .desk {
   max-width: 100%;
   padding: 0 10px 0 14px;
   border-radius: 20px;
-  background: var(--d-bubble);
+  background: var(--d-button);
   font-size: 15px;
   font-weight: 500;
   color: var(--color-ink);
@@ -1305,7 +1353,7 @@ html[data-keyboard] .desk {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px calc(20px + var(--d-right)) calc(max(var(--d-bottom), 12px) + 12px) calc(20px + var(--d-left));
+  padding: 4px calc(16px + var(--d-right)) calc(max(var(--d-bottom), 12px) + 12px) calc(16px + var(--d-left));
 }
 .d-sheet > footer {
   flex-shrink: 0;
@@ -1605,12 +1653,20 @@ html[data-keyboard] .desk {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 10px 20px 8px;
+  padding: 10px 16px 8px;
   animation: d-show 280ms ease-out;
 }
 .d-now[data-quiet] .d-hello {
   align-items: center;
   text-align: center;
+}
+.d-first > svg {
+  position: fixed;
+  top: calc(50% - 32px);
+  left: calc(50% - 32px);
+}
+.d-hello > svg {
+  margin-top: 6px;
 }
 .d-hello h1 {
   max-width: 340px;
@@ -1686,7 +1742,9 @@ html[data-keyboard] .desk {
   margin: 0 16px;
   padding: 10px 15px;
   border-radius: 22px;
+  /* A little of the workspace's own colour, so that the person sees where they are. */
   background: var(--d-bubble);
+  background: color-mix(in srgb, var(--d-space, var(--color-ink)) var(--d-tint), var(--color-canvas));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1723,7 +1781,7 @@ html[data-keyboard] .desk {
   align-items: center;
   gap: 12px;
   min-height: 42px;
-  padding: 0 20px;
+  padding: 0 16px;
 }
 .d-works > p {
   flex: 1;
@@ -1828,7 +1886,7 @@ html[data-keyboard] .desk {
   align-items: center;
   gap: 2px;
   min-height: 32px;
-  padding: 0 20px;
+  padding: 0 16px;
   font-size: 13px;
   color: var(--color-ink-3);
 }
@@ -1838,7 +1896,7 @@ html[data-keyboard] .desk {
 .d-said {
   display: flex;
   gap: 10px;
-  padding: 0 20px;
+  padding: 0 16px;
   font-size: 15px;
   color: var(--color-ink-3);
   overflow-wrap: anywhere;
@@ -1885,20 +1943,24 @@ a.d-made {
   font-size: 14px;
   color: var(--color-ink-3);
 }
+/* The room that a finger needs lies over the room between the parts, so that one line and two have the same room. */
 .d-steps {
-  margin-block: -6px;
+  margin-block: -10px;
 }
 .d-steps > button {
   max-width: 100%;
   min-height: 44px;
   display: flex;
   align-items: center;
-  padding: 0 20px;
+  padding: 10px 16px;
   color: var(--color-ink-3);
 }
 .d-steps > button > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.d-steps-end {
+  white-space: nowrap;
 }
 .d-steps > button .d-icon {
   display: inline-block;
@@ -1959,7 +2021,7 @@ a.d-made {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 20px;
+  padding: 0 16px;
   font-size: 15px;
   line-height: 22px;
   color: var(--color-ink-3);
@@ -2004,7 +2066,7 @@ a.d-made {
   overflow-wrap: anywhere;
 }
 .d-talk > .d-md {
-  padding: 0 20px;
+  padding: 0 16px;
 }
 .d-md p {
   white-space: pre-wrap;
@@ -2089,6 +2151,9 @@ a.d-made {
   overscroll-behavior-x: contain;
   touch-action: pan-x pan-y pinch-zoom;
   scrollbar-width: none;
+}
+.desk [data-sideways] :is(button, a) {
+  touch-action: pan-x pan-y pinch-zoom;
 }
 /* Code: its language and the button that copies it, and under them the lines. */
 .d-code {
@@ -2176,6 +2241,15 @@ a.d-made {
   margin: 4px 0;
   border: 0;
   border-top: 1px solid var(--d-line);
+}
+
+/* Code that goes on to a side has the same shade. */
+.d-code pre[data-sideways] {
+  background:
+    linear-gradient(90deg, var(--color-sidebar) 40%, transparent) 0 0 / 32px 100% no-repeat local,
+    linear-gradient(-90deg, var(--color-sidebar) 40%, transparent) 100% 0 / 32px 100% no-repeat local,
+    linear-gradient(90deg, var(--d-shade), transparent) 0 0 / 12px 100% no-repeat scroll,
+    linear-gradient(-90deg, var(--d-shade), transparent) 100% 0 / 12px 100% no-repeat scroll;
 }
 
 /* What waits for the person's answer. */
@@ -2413,7 +2487,7 @@ a.d-made {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 20px;
+  padding: 8px 16px;
 }
 .d-artifact-mark {
   flex-shrink: 0;
@@ -2441,7 +2515,7 @@ a.d-made {
   color: var(--color-ink-3);
 }
 .d-article {
-  padding: 4px 20px 12px;
+  padding: 4px 16px 12px;
 }
 .d-emoji {
   display: block;
@@ -2578,7 +2652,7 @@ a.d-made {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 20px;
+  padding: 8px 16px;
 }
 .d-device > .d-icon {
   color: var(--color-ink-3);
@@ -2607,8 +2681,8 @@ a.d-made {
   content: "";
   position: absolute;
   top: 0;
-  left: 20px;
-  right: 20px;
+  left: 16px;
+  right: 16px;
   height: 1px;
   background: var(--d-line);
 }
@@ -2675,7 +2749,7 @@ a.d-made {
   outline: 2px solid var(--color-focus);
 }
 .d-account {
-  padding: 4px 20px 10px;
+  padding: 4px 16px 10px;
   overflow-wrap: anywhere;
 }
 
@@ -2760,7 +2834,12 @@ a.d-made {
 
 /* A phone on its side has little height. */
 @media (max-height: 480px) {
-  .d-hello > svg {
+  .d-first > svg {
+  position: fixed;
+  top: calc(50% - 32px);
+  left: calc(50% - 32px);
+}
+.d-hello > svg {
     display: none;
   }
   .d-hello h1 {
@@ -2770,6 +2849,48 @@ a.d-made {
   .d-hello {
     padding-block: 4px 8px;
   }
+}
+
+/*
+ * Before the page has its programs, and until it knows the account (index.tsx): Cato in the middle, in both with the same
+ * place and size. The first of them is a line of words that the account service writes in the page.
+ */
+#root > p,
+.desk-wait.desk-opens {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  margin: 0;
+  padding: 0;
+}
+#root > p {
+  font-size: 0;
+  background: #fff;
+}
+#root > p::before {
+  content: "";
+  width: 64px;
+  height: 64px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-54 -66 108 108'%3E%3Cpath transform='translate(-40 -66) scale(.36)' d='M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z' fill='%2314161a' stroke='%237a7262' stroke-width='8.3' stroke-linejoin='round'/%3E%3Crect x='-40' y='-40' width='80' height='80' rx='22' fill='%23ffc23d' stroke='%237a7262' stroke-width='3'/%3E%3Crect x='-15' y='-8' width='9' height='16' rx='4.5' fill='%2314161a'/%3E%3Crect x='6' y='-8' width='9' height='16' rx='4.5' fill='%2314161a'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) #root > p {
+    background: #121316;
+  }
+  html:not([data-theme="light"]) #root > p::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-54 -66 108 108'%3E%3Cpath transform='translate(-40 -66) scale(.36)' d='M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z' fill='%23f2f0eb' stroke='none' stroke-width='8.3' stroke-linejoin='round'/%3E%3Crect x='-40' y='-40' width='80' height='80' rx='22' fill='%23ffc23d' stroke='none' stroke-width='3'/%3E%3Crect x='-15' y='-8' width='9' height='16' rx='4.5' fill='%2314161a'/%3E%3Crect x='6' y='-8' width='9' height='16' rx='4.5' fill='%2314161a'/%3E%3C/svg%3E");
+  }
+}
+.desk-opens > p {
+  position: absolute;
+  top: calc(50% + 52px);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 15px;
+  animation: d-show 300ms 1200ms both;
 }
 
 /* While the page waits for the account or the main computer (index.tsx). */

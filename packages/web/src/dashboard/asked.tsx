@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
-import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "../phoneWords";
+import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords, type ToolItem } from "../phoneWords";
+import { stepLine } from "../phoneSteps";
 import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
 import type { FileChange } from "../fileChangesLogic";
@@ -31,10 +32,13 @@ const Asks = ({ children }: { children: string }) => (
 /** How long a card is there before it takes an answer. */
 const RESTS_MS = 500;
 
-type OnSaid = (words: string, no: boolean) => void;
+/** The answer in words, whether it was a no, and the command or the file that it was about. */
+type OnSaid = (words: string, no: boolean, about?: string) => void;
+/** Whether an answer promises that the person can say what to do instead. */
+const asksWhat = (label: string) => /\btell\b/i.test(label);
 
 /** An action that waits for the person's yes. The agent's program gives the answers and their words. */
-export function Approval({ agentId, permission, plan, step, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The number of the step that it is about, in the thread on the screen. */ step?: number | null; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: OnSaid }) {
+export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo }: { /** The person said no, and wants to say what to do instead. */ onNo?: () => void; agentId: string; permission: PhonePermission; /** The number of the step that it is about, in the thread on the screen. */ step?: number | null; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: OnSaid }) {
   const { desk, computer } = useShared();
   const online = useDesk(desk, (state) => state.link === "online");
   const can = useDesk(desk, (state) => state.can.includes("steps"));
@@ -64,8 +68,13 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid }: { 
   }, []);
   const choose = async (option: PhonePermission["options"][number]) => {
     if (!rests) return;
+    // At once, because a phone opens its keyboard only for the press itself.
+    if (option.kind.startsWith("reject") && asksWhat(option.label)) onNo?.();
     setBusy(option.id);
-    if (await desk.approve(agentId, permission.id, option.id)) onSaid?.(`${saidWords(option.kind)}: ${permission.tool}`, option.kind.startsWith("reject"));
+    if (await desk.approve(agentId, permission.id, option.id)) {
+      const { words, exact } = stepLine({ name: permission.tool, toolKind: (permission.toolKind ?? "execute") as ToolItem["toolKind"] });
+      onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"), exact ?? words);
+    }
     setBusy(null);
   };
   // Nobody says yes to a plan that they cannot see. It is part of the thread, so the list only leads there.

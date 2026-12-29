@@ -24,7 +24,17 @@ const NEAR_TOP = 600;
 const ASK_ROOM = 12;
 /** How much of a card must show before the person knows that it is there. */
 const ASK_SEEN = 60;
+/** The room above the message that the person just sent. */
+const TURN_ROOM = 14;
+/** How long the way to that message takes. */
+const GLIDE_MS = 450;
+/** How much must be out of sight below before a button leads there. */
+const MORE_BELOW = 120;
 
+const WRITES: OneLine = { icon: "edit", words: "Writing", exact: null };
+
+/** What each approval of the thread was about: its kind, and its step where that is in the thread. */
+const Asked = createContext<ReadonlyMap<string, { kind: ToolItem["toolKind"]; tool: ToolItem | undefined }>>(new Map());
 /** The thread that an item belongs to, for the parts of it that open. */
 const Here = createContext({ agentId: "", session: "" });
 
@@ -45,6 +55,8 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   const { menu, opened, openMenu } = useMenu();
   const [text, setText] = useDraft(key);
   const [sending, setSending] = useState(false);
+  /** The person said no and wants to say what must change, so the message box asks for that. */
+  const [refused, setRefused] = useState(false);
   const here = useRef(true);
   const thread = list?.find((each) => each.agentId === agentId && each.sessionId === session);
 
@@ -70,6 +82,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
   const shown = useMemo(() => withEnds(withSteps(items.filter(visible), askedSteps(events ?? [])), events ?? [], items), [items, events]);
   const now = items.findLast((item): item is ToolItem => item.kind === "tool" && (item.status === "running" || item.status === "waiting"));
+  const writes = busy && items.at(-1)?.kind === "assistant";
   const began = busy ? events?.findLast(({ event }) => event.type === "turn.start")?.ts : undefined;
   const place = useMemo(() => ({ agentId, session }), [agentId, session]);
   /** The step that an approval is about, whose change the person reads before the answer. */
@@ -78,6 +91,13 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
     const call = asked?.type === "permission.request" ? asked.toolCallId : undefined;
     return call === undefined ? null : (items.findLast((item) => item.kind === "tool" && item.id === call)?.key ?? null);
   };
+  const asked = useMemo(
+    () =>
+      new Map(
+        (events ?? []).flatMap(({ event }) => (event.type === "permission.request" ? [[event.id, { kind: event.toolKind ?? "execute", tool: event.toolCallId === undefined ? undefined : items.findLast((item): item is ToolItem => item.kind === "tool" && item.id === event.toolCallId) }] as const] : [])),
+      ),
+    [items, events],
+  );
   const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
@@ -85,14 +105,15 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
 
-  const { scroller, content, below, toEnd, toAsk } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), () => desk.earlier(agentId, session));
+  const { scroller, content, room, below, toEnd, toAsk, toSent } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), works, () => desk.earlier(agentId, session));
 
   const send = async (words: string, withFiles: boolean) => {
     if (sending) return;
     if (busy && !agent?.canSteer) return desk.tell(`${agent?.name ?? "The agent"} still works. Send this when it finishes, or stop it first.`);
     setSending(true);
     setText("");
-    toEnd();
+    setRefused(false);
+    toSent();
     // The words are in the thread at once. When the computer did not take them, they come back to the box.
     if (!(await desk.send(agentId, session, words, busy, withFiles ? desk.files.take(key) : null))) giveBack(desk, key, words);
     if (here.current) setSending(false);
@@ -134,7 +155,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         <IconButton icon="edit" size={21} label="New thread" onClick={() => open({ at: "home" })} />
         <IconButton icon="dots" label="More for this thread" aria-haspopup="menu" aria-expanded={opened} onClick={(event) => openMenu(event.currentTarget, "This thread", more(), { width: 300, end: true })} />
         {menu}
-        {about && <AboutSheet agentId={agentId} session={session} title={thread?.title?.trim() || "New thread"} onGone={() => setAbout(false)} />}
+        {about && <AboutSheet agentId={agentId} session={session} title={thread?.title?.trim() || "New thread"} changes={about ? shown.flatMap((item) => (item.kind === "end" ? item.changes : [])) : []} onGone={() => setAbout(false)} />}
       </Bar>
       <div className="d-notes">
         <Problem />
@@ -151,14 +172,16 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
               </div>
             )}
             <Here.Provider value={place}>
-              {shown.map((item) => (
-                <Item key={`${item.kind}${item.key}`} item={item} />
-              ))}
+              <Asked.Provider value={asked}>
+                {shown.map((item) => (
+                  <Item key={`${item.kind}${item.key}`} item={item} />
+                ))}
+              </Asked.Provider>
             </Here.Provider>
             {sent !== null && <Leaving text={sent.text} files={sent.files} />}
             {permissions.map((permission) => (
               <AskCard key={permission.id} label="Approval">
-                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} step={stepOf(permission.id)} />
+                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} step={stepOf(permission.id)} onNo={() => setRefused(true)} />
               </AskCard>
             ))}
             {questions.map((each) => (
@@ -166,8 +189,9 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
                 <Questions agentId={agentId} sessionId={session} id={each.id} questions={each.questions} />
               </AskCard>
             ))}
-            {works && asks === 0 && <Works agentId={agentId} waitsFor={online ? null : computer} now={now ? nowLine(now) : null} since={busy ? began : undefined} />}
+            {works && asks === 0 && <Works agentId={agentId} waitsFor={online ? null : computer} now={now ? nowLine(now) : writes ? WRITES : null} since={busy ? began : undefined} />}
           </div>
+          <div ref={room} aria-hidden />
         </div>
         {below && (
           <button type="button" className="d-newest" aria-label={below === "ask" ? "Go to what waits on you" : "Go to the newest message"} onClick={() => (below === "ask" ? toAsk() : toEnd())}>
@@ -177,28 +201,38 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         )}
       </div>
       {agent.retired === null && (
-        <MessageBox place={key} agent={agent} session={session} label="Message" placeholder={busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
+        <MessageBox place={key} agent={agent} session={session} label="Message" asksFor={refused} placeholder={refused ? "What must change?" : busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
       )}
     </>
   );
 }
 
 /**
- * Where the person reads. At the end, the thread stays at its newest while a reply grows, a card opens or the keyboard
- * comes. A question that is longer than the screen shows from its beginning. Further up, what is read stays in its
- * place, also when earlier turns come in above it.
+ * Where the person reads. A message that was just sent goes to the top, and its answer grows under it without moving the
+ * words that are read. What is longer than the screen moves up only as far as the beginning of the newest words of the
+ * agent. A thread without work stays at its end, also when a card opens or the keyboard comes. A question that is longer
+ * than the screen shows from its beginning. Further up, what is read stays in its place, also when earlier turns come in
+ * above it.
  */
-function useReading(key: string, first: number | undefined, asks: string, earlier: () => void) {
+function useReading(key: string, first: number | undefined, asks: string, works: boolean, earlier: () => void) {
   // In the state, because the thread is drawn only after its agent is known.
   const [field, scroller] = useState<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  /** What the thread holds on to: its end, the beginning of the first card, or the place where the person reads. */
-  const stays = useRef<"end" | "ask" | null>("end");
+  /** Empty room under a short turn, so that its message can stand at the top. */
+  const room = useRef<HTMLDivElement>(null);
+  /** What the thread holds on to: its end, the beginning of the first card, the turn that runs, or the place where the person reads. */
+  const stays = useRef<"end" | "ask" | "turn" | null>("end");
   const [below, setBelow] = useState<"ask" | "newest" | null>(null);
   const ask = useRef(earlier);
   ask.current = earlier;
   const before = useRef({ first, height: 0 });
+  /** A message was sent, and the thread glides to it when it is drawn. */
+  const sent = useRef(false);
+  const glidesUntil = useRef(0);
+  /** Where the thread was put for the turn. Another place is one that the person chose. */
+  const putAt = useRef(0);
 
+  const topIn = (each: Element) => each.getBoundingClientRect().top - field!.getBoundingClientRect().top + field!.scrollTop;
   /** How far the first card stands under the top of what the person sees, or null without a card. */
   const cardAt = () => {
     const card = content.current?.querySelector(".d-ask");
@@ -212,12 +246,46 @@ function useReading(key: string, first: number | undefined, asks: string, earlie
     stays.current = top < end ? "ask" : "end";
     return top;
   };
+  /** The place of the turn that runs, with the room that it needs. */
+  const turnAt = () => {
+    const parts = [...content.current!.children];
+    let from = parts.findLastIndex((each) => each.matches(".d-mine, .d-sent-files"));
+    if (from > 0 && parts[from - 1]!.matches(".d-sent-files")) from--;
+    const height = field!.clientHeight;
+    const end = Math.max(0, content.current!.offsetHeight - height);
+    const top = from < 0 ? 0 : Math.max(0, topIn(parts[from]!) - TURN_ROOM);
+    room.current!.style.height = `${from < 0 ? 0 : Math.max(0, top - end)}px`;
+    if (from >= 0 && end <= top) return top;
+    const words = parts.slice(from + 1).findLast((each) => each.matches(".d-md"));
+    if (!words) return end;
+    const start = topIn(words) - TURN_ROOM;
+    // A short question stays in sight above its answer.
+    return Math.max(top, Math.min(end, from >= 0 && start - top < height * 0.4 ? top : start));
+  };
   const glide = (top: number) => {
     if (!field) return;
     const glides = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     // From far up it glides only the last part of the way.
     if (glides) field.scrollTop = Math.max(field.scrollTop, top - 1.5 * field.clientHeight);
     field.scrollTo({ top, behavior: glides ? "smooth" : "auto" });
+  };
+  const toTurn = () => {
+    if (!field || !content.current) return;
+    if (sent.current) {
+      sent.current = false;
+      glidesUntil.current = Date.now() + GLIDE_MS;
+      glide(turnAt());
+      setTimeout(() => stays.current === "turn" && toTurn(), GLIDE_MS + 20);
+      return;
+    }
+    const top = turnAt();
+    if (Date.now() < glidesUntil.current) return;
+    if (Math.abs(field.scrollTop - top) > 1) field.scrollTop = top;
+    putAt.current = field.scrollTop;
+  };
+  const toSent = () => {
+    stays.current = "turn";
+    sent.current = true;
   };
   const toEnd = () => {
     stays.current = "end";
@@ -246,18 +314,26 @@ function useReading(key: string, first: number | undefined, asks: string, earlie
     seen.current = asks;
     if (field && isNew && stays.current !== null) field.scrollTop = rest();
   }, [asks, field]);
+  useLayoutEffect(() => {
+    if (!field || !works || asks !== "" || (stays.current !== "end" && stays.current !== "ask")) return;
+    stays.current = "turn";
+    toTurn();
+  }, [works, asks, field]);
   useEffect(() => {
     if (!field || !content.current) return;
     const look = () => {
-      const left = field.scrollHeight - field.scrollTop - field.clientHeight;
+      const left = field.scrollHeight - field.scrollTop - field.clientHeight - (room.current?.offsetHeight ?? 0);
       const card = cardAt();
-      stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
-      setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > 400 && card === null ? "newest" : null);
+      if (stays.current !== "turn" || (Date.now() > glidesUntil.current && Math.abs(field.scrollTop - putAt.current) > 4)) stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
+      setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > MORE_BELOW && card === null ? "newest" : null);
       if (field.scrollTop < NEAR_TOP) ask.current();
     };
     const sizes = new ResizeObserver(() => {
       // While the person writes on a card, their words stay in sight (page.ts), and nothing moves under them.
-      if (stays.current && !document.activeElement?.closest(".d-ask")) field.scrollTop = stays.current === "ask" ? rest() : field.scrollHeight;
+      if (stays.current && !document.activeElement?.closest(".d-ask")) {
+        if (stays.current === "turn") toTurn();
+        else field.scrollTop = stays.current === "ask" ? rest() : field.scrollHeight;
+      }
       before.current.height = field.scrollHeight;
       // Turns that do not fill the screen leave nothing to scroll, so the ones before them are read by themselves. A
       // card that came while the person reads further up is told on the button.
@@ -271,7 +347,7 @@ function useReading(key: string, first: number | undefined, asks: string, earlie
       field.removeEventListener("scroll", look);
     };
   }, [key, field]);
-  return { scroller, content, below, toEnd, toAsk };
+  return { scroller, content, room, below, toEnd, toAsk, toSent };
 }
 
 /** What the agent does at this moment, and for how long it works. Its Cato is awake meanwhile. */
@@ -347,12 +423,17 @@ function StepLine({ tools }: { tools: ToolItem[] }) {
   const can = useDesk(useDeskOf(), (state) => state.can.includes("steps"));
   const tool = tools.find((each) => each.key === looks);
   const one = can && tools.length === 1;
+  const [, start = "", last = ""] = /^([^]*?)(\S*)$/.exec(stepsWords(tools)) ?? [];
   return (
     <div className="d-steps">
       <button type="button" aria-expanded={one ? undefined : isOpen} aria-haspopup={one ? "dialog" : undefined} onClick={() => (one ? setLooks(tools[0]!.key) : setOpen(!isOpen))}>
         <span>
-          {stepsWords(tools)}
-          <Icon name="next" size={18} />
+          {start}
+          {/* The arrow stays beside the last word. */}
+          <span className="d-steps-end">
+            {last}
+            <Icon name="next" size={18} />
+          </span>
         </span>
       </button>
       {tool && <StepSheet agentId={agentId} session={session} tool={tool} onGone={() => setLooks(null)} />}
@@ -389,6 +470,40 @@ function StepLine({ tools }: { tools: ToolItem[] }) {
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** What the person answered to an approval, and what it was about in one line. It opens the step, which shows that whole. */
+function Said({ item }: { item: Extract<Shown, { kind: "permission" }> }) {
+  const [looks, setLooks] = useState(false);
+  const { agentId, session } = useContext(Here);
+  const about = useContext(Asked).get(item.id);
+  const can = useDesk(useDeskOf(), (state) => state.can.includes("steps"));
+  const option = item.options.find((each) => each.id === item.choice);
+  const no = !option || option.kind.startsWith("reject");
+  const { words, exact } = stepLine({ name: item.tool, toolKind: about?.kind ?? "execute" });
+  const tool = can ? about?.tool : undefined;
+  const inside = (
+    <>
+      <Icon name={no ? "no" : "ok"} size={20} />
+      <span>
+        <span>{option ? saidWords(option.kind) : "Nobody answered"}</span>
+        {exact !== null ? <code>{exact}</code> : <small>{words}</small>}
+      </span>
+      {tool && <Icon name="next" size={18} />}
+    </>
+  );
+  return (
+    <div className="d-answer" data-no={no || undefined}>
+      {tool ? (
+        <button type="button" aria-haspopup="dialog" onClick={() => setLooks(true)}>
+          {inside}
+        </button>
+      ) : (
+        <div>{inside}</div>
+      )}
+      {looks && tool && <StepSheet agentId={agentId} session={session} tool={tool} onGone={() => setLooks(false)} />}
     </div>
   );
 }
@@ -474,7 +589,7 @@ function End({ end }: { end: TurnEnd }) {
 }
 
 const same = (before: Shown | TurnEnd, after: Shown | TurnEnd): boolean =>
-  before.kind === "end" || after.kind === "end" ? before.key === after.key && before.kind === after.kind : before.kind === "steps" ? after.kind === "steps" && before.tools.length === after.tools.length && before.tools.every((tool, at) => sameItem(tool, after.tools[at]!)) : after.kind !== "steps" && sameItem(before, after);
+  before.kind === "end" || after.kind === "end" ? before.kind === "end" && after.kind === "end" && before.key === after.key && before.reply === after.reply && before.changes.length === after.changes.length : before.kind === "steps" ? after.kind === "steps" && before.tools.length === after.tools.length && before.tools.every((tool, at) => sameItem(tool, after.tools[at]!)) : after.kind !== "steps" && sameItem(before, after);
 
 const Item = memo(
   function Item({ item }: { item: Shown | TurnEnd }) {
@@ -502,10 +617,8 @@ const Item = memo(
         return <End end={item} />;
       case "steps":
         return <StepLine tools={item.tools} />;
-      case "permission": {
-        const option = item.options.find((each) => each.id === item.choice);
-        return <Done no={!option || option.kind.startsWith("reject")}>{`${option ? saidWords(option.kind) : "Nobody answered"}: ${item.tool}`}</Done>;
-      }
+      case "permission":
+        return <Said item={item} />;
       case "questions":
         return <Done>{answeredWords(item.answers ?? [])}</Done>;
       case "plan":

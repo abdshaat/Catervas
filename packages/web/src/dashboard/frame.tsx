@@ -5,7 +5,7 @@ import { useDesk } from "./desk";
 import { Button, Calm, Dot, IconButton, Note } from "./parts";
 import { goBack, showSide, usePlace } from "./route";
 
-/** What the page could not do, until the person closes it. */
+/** What the page could not do, until the person closes it or goes to another place. */
 export function Problem() {
   const desk = useDeskOf();
   const problem = useDesk(desk, (state) => state.problem);

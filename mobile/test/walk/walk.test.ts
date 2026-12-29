@@ -215,7 +215,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   expect(lasting!.x + lasting!.width).toBeLessThanOrEqual(390 - 32);
   await phone.getByRole("button", { name: "Allow", exact: true }).last().click();
   await seen("Asks for your approval").waitFor({ state: "detached" });
-  await seen(/^You said yes: /).waitFor();
+  await seen(/^You said yes$/).waitFor();
   // The steps are one line, which opens in its place.
   await phone.getByRole("button", { name: "Ran 1 command" }).click();
   await seen(/^run mkdir -p reports/).waitFor();
