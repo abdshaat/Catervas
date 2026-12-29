@@ -34,12 +34,15 @@ export type ChatItem =
       output?: unknown;
       /** The files that it changes, when the agent's program tells the change. */
       changes?: FileChange[];
+      /** What the person answered when the step asked for their yes. */
+      answer?: "yes" | "no";
     }
   | {
       kind: "permission";
       key: number;
       id: string;
       tool: string;
+      toolKind?: ToolKind;
       options: PermissionOption[];
       /** What the person must know before they allow it. */
       warnings?: string[];
@@ -56,6 +59,8 @@ export type ChatItem =
       choice?: string | null;
       /** The call that started the subagent that asks, when a subagent asks. */
       askedBy?: string;
+      /** The row of its step holds the answer, so the chat needs no second line for it. */
+      told?: true;
     }
   | { kind: "plan"; key: number; steps: PlanStep[] }
   | {
@@ -106,6 +111,13 @@ export interface Transcript {
   items: ChatItem[];
   /** True while the agent is in the middle of a turn in this conversation. */
   busy: boolean;
+  /** When the turn that goes on now began, or null. */
+  since: number | null;
+}
+
+/** Which model wrote a reply, or that nobody knows. */
+export function answeredBy(model: string | undefined): string {
+  return model ? `Answered by ${model}` : "The agent program did not say which model answered";
 }
 
 /** Whether an error says the harness is not signed in. */
@@ -146,6 +158,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // hundreds of pieces, so in a long thread that walk was most of the work.
   let unresolved: Extract<ChatItem, { kind: "error" }>[] = [];
   let busy = false;
+  let since: number | null = null;
   let turnStart = 0;
   // A turn beginning or ending starts a new bubble, so that two messages from
   // the person, with an agent turn between them that said nothing, are not
@@ -267,6 +280,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           key: seq,
           id: event.id,
           tool: event.tool,
+          ...(event.toolKind !== undefined && { toolKind: event.toolKind }),
           options: event.options,
           ...(event.warnings && { warnings: event.warnings }),
           ...(event.review && { review: event.review }),
@@ -287,7 +301,16 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (permission) permission.choice = event.choice;
         permissions.delete(event.id);
         const asks = asksFor.get(event.id);
-        if (asks && !asks.options.some((option) => option.id === event.choice && option.kind.startsWith("allow"))) refused.add(asks.call);
+        if (!asks) break;
+        const chosen = asks.options.find((option) => option.id === event.choice);
+        const yes = chosen?.kind.startsWith("allow") ?? false;
+        if (!yes) refused.add(asks.call);
+        // The row of the step says it, so that the person does not read each step two times.
+        const row = tools.get(asks.call);
+        if (chosen && row && permission) {
+          row.answer = yes ? "yes" : "no";
+          permission.told = true;
+        }
         break;
       }
       case "question.asked": {
@@ -343,6 +366,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         turnStart = items.length;
         ended = [];
         busy = true;
+        since = stored.ts;
         newBubble = true;
         break;
       case "file.given":
@@ -361,6 +385,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       case "turn.end":
         busy = false;
+        since = null;
         newBubble = true;
         showGiven();
         // A tool still waiting or running when its turn is over will not finish.
@@ -447,7 +472,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     const detail = tool ? (textOf(tool.input) ?? textOf(tool.output)) : null;
     if (detail) permission.detail = detail;
   }
-  return { items, busy };
+  return { items, busy, since };
 }
 
 /**

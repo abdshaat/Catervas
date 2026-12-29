@@ -4,6 +4,7 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { forgetPin, newestPin, pinLink, pinnableUrl, shownPins, usePins } from "./pins";
+import { Answers } from "./Answers";
 import { AskedStep } from "./AskedStep";
 import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
@@ -13,7 +14,7 @@ import { store, useCatervas } from "./store";
 import { DetailPill, GoOnButton, openThread } from "./Threads";
 import { useLooked } from "./notices";
 import { approvalsNewestFirst, needsPerson, threadTitle, waitingLine } from "./threadsLogic";
-import { Button, buttonClass, onSinglePress, orderedAnswers, Seal } from "./ui";
+import { Button, buttonClass, Seal } from "./ui";
 
 /** The cards on a workspace's Home, in display order. */
 export const HOME_CARDS = [
@@ -215,6 +216,11 @@ export function WaitingCard({ members, groupId }: { members: AgentView[]; groupI
   const threadsShown = needs.threads.slice(0, Math.max(0, WAITING_SHOWN - shown.length - chatsShown.length));
   const noticesShown = notices.slice(0, Math.max(0, WAITING_SHOWN - shown.length - chatsShown.length - threadsShown.length));
   const total = needs.count;
+  const name = (agent: AgentView) => (
+    <button className="font-medium underline-offset-2 hover:underline" onClick={() => void store.selectAgent(agent.id)}>
+      {agent.name}
+    </button>
+  );
   return (
     <Panel
       title="Waiting on you"
@@ -236,36 +242,20 @@ export function WaitingCard({ members, groupId }: { members: AgentView[]; groupI
             <li key={`${agent.id}-${permission.id}`} className="flex items-start gap-3 px-4 py-3">
               <Seal agent={agent} size={24} />
               <div className="min-w-0 flex-1">
-                <AskedStep permission={isJobQuestion(permission.id) ? { tool: "" } : permission} className="max-h-60">
-                  <button className="font-medium underline-offset-2 hover:underline" onClick={() => void store.selectAgent(agent.id)}>
-                    {agent.name}
-                  </button>{" "}
-                  {isJobQuestion(permission.id) ? (
-                    "has a job step that asks you"
-                  ) : (
-                    <>
-                      wants to <span className="font-mono text-[12px]">{permission.tool}</span>
-                    </>
-                  )}
-                </AskedStep>
+                {isJobQuestion(permission.id) ? (
+                  <AskedStep permission={{ tool: "" }} className="max-h-60">
+                    {name(agent)} has a job step that asks you
+                  </AskedStep>
+                ) : (
+                  <AskedStep permission={permission} className="max-h-60" who={name(agent)} />
+                )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {isJobQuestion(permission.id) ? (
                     <Button dense onClick={() => store.showPage("waiting")}>
                       Answer
                     </Button>
                   ) : (
-                    orderedAnswers(permission.options).map(({ option, variant }) => (
-                      <Button
-                        key={option.id}
-                        dense
-                        variant={variant}
-                        className="max-w-full min-w-0"
-                        title={option.label}
-                        onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
-                      >
-                        <span className="truncate">{option.label}</span>
-                      </Button>
-                    ))
+                    <Answers agent={agent} permission={permission} dense />
                   )}
                 </div>
               </div>

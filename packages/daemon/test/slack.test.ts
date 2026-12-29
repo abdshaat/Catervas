@@ -191,7 +191,7 @@ describe("an agent's own Slack app", () => {
       "the question with buttons",
     );
     const question = slack.messages.find((each) => each.by === app.botToken && each.blocks?.some((block) => block.type === "actions"))!;
-    expect(question.text).toContain("*careful asks to use:*");
+    expect(question.text).toContain("*careful asks to:*");
     const allow = question.blocks!.find((block) => block.type === "actions").elements[0];
     expect(allow.style).toBe("primary");
 

@@ -19,6 +19,12 @@ describe("links to Notion pages an agent made or changed", () => {
     for (const name of ["mcp__", "mcp___a__b", "mcp__a", "mcp__a__", "mcp__a__b\nls"]) expect(connectorTool(name)).toBeNull();
   });
 
+  it("reads the names that Claude Code and Codex show to a person", () => {
+    expect(connectorTool("catervas-workspace: create_artifact")).toEqual({ connector: "catervas-workspace", tool: "create_artifact" });
+    expect(connectorTool("mcp.mail.send_email")).toEqual({ connector: "mail", tool: "send_email" });
+    for (const name of ["Skill: pdf", "Load skill: pdf", "Create task: tidy", "note: two words", "localhost: 8080", "https://a.b"]) expect(connectorTool(name)).toBeNull();
+  });
+
   it("reads a very long command that begins as a connector's tool only once", () => {
     const started = performance.now();
     expect(connectorTool(`mcp__a${"_".repeat(400_000)}\nls`)).toBeNull();

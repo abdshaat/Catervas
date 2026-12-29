@@ -42,6 +42,8 @@ export interface Checkpoint {
   discarded?: boolean;
   /** The step itself failed, and is marked "Failed". */
   failed?: boolean;
+  /** The person said no to the step, which is no failure. */
+  refused?: boolean;
 }
 
 export interface CheckpointsProps {
@@ -304,26 +306,29 @@ export function Checkpoints({ task, checkpoints, cost, running, activity, onSele
                     Failed
                   </Chip>
                 )}
+                {c.refused && (
+                  <Chip tone="idle" delay={delay + 120}>
+                    You said no
+                  </Chip>
+                )}
                 {firstOfAttempt.has(c.id) && (
                   <Chip tone="idle" delay={delay + 120}>
                     Attempt {c.attempt}
                   </Chip>
                 )}
-                <span className="ml-auto flex w-[64px] shrink-0 items-center gap-1 pl-1.5 text-[12px] text-ink-3">
-                  {c.files != null && (
-                    <>
-                      <Folder
-                        size={12}
-                        fill="currentColor"
-                        strokeWidth={0}
-                        className={`cp-ease ${c.discarded ? "opacity-40" : "opacity-60"}`}
-                        aria-hidden="true"
-                      />
-                      {c.files} {c.files === 1 ? "file" : "files"}
-                    </>
-                  )}
-                </span>
-                <span className="cp-ease w-10 shrink-0 text-right text-[12px] tabular-nums text-ink-3 group-hover:text-ink">{c.at}</span>
+                {c.files != null && (
+                  <span className="ml-auto flex w-[64px] shrink-0 items-center gap-1 pl-1.5 text-[12px] text-ink-3">
+                    <Folder
+                      size={12}
+                      fill="currentColor"
+                      strokeWidth={0}
+                      className={`cp-ease ${c.discarded ? "opacity-40" : "opacity-60"}`}
+                      aria-hidden="true"
+                    />
+                    {c.files} {c.files === 1 ? "file" : "files"}
+                  </span>
+                )}
+                <span className={`cp-ease w-10 shrink-0 text-right text-[12px] tabular-nums text-ink-3 group-hover:text-ink ${c.files == null ? "ml-auto" : ""}`}>{c.at}</span>
               </>
             );
             const look = "group flex h-[30px] w-full items-center gap-2 rounded-md text-left";

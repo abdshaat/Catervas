@@ -6,7 +6,7 @@ import type { AgentView, ProjectFileView } from "@catervas/daemon";
 import { compareLines, shownPath, type ChangedLine, type FileChange } from "./fileChangesLogic";
 import { Markdown } from "./Markdown";
 import { isMarkdown } from "./skillCardLogic";
-import { HttpError, store } from "./store";
+import { store } from "./store";
 import { Button } from "./ui";
 
 /** How many lines of a file show at first, and how many more each press of the button brings. */
@@ -19,8 +19,14 @@ const OPENED_CHARACTERS = 200_000;
 
 const count = (n: number) => n.toLocaleString("en-US");
 
-/** The text that a file holds now, null when there is no such file, or that it could not be read as a text. */
-type Present = { text: string | null } | "unread";
+/** The text that a file holds now, null when there is no such file, or why nobody can compare with it. */
+type Present = { text: string | null } | "unread" | "outside";
+
+/** What a person reads where the lines cannot be compared. Each one says what a yes can overwrite. */
+const NOT_COMPARED = {
+  unread: "Catervas could not compare this with the file that is there now. If the file exists, the agent writes over all of it.",
+  outside: "This file is outside the project, so Catervas does not show what it holds now. If the file exists, the agent writes over all of it.",
+};
 
 /** A change that names no old text: the file is new, or the agent writes over the whole of it. Only the file tells which. */
 const writesWhole = (change: FileChange) => !change.deleted && change.parts.length === 1 && change.parts[0]!.before === null;
@@ -35,9 +41,9 @@ function usePresentFiles(agentId: string, sessionId: string | null, changes: Fil
       const say = (found: Present) => current && setPresent((before) => ({ ...before, [path]: found }));
       if (sessionId === null) say("unread");
       else
-        store.readProjectFile(agentId, sessionId, path).then(
-          ({ text }) => say(text === null ? "unread" : { text }),
-          (error: Error) => say(error instanceof HttpError && error.status === 404 ? { text: null } : "unread"),
+        store.readAskedFile(agentId, sessionId, path).then(
+          (file) => say("missing" in file ? (file.missing === "new" ? { text: null } : "outside") : file.text === null ? "unread" : { text: file.text }),
+          () => say("unread"),
         );
     }
     return () => {
@@ -79,7 +85,7 @@ export function FileChanges({
         return {
           change,
           waits,
-          unread: now === "unread",
+          problem: typeof now === "string" ? NOT_COMPARED[now] : null,
           isNew: typeof now === "object" && now.text === null,
           // Where one place of the file ends and the next begins, lines are left out too.
           lines: found.flatMap(({ lines }, at): ChangedLine[] => (at === 0 ? lines : [{ kind: "skip", text: "" }, ...lines])),
@@ -102,7 +108,7 @@ export function FileChanges({
         tabIndex={0}
         className={`${tall ? "max-h-[65dvh]" : first ? "max-h-64" : "max-h-[45dvh]"} overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus`}
       >
-        {files.map(({ change, waits, unread, isNew, lines, added, removed }) => {
+        {files.map(({ change, waits, problem, isNew, lines, added, removed }) => {
           const name = shownPath(change.path, agent.workspacePath);
           return (
             <section key={change.path} aria-label={name} className="border-b border-line last:border-b-0">
@@ -122,7 +128,7 @@ export function FileChanges({
                   </span>
                 )}
               </header>
-              {unread && <p className="border-b border-line px-2.5 py-1.5 text-ink-2">Catervas could not compare this with the file that is there now. If the file exists, the agent writes over all of it.</p>}
+              {problem && <p className="border-b border-line px-2.5 py-1.5 text-ink-2">{problem}</p>}
               {waits ? (
                 <p className="px-2.5 py-1.5 text-ink-2">Comparing with the file…</p>
               ) : added + removed === 0 ? (
