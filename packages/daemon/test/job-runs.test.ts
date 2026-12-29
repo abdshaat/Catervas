@@ -978,6 +978,27 @@ describe("limits on a run", () => {
     await client.waitForAgent(job.agent.id, (view) => view.activity === "idle");
   });
 
+  // A run that asked at night was ended after four hours, before the person could answer in the morning.
+  it("keeps a run that waits for the person's Yes, for as long as they need and over a restart of Catervas", async () => {
+    await client.daemon.close();
+    client = await boot({ tickMs: 200 });
+    const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    const kept = async () => {
+      clock.offset += 60 * 60_000;
+      await sleep(1_000);
+      expect((await status(job)).run).toMatchObject({ state: "running", asks: expect.any(String) });
+    };
+    await kept();
+    await client.daemon.close();
+    client = await boot({ tickMs: 200 });
+    await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    await kept();
+    await answer(job.agent, "allow");
+    expect(await waitRun(job, ended)).toMatchObject({ state: "done" });
+  });
+
   it("skips a run whose agent stays busy for as long as the run can wait", async () => {
     await client.daemon.close();
     client = await boot({ busyWaitMs: 300 });

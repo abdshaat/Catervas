@@ -529,6 +529,41 @@ describe("loops", () => {
       expect(done.last!.asks).toBeUndefined();
     });
 
+    // Found in the review of the correction: a question that waited counted as work, so the loop's limit stopped the
+    // round in the middle, though the person had only not answered yet.
+    it("does not count the time that a step waits for the person as work", async () => {
+      const { agent } = await asking();
+      const loop = await make(agent, "command gh pr list", "no", { minutes: 1 });
+      await start(agent, loop);
+      await waitLoop(agent, loop.id, (each) => (each.run?.asks ?? null) !== null);
+      clock.offset += 10 * 60 * 60_000;
+      // Longer than the runner takes to look at the clock again.
+      await sleep(1_000);
+      const waits = await loopOf(agent, loop.id);
+      expect(waits).toMatchObject({ state: "running", run: { round: 1, waitingFor: null, asks: expect.any(String) } });
+      expect(waits.run!.workedMs).toBeLessThan(60_000);
+      await answer(agent, "allow");
+      const done = await waitLoop(agent, loop.id, (each) => stopped(each) || each.state === "asking");
+      expect(done).toMatchObject({ state: "stopped", last: { state: "done" } });
+    });
+
+    it("counts the work again after the Yes, and still asks at the loop's limit", async () => {
+      const { agent } = await asking();
+      const loop = await make(agent, "command sleep forever", "no", { minutes: 1 });
+      await start(agent, loop);
+      await waitLoop(agent, loop.id, (each) => (each.run?.asks ?? null) !== null);
+      clock.offset += 10 * 60 * 60_000;
+      await answer(agent, "allow");
+      const works = await waitLoop(agent, loop.id, (each) => each.run?.asks === undefined);
+      expect(works.run!.workedMs).toBeLessThan(60_000);
+      clock.offset += 2 * 60_000;
+      const asks = await waitLoop(agent, loop.id, (each) => each.state === "asking");
+      expect(asks.run).toMatchObject({ round: 1, waitingFor: "limit" });
+      expect(asks.run!.workedMs).toBeLessThan(10 * 60_000);
+      await answer(agent, "reject");
+      await waitLoop(agent, loop.id, stopped);
+    });
+
     it("still asks before it deletes, before it gives work to another agent, and before it changes a guide that every agent reads", async () => {
       const { group, agent } = await asking();
       const guide = client.daemon.manager.items.createPage(group.id, "House rules", null, "Use when: every task.\n\nWalk the dog.");

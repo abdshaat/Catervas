@@ -71,7 +71,8 @@
 //   ask-other              ask permission for another connector's tool of the same name
 //   workspace <tool> <json>  ask permission for a tool of the workspace connector, as a harness set to ask does, use it
 //                          and report done. The rest of the line is its input, so nothing else can follow it
-//   command <words>        ask permission to run a shell command, and report done when it was allowed; also a whole line
+//   command <words>        ask permission to run a shell command, and report done when it was allowed; also a whole line.
+//                          The command "sleep forever" never ends once it is allowed
 //   crash                  exit with code 3
 //   once <name> <what>     do <what> the first time any step with this line is sent, counted by the name, and
 //                          report "done" (or "yes") every time after that, even for a step sent anew
@@ -497,6 +498,7 @@ async function runJobStep(sessionId, text, code) {
       });
       const allowed = answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed" });
+      while (allowed && command === "sleep forever" && !cancelled.has(sessionId)) await sleep(20);
       if (cancelled.has(sessionId)) return "cancelled";
       say(sessionId, await finishStep(sessionId, code, allowed ? "done" : "failed", allowed ? "ran the command" : "not allowed to run the command"));
       return "end_turn";
