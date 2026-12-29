@@ -116,7 +116,7 @@ The workflow starts on the next pull request event for the target branch. It rea
 
 The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
 
-A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The reviewer reads the changes and selected context. It does not run tests.
+A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The reviewer reads the changes and selected context. It can also read excerpts from up to four tests on the target branch that match the changed file names. It does not run tests.
 
 If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.
 
