@@ -20,6 +20,7 @@ import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePa
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
   afterFailedSend,
+  answeredBy,
   answeredMessage,
   buildTranscript,
   refusedMessage,
@@ -68,7 +69,7 @@ export function Chat({
   const own = useRef<StoredEvent[]>([]);
   const events = (own.current = threadEvents(agentEvents, sessionId, own.current));
   const transcript = useMemo(
-    () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
+    () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false, since: null }),
     [events, sessionId],
   );
   const submitting = useCatervas().submitting[chatDraftKey(agent.id, sessionId)];
@@ -693,7 +694,7 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
         <div>
           <Markdown text={item.text} />
           <p className="mt-1 text-[12px] text-ink-2 [overflow-wrap:anywhere]">
-            {item.replyModel ? `Reply model · ${item.replyModel}` : "Model unverified"}
+            {answeredBy(item.replyModel)}
           </p>
         </div>
       );
@@ -820,7 +821,7 @@ function show(value: unknown): string {
 }
 
 /** A tool the agent used, as one dense line. Opening it shows what went in and what came out. */
-function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
+export function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
   const status = TOOL_STATUS[item.status];
   const hasDetail = item.input !== undefined || item.output !== undefined;
   // The lines of a changed file are compared only for a row that is open: a long thread has hundreds of rows.
@@ -866,7 +867,7 @@ function MailHistory({ item, agentName }: { item: Parameters<typeof mailHistoryL
   );
 }
 
-function Permission({
+export function Permission({
   item,
   agent,
   sessionId,

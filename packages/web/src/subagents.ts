@@ -299,7 +299,8 @@ export function subagentThread(events: StoredEvent[], sessionId: string, subagen
   if (subagent.state !== "working") {
     for (const item of items) if (item.kind === "tool" && (item.status === "waiting" || item.status === "running")) item.status = "unfinished";
   }
-  return { items, busy: subagent.state === "working" };
+  const busy = subagent.state === "working";
+  return { items, busy, since: busy ? subagent.started : null };
 }
 
 /** How long a subagent took or has taken so far, such as "45 s" or "3 min". */

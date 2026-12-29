@@ -34,6 +34,8 @@ export type ChatItem =
       output?: unknown;
       /** The files that it changes, when the agent's program tells the change. */
       changes?: FileChange[];
+      /** What the person answered when the step asked for their yes. */
+      answer?: "yes" | "no";
     }
   | {
       kind: "permission";
@@ -56,6 +58,8 @@ export type ChatItem =
       choice?: string | null;
       /** The call that started the subagent that asks, when a subagent asks. */
       askedBy?: string;
+      /** The row of its step holds the answer, so the chat needs no second line for it. */
+      told?: true;
     }
   | { kind: "plan"; key: number; steps: PlanStep[] }
   | {
@@ -106,6 +110,13 @@ export interface Transcript {
   items: ChatItem[];
   /** True while the agent is in the middle of a turn in this conversation. */
   busy: boolean;
+  /** When the turn that goes on now began, or null. */
+  since: number | null;
+}
+
+/** Which model wrote a reply, or that nobody knows. */
+export function answeredBy(model: string | undefined): string {
+  return model ? `Reply model · ${model}` : "Model unverified";
 }
 
 /** Whether an error says the harness is not signed in. */
@@ -447,7 +458,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     const detail = tool ? (textOf(tool.input) ?? textOf(tool.output)) : null;
     if (detail) permission.detail = detail;
   }
-  return { items, busy };
+  return { items, busy, since: null };
 }
 
 /**

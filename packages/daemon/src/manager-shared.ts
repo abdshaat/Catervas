@@ -70,6 +70,8 @@ export interface PendingPermission {
   /** What the person must know before they allow it, in plain sentences, when Catervas knows of a danger. */
   warnings?: string[];
   options: PermissionOption[];
+  /** The call that started the subagent that asks, when a subagent asks and not the agent itself. */
+  askedBy?: string;
   /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";
   /** Set while Catervas answers it itself, which takes a moment: the person is not asked. */
@@ -80,7 +82,7 @@ export interface PendingPermission {
 
 const INPUT_LIMIT = 4_000;
 /** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
-export function askedInput(event: { input?: unknown; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
+export function askedInput(event: { input?: unknown; inWords?: string | undefined; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
   if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
   const outside = (event.input as Record<string, unknown>)[OUTSIDE] === true;
   // First, so that it is still there when the end of a long command is cut.
