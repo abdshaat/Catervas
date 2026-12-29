@@ -1,0 +1,165 @@
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+import { expect, it } from "vitest";
+import { runReview, type ReviewProfile } from "../src/review-engine.js";
+import { reviewWorkflow } from "../src/review-workflow.js";
+
+const profile: ReviewProfile = {
+  agent: "Willow", repository: "catervas/store", branch: "dev/store", provider: "openai", model: "gpt-5-mini", instructions: "",
+};
+const head = "a".repeat(40), base = "b".repeat(40), original = "c".repeat(40);
+const source = "src/cart.ts";
+const report = { path: source, line: 603, severity: "medium", cause: "A zero quantity passes.", impact: "An empty order is sent.", fix: "Reject zero." };
+
+function trial() {
+  const pull = { number: 8, title: "Allow drafts", body: "Drafts may have zero items. Fixes #34", state: "open",
+    head: { sha: head }, base: { ref: profile.branch, sha: base }, changed_files: 1 };
+  const files = [{ filename: source, status: "modified", additions: 2, deletions: 2,
+    patch: "@@ -603 +603 @@\n-return count > 0;\n+return count >= 0;\n@@ -1203 +1203 @@\n-save(cart);\n+save(draft);" }];
+  const requests: string[] = [];
+  const posts: { path: string; body: any }[] = [];
+  const prompts: string[] = [];
+  const checks: any[] = [];
+  const content = new Map<string, string>();
+  const rows = Array<string>(1210).fill("// ordinary filler");
+  rows[0] = 'import { minimum } from "./limits.js";';
+  rows[597] = "if (!draft && count < minimum) return false;";
+  rows[602] = "return count >= 0;";
+  rows[1197] = "if (!canSaveDraft) return;";
+  rows[1202] = "save(draft);";
+  content.set(source + "?ref=" + head, rows.join("\n"));
+  rows[597] = "if (alreadyEmpty) return false;";
+  rows[602] = "return count > 0;";
+  rows[1202] = "save(cart);";
+  content.set(source + "?ref=" + original, rows.join("\n"));
+  content.set("src/limits.ts?ref=" + base, "export const minimum = 1;");
+  const api = async (path: string, method = "GET", body?: any) => {
+    if (method !== "GET") {
+      posts.push({ path, body });
+      return { id: 42 };
+    }
+    requests.push(path);
+    if (path === "/pulls/8") return { ...pull };
+    if (path.startsWith("/pulls/8/files?")) return files;
+    if (path.startsWith("/pulls/8/reviews?")) return [];
+    if (path.includes("/check-runs?")) return { check_runs: checks };
+    if (path.startsWith("/compare/" + base + "..." + head)) return { merge_base_commit: { sha: original } };
+    if (path === "/issues/34") return { number: 34, title: "Order minimum", body: "Final orders need an item." };
+    if (path === "/issues/35") return { number: 35, title: "Another PR", pull_request: {}, body: "Do not copy this." };
+    if (path === "/issues/36") throw Error("Private error details");
+    if (path.startsWith("/git/trees/" + base)) return { tree: [
+      { type: "blob", path: "src/limits.ts" }, { type: "blob", path: "src/unrelated.ts" },
+    ] };
+    if (path.startsWith("/contents/")) {
+      const text = content.get(path.slice("/contents/".length));
+      if (text) return { encoding: "base64", content: Buffer.from(text).toString("base64") };
+    }
+    throw Error(path);
+  };
+  const ask = async (prompt: string) => { prompts.push(prompt); return '{"findings":[]}'; };
+  return { pull, api, posts, prompts, checks, requests, files, content, ask };
+}
+
+it("uses only explicit same-repository issues, without treating another PR as an issue or exposing API errors", async () => {
+  const f = trial();
+  f.pull.body += " Also catervas/store#34, elsewhere/project#12, https://github.com/other/store/issues/13. " +
+    "<!-- Closes #11 --> `#14` [link](https://github.com/Catervas/store/issues/35) and #36, #37.";
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.requests.filter(p => p.startsWith("/issues/"))).toEqual(["/issues/34", "/issues/35", "/issues/36"]);
+  expect(f.prompts[0]).toContain("Allow drafts");
+  expect(f.prompts[0]).toContain("Drafts may have zero items.");
+  expect(f.prompts[0]).toContain("Final orders need an item.");
+  expect(f.prompts[0]).not.toMatch(/Do not copy this|Private error details/);
+  expect(f.posts.at(-1)!.body.output.summary).toMatch(/issue.*unavailable|could not read.*issue/i);
+  expect(JSON.stringify(f.posts)).not.toMatch(/Final orders need|Private error details/);
+});
+
+it("provides context near both deep edits and their imported rule, and original code only to the verifier", async () => {
+  const f = trial();
+  const answers = [{ findings: [report] }, { decisions: [{ id: 1, confirmed: false, fact: "The non-draft guard rejects zero.", evidence: "" }] }];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(answers.shift());
+  });
+  for (const prompt of f.prompts) {
+    expect(prompt).toContain("!draft && count < minimum");
+    expect(prompt).toContain("!canSaveDraft");
+    expect(prompt).toContain("export const minimum = 1");
+    expect(prompt).toContain("Final orders need an item.");
+  }
+  expect(f.requests.some(p => p.includes("unrelated"))).toBe(false);
+  expect(f.prompts[0]).not.toContain("if (alreadyEmpty)");
+  expect(f.prompts[1]).toContain("if (alreadyEmpty)");
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+  expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toEqual([]);
+});
+
+it("does not spend the excerpt allowance on files already supplied in full", async () => {
+  const f = trial();
+  for (let i = 1; i <= 12; i++) {
+    f.files.unshift({ filename: "src/new" + i + ".ts", status: "added", patch: "@@ -0,0 +1 @@\n+export {};", additions: 1, deletions: 0 });
+  }
+  f.pull.changed_files = f.files.length;
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.requests.some(p => p.startsWith("/contents/src/new"))).toBe(false);
+  expect(f.prompts[0]).toContain("!canSaveDraft");
+  expect(f.prompts[0]).toContain("src/new12.ts");
+});
+
+it("bounds untrusted content and never follows a reference inside an issue", async () => {
+  const f = trial();
+  f.pull.body = "Fixes #34\n" + "x".repeat(10000) + "hidden-tail";
+  const api = async (path: string, method?: string, data?: any) => path === "/issues/34"
+    ? { number: 34, title: "Keep discounts", body: "See #46. " + "y".repeat(5000) + "hidden-issue" } : f.api(path, method, data);
+  await runReview(profile, 8, head, api, f.ask);
+  expect(f.prompts[0]).toContain("Keep discounts");
+  expect(f.prompts[0]).not.toMatch(/hidden-tail|hidden-issue/);
+  expect(f.requests).not.toContain("/issues/46");
+  expect(f.posts.at(-1)!.body.output.summary).toMatch(/shortened|truncated|excerpt/i);
+});
+
+it("does not reuse a completed check after a description edit on the same commit", async () => {
+  const f = trial();
+  await runReview(profile, 8, head, f.api, f.ask);
+  f.checks.push({ ...f.posts[0]!.body, status: "completed", conclusion: "success" });
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts).toHaveLength(1);
+  f.pull.body = "Require a minimum of two items.";
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts).toHaveLength(2);
+  expect(f.prompts[1]).toContain("Require a minimum of two items.");
+  expect(JSON.stringify(f.posts)).not.toContain("Require a minimum of two items.");
+});
+
+it("cancels a stale report if the title changes while the model works", async () => {
+  const f = trial();
+  await runReview(profile, 8, head, f.api, async () => {
+    f.pull.title = "Change the minimum for all orders";
+    return '{"findings":[]}';
+  });
+  expect(f.posts.at(-1)!.body.conclusion).toBe("cancelled");
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+});
+
+it("uses the same purpose, issue and code excerpts in the generated Actions program", async () => {
+  const f = trial();
+  await runReview(profile, 8, head, f.api, f.ask);
+  const workflow = reviewWorkflow(profile);
+  const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
+  const env = { GH_TOKEN: "github", MODEL_KEY: "model", GITHUB_API_URL: "https://api.github.com", GITHUB_REPOSITORY: profile.repository };
+  const requireNode = createRequire(import.meta.url);
+  const done = runInNewContext(program, {
+    require: (name: string) => name === "node:fs" ? { readFileSync: () => JSON.stringify({ pull_request: f.pull }) } : requireNode(name),
+    Buffer, AbortSignal, process: { env }, console, crypto,
+    fetch: async (url: string, options: RequestInit) => {
+      const body = options.body ? JSON.parse(String(options.body)) : undefined;
+      if (url.startsWith("https://api.openai.com/")) {
+        return Response.json({ choices: [{ message: { content: await f.ask(body.messages[0].content) } }] });
+      }
+      return Response.json(await f.api(url.slice((env.GITHUB_API_URL + "/repos/" + profile.repository).length), options.method, body));
+    },
+  });
+  await done;
+  expect(f.prompts[1]).toContain("Final orders need an item.");
+  expect(f.prompts[1]).toEqual(f.prompts[0]);
+});

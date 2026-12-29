@@ -245,6 +245,8 @@ it("ranks twenty verified reports, collapses paraphrases and publishes at most t
   const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
   expect(review.comments.map((c: any) => c.line)).toEqual([20, 1, 2]);
   expect(review.body).toMatch(/20 confirmed issues/);
+  expect(review.body).not.toContain("Item 18 is missing.");
+  expect(f.posts.at(-1)!.body.output.text).toContain("Item 18 is missing.");
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
 
