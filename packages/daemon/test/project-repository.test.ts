@@ -152,7 +152,7 @@ describe("the repository of a workspace and an agent with an empty project folde
     const agent = await agentIn(space);
     expect(await noteOf(agent)).toContain("could not put absent/site into your project folder");
     expect(filesOf(agent)).toEqual([]);
-    expect(await stateOf(agent)).toMatchObject({ state: "failed", fullName: "absent/site", reason: expect.stringMatching(/\S/) });
+    expect(await stateOf(agent)).toMatchObject({ state: "failed", fullName: "absent/site", reason: expect.stringMatching(/^GitHub does not show it/) });
 
     onGitHub("absent/site");
     await choose(agent, "absent/site");

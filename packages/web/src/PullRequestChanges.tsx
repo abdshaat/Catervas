@@ -153,6 +153,7 @@ export function PullRequestFiles({ changes }: { changes: PullRequestChanges }) {
 }
 
 function Counts({ added, removed }: { added: number; removed: number }) {
+  if (added + removed === 0) return null;
   return (
     <span className="flex shrink-0 gap-1.5 font-mono text-[12px]">
       {added > 0 && <span className="text-run-ink">+{count(added)}</span>}

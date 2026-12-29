@@ -135,6 +135,7 @@ export class ProjectRepositories {
     // A file that came meanwhile is the person's or the agent's own start, so the repository has no place there.
     if (result.code === 0 || result.code === NOT_EMPTY) return null;
     if (result.timedOut) return `The copy took longer than ${COPY_LIMIT_MS / 60_000} minutes.`;
+    if (/not found/i.test(result.output)) return "GitHub does not show it to the connected account. It may not exist any more, or the account has no access to it.";
     const last = result.output.trim().split("\n").at(-1)?.replace(/^(fatal|error|remote|Catervas): */, "").trim();
     return last ? sentence(last) : "Git did not say why.";
   }

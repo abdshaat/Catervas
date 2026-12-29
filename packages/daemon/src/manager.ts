@@ -3849,7 +3849,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           403,
           repo
             ? `${repo} is not one of the repositories connected to this workspace. Ask the person to connect it in Catervas.`
-            : "This workspace lets its agents work only on the repositories connected to it, and the command did not say which repository it is for. For gh, run it inside a copy of the repository or name it with --repo.",
+            : github.repositories.length === 0
+              ? "This workspace has no connected repositories yet. Ask the person to connect one in Catervas."
+              : `This workspace lets its agents work only on the repositories connected to it: ${github.repositories.join(", ")}. The command did not say which repository it is for. For gh, run it inside a copy of the repository or name it with --repo.`,
         );
       }
     }
