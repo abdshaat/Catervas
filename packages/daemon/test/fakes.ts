@@ -145,6 +145,8 @@ export class FakeGitHub {
   /** How many copies of a repository git began, and how long "GitHub" waits before it answers each question of git. */
   gitCopies = 0;
   gitDelayMs = 0;
+  /** While this is set, "GitHub" answers no question of git until it is done. */
+  gitHeld: Promise<void> | null = null;
 
   /** Comments on pull requests, as GitHub lists them, by repository. */
   private readonly comments = new Map<string, Record<string, unknown>[]>();
@@ -202,6 +204,7 @@ export class FakeGitHub {
       const folder = this.bareRepositories.get(git[1]!);
       if (git[2] === "info/refs") this.gitCopies += 1;
       await new Promise((resolve) => setTimeout(resolve, this.gitDelayMs));
+      await this.gitHeld;
       const file = folder && !git[2]!.includes("..") ? path.join(folder, git[2]!) : null;
       if (!file || !fs.existsSync(file)) return json({ message: "Not Found" }, 404);
       response.writeHead(200, { "content-type": "text/plain" });

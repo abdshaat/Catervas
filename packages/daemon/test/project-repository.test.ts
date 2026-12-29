@@ -74,7 +74,34 @@ beforeAll(async () => {
   );
 });
 
+/** Hold every copy until the function given back is called. */
+function holdCopies(): () => void {
+  let release = () => {};
+  github.gitHeld = new Promise((resolve) => { release = () => { github.gitHeld = null; resolve(); }; });
+  return release;
+}
+
+async function copyBegan(): Promise<void> {
+  for (let tries = 0; github.gitCopies === 0 && tries < 500; tries++) await sleep(20);
+  expect(github.gitCopies).toBe(1);
+}
+
+/** Send a message and give the refusal, or null when the agent took it. */
+const refusalOf = (agent: AgentView, sessionId: string, body: { text: string; uploads?: string[] }) =>
+  client.call("POST", `/api/agents/${agent.id}/sessions/${sessionId}/prompt`, body).then(() => null, (error: Error & { status: number }) => ({ status: error.status, message: error.message }));
+
+async function uploadTo(agent: AgentView, id: string): Promise<string> {
+  const bytes = Buffer.from("day,hours\n");
+  await client.call("PUT", `/api/agents/${agent.id}/uploads/${id}`, { name: "hours.csv", size: bytes.length, at: 0, data: bytes.toString("base64") });
+  return id;
+}
+
+const savedFiles = (agent: AgentView) => (fs.readdirSync(folderOf(agent), { recursive: true }) as string[]).filter((name) => name.endsWith("hours.csv"));
+const saidTo = async (agent: AgentView, sessionId: string) =>
+  (await client.events(agent.id)).flatMap(({ sessionId: of, event }) => (of === sessionId && event.type === "message.delta" && event.role === "user" ? [event.text] : []));
+
 afterEach(() => {
+  github.gitHeld = null;
   github.gitDelayMs = 0;
   github.gitCopies = 0;
 });
@@ -137,7 +164,6 @@ describe("the repository of a workspace and an agent with an empty project folde
     const space = await workspaceOn("many", ["site", "docs"]);
     const agent = await agentIn(space);
     expect(await stateOf(agent)).toEqual({ state: "choose", fullNames: ["many/site", "many/docs"] });
-    expect(await noteOf(agent)).toContain("Your project folder is empty");
     expect(filesOf(agent)).toEqual([]);
     await expect(choose(agent, "many/other")).rejects.toMatchObject({ status: 409 });
 
@@ -145,6 +171,119 @@ describe("the repository of a workspace and an agent with an empty project folde
     expect((await choose(agent, "many/docs")).projectRepository).toEqual({ state: "copying", fullName: "many/docs" });
     await client.waitForAgent(agent.id, (now) => now.projectRepository === undefined);
     expect(fs.readFileSync(path.join(folderOf(agent), "README.md"), "utf8")).toBe("# many/docs\n");
+  });
+
+  it("asks the person which one only until the agent has their first message, and tells the agent on", async () => {
+    const space = await workspaceOn("seller", ["site", "docs"], ["docs"]);
+    const agent = await agentIn(space);
+    const asked = { state: "choose", fullNames: ["seller/site", "seller/docs"] };
+    const first = await client.newSession(agent.id);
+    expect(await stateOf(agent)).toEqual(asked);
+    expect(await client.ask(agent.id, first.id, "workspace")).toContain("Your project folder is empty");
+    expect(await stateOf(agent)).toBeUndefined();
+    // Another thread, and the end of the first one, do not bring the question back. The agent still hears of it.
+    expect(await noteOf(agent)).toContain("Your project folder is empty");
+    for (const { id } of await client.call<{ id: string }[]>("GET", `/api/agents/${agent.id}/sessions`)) await client.call("DELETE", `/api/agents/${agent.id}/sessions/${id}`);
+    expect(await stateOf(agent)).toBeUndefined();
+    // Another agent of the workspace has not heard from the person yet.
+    expect(await stateOf(await agentIn(space))).toEqual(asked);
+
+    // A copy that somebody started and that failed stays on the screen with its reason.
+    await choose(agent, "seller/docs");
+    await client.waitForAgent(agent.id, (now) => now.projectRepository?.state === "failed");
+    await noteOf(agent);
+    expect(await stateOf(agent)).toEqual({ state: "failed", fullName: "seller/docs", reason: expect.stringMatching(/^GitHub does not show it/), fullNames: asked.fullNames });
+  });
+
+  it("gives one of two messages of a thread to the agent when both waited for the copy, and refuses the other whole", async () => {
+    const agent = await agentIn(await workspaceOn("double", ["site"]));
+    const session = await client.newSession(agent.id);
+    const upload = await uploadTo(agent, "0123456789abcdef01234567");
+    const release = holdCopies();
+    const first = refusalOf(agent, session.id, { text: "slow" });
+    await copyBegan();
+    const second = refusalOf(agent, session.id, { text: "read the hours", uploads: [upload] });
+    await sleep(200);
+    release();
+    expect(await first).toBeNull();
+    expect(await second).toEqual({ status: 423, message: expect.stringContaining("still works on the last message of this thread") });
+    expect(savedFiles(agent)).toEqual([]);
+    expect(filesOf(agent)).toContain("README.md");
+    await client.waitForEvents(agent.id, (all) => all.some(({ event }) => event.type === "turn.end"));
+    expect(await saidTo(agent, session.id)).toHaveLength(1);
+    // The refused message can go again, with its file.
+    expect(await refusalOf(agent, session.id, { text: "read the hours", uploads: [upload] })).toBeNull();
+    expect(savedFiles(agent)).toHaveLength(1);
+  });
+
+  it("delivers a message to an agent that was restarted while the repository was on its way", async () => {
+    // The thread began before the workspace had a repository, so its program can pick it up after a restart.
+    github.setRepositories("again", [{ fullName: "again/site", private: false }]);
+    onGitHub("again/site");
+    const account = await signInAs("again");
+    const space = await client.call<GroupView>("POST", "/api/groups", { name: "again work" });
+    const agent = await agentIn(space);
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "remember blue");
+    await client.call("PATCH", `/api/groups/${space.id}`, { githubAccountId: account.id });
+    await client.call("PUT", `/api/groups/${space.id}/repositories`, { repositories: ["again/site"] });
+
+    const before = (await client.events(agent.id)).length;
+    const release = holdCopies();
+    const sent = refusalOf(agent, session.id, { text: "workspace" });
+    await copyBegan();
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    release();
+    expect(await sent).toBeNull();
+    const events = await client.waitForEvents(agent.id, (all) => all.slice(before).some(({ event }) => event.type === "turn.end"));
+    expect(JSON.stringify(events.slice(before))).toContain("again/site is in your project folder");
+  });
+
+  it("refuses a message in plain words when the agent stopped while the repository was on its way, and keeps its file", async () => {
+    const agent = await agentIn(await workspaceOn("halt", ["site"]));
+    const session = await client.newSession(agent.id);
+    const upload = await uploadTo(agent, "1123456789abcdef01234567");
+    const release = holdCopies();
+    const sent = refusalOf(agent, session.id, { text: "read the hours", uploads: [upload] });
+    await copyBegan();
+    await client.call("POST", `/api/agents/${agent.id}/stop`);
+    release();
+    expect(await sent).toEqual({ status: 409, message: "The agent is not running. Start it first." });
+    expect(savedFiles(agent)).toEqual([]);
+    // A stopped agent refuses at once, and starts no copy.
+    fs.rmSync(folderOf(agent), { recursive: true });
+    fs.mkdirSync(folderOf(agent));
+    expect(await refusalOf(agent, session.id, { text: "read the hours", uploads: [upload] })).toMatchObject({ status: 409 });
+    expect(github.gitCopies).toBe(1);
+
+    await client.call("POST", `/api/agents/${agent.id}/start`);
+    const next = await client.newSession(agent.id);
+    expect(await refusalOf(agent, next.id, { text: "read the hours", uploads: [upload] })).toBeNull();
+    expect(savedFiles(agent)).toHaveLength(1);
+  });
+
+  it("refuses a message in plain words when its thread or its agent was deleted while the repository was on its way", async () => {
+    const space = await workspaceOn("gone", ["site"]);
+    const agent = await agentIn(space);
+    const session = await client.newSession(agent.id);
+    const release = holdCopies();
+    const toThread = refusalOf(agent, session.id, { text: "hello" });
+    await copyBegan();
+    await client.call("DELETE", `/api/agents/${agent.id}/sessions/${session.id}`);
+    release();
+    expect(await toThread).toEqual({ status: 404, message: "There is no conversation with that id." });
+
+    github.gitCopies = 0;
+    const other = await agentIn(space);
+    const thread = await client.newSession(other.id);
+    const releaseOther = holdCopies();
+    const toAgent = refusalOf(other, thread.id, { text: "hello" });
+    await copyBegan();
+    // The copy ends with the agent: nobody waits for GitHub.
+    await client.call("DELETE", `/api/agents/${other.id}`);
+    expect([404, 409]).toContain((await toAgent)?.status);
+    releaseOther();
+    expect(fs.existsSync(agentPaths(other.id, home).root)).toBe(false);
   });
 
   it("delivers the message when the copy fails, says why, and tries again when the person asks", async () => {
