@@ -22,7 +22,7 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     'if (process.env.GITHUB_REPOSITORY.toLowerCase() === profile.repository.toLowerCase() && pull.base.ref === profile.branch) {',
     '  review(profile, pull.number, pull.head.sha, api, prompt => {',
     '    if (!process.env.MODEL_KEY) throw Error("Missing model key.");',
-    '    return ask(profile, process.env.MODEL_KEY, prompt, (url, init) => fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(120000)}));',
+    '    return ask(profile, process.env.MODEL_KEY, prompt, fetch);',
     '  }, () => true, "github-actions[bot]").catch(() => { console.error("Review incomplete. Check the model secret, permissions and patch size."); process.exitCode = 1; });',
     '}',
   ].join("\n");

@@ -33,7 +33,8 @@ export async function askReviewer(profile: ReviewProfile, key: string, prompt: s
     headers.authorization = "Bearer " + key;
     body = { model, messages, max_completion_tokens: 8000, response_format: { type: "json_object" }, store: false };
   }
-  const result = await http(url, { method: "POST", headers, body: JSON.stringify(body) });
+  const request = { method: "POST", headers, body: JSON.stringify(body), redirect: "error" as const, signal: AbortSignal.timeout(120_000) };
+  const result = await http(url, request);
   if (result.status !== 200) throw Error("The model request failed (" + result.status + "). Check the key, model name and usage limit.");
   const answer = JSON.parse(await result.text());
   const value = provider === "anthropic" ? answer.content?.find((p: any) => p.type === "text")?.text
@@ -72,6 +73,7 @@ export async function runReview(
     .replace(/([\\*_\x60[\]#!|~])/g, "\\$1").replace(/https?:\/\//gi, "link: ").trim();
   try {
     const marker = "<!-- catervas-review:" + number + ":" + sha + ":" + pull.base.sha + " -->";
+    const previous = new Set<number>();
     // A timeout after GitHub accepted the review must not cause another copy on retry.
     for (let page = 1; actor; page++) {
       const reviews = await api(path + "/reviews?per_page=100&page=" + page);
@@ -81,6 +83,11 @@ export async function runReview(
         const title = posted.body.split("\n")[0];
         await finish(title === "No confirmed issues" ? "success" : "failure", title, "See the review on this pull request.");
         return title;
+      }
+      for (const review of reviews) {
+        if (review.user?.login !== actor || !review.body?.includes("\n\n<!-- catervas-review:" + number + ":")) continue;
+        if (review.body.startsWith("No confirmed issues\n")) previous.clear();
+        else previous.add(review.id);
       }
       if (reviews.length < 100) break;
     }
@@ -202,14 +209,21 @@ export async function runReview(
     const findings = unique.slice(0, 3);
     const title = unique.length ? unique.length + " confirmed issue" + (unique.length === 1 ? "" : "s") : "No confirmed issues";
     const describe = (f: Finding) => "**" + f.severity + "** · " + clean(f.cause) + "\n\n" + clean(f.impact) + "\n\nSuggested fix: " + clean(f.fix);
+    const inline = findings.filter(f => f.line).map(f => ({ path: f.path, line: f.line, side: "RIGHT", body: describe(f) }));
+    // A new commit still gets a check. Do not repeat an identical, current comment from this reviewer.
+    const recent = previous.size && inline.length
+      ? await api(path + "/comments?sort=created&direction=desc&per_page=100") : [];
+    const comments = inline.filter(f => !recent.some((c: any) => previous.has(c.pull_request_review_id) &&
+      c.user?.login === actor && !c.in_reply_to_id && c.side === f.side && c.line === f.line && c.path === f.path &&
+      c.body?.replace(/\r\n/g, "\n") === f.body));
     const coverage = files.length + (files.length === 1 ? " changed file" : " changed files") +
       " and " + tests.length + (tests.length === 1 ? " related test excerpt" : " related test excerpts");
     const summary = [title, ...(unique.length > findings.length ? ["This review shows the three most important issues."] : []),
       "Catervas · " + clean(profile.agent) + " reviewed " + coverage + ". No code ran.",
+      ...(comments.length < inline.length ? ["See the earlier comments for issues that did not change."] : []),
       ...findings.filter(f => !f.line).map(f => clean(f.path) + "\n" + describe(f)), marker].join("\n\n");
     if (!current(await api(path))) return await cancel();
-    await api(path + "/reviews", "POST", { event: "COMMENT", commit_id: sha, body: summary,
-      comments: findings.filter(f => f.line).map(f => ({ path: f.path, line: f.line, side: "RIGHT", body: describe(f) })) });
+    await api(path + "/reviews", "POST", { event: "COMMENT", commit_id: sha, body: summary, comments });
     await finish(findings.length ? "failure" : "success", title, summary);
     return "#" + number + " · " + title;
   } catch (error) {

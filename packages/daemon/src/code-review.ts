@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import type { GitHub } from "./github.js";
 import type { ModelCenter } from "./model-center.js";
+import { upstreamOf } from "./model-proxy.js";
 import { newId } from "./names.js";
 import { askReviewer, runReview, type ReviewApi, type ReviewProfile } from "./review-engine.js";
 import { proposeWorkflow, workflowPath } from "./review-workflow.js";
@@ -45,7 +46,8 @@ export class CodeReview {
   private readonly busy = new Set<string>();
   private readonly changing = new Set<string>();
 
-  constructor(private store: Store, private github: GitHub, private models: ModelCenter, private http: HttpFetch) {}
+  constructor(private store: Store, private github: GitHub, private models: ModelCenter,
+    private http: HttpFetch = (url, init) => fetch(upstreamOf(url), init)) {}
 
   start(interval = 60_000) {
     const scan = () => {

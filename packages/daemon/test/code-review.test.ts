@@ -261,6 +261,44 @@ it("allows independent rules to start together but refuses two changes to the sa
     expect(results.map(r => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);
     const { rules } = manager.codeReview.settings(group);
     expect(rules.map(row => row.branch).sort()).toEqual(["development", "release"]);
+    for (const { id } of rules) await manager.codeReview.change(group, id, "remove");
+  } finally {
+    request.mockRestore();
+  }
+});
+
+it("lets an agent propose a workflow in the chosen repository when two targets share the same name", async () => {
+  const tool = await reviewTools(agentId);
+  const repos = [rule.repository, "catervas-agent/billing"];
+  const group = route.slice(0, route.lastIndexOf("/"));
+  await client.call("PUT", group + "/repositories", { repositories: repos });
+  const { github } = client.daemon.manager as unknown as { github: import("../src/github.js").GitHub };
+  const proposals: string[] = [];
+  const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path, method, data: any) => {
+    const repo = repos.find(r => path === "/repos/" + r || path.startsWith("/repos/" + r + "/"))!;
+    const base = repo === rule.repository ? "main" : "stable";
+    if (path === "/repos/" + repo) return { default_branch: base };
+    if (path.endsWith("/branches/development")) return { name: "development" };
+    if (path.endsWith("/commits/" + base)) return { sha: "a".repeat(40) };
+    if (path.endsWith("/git/refs")) return {};
+    if (path.includes("/contents/") && method === "PUT") {
+      const text = Buffer.from(data.content, "base64").toString();
+      expect(text).toContain("github.repository == '" + repo + "' && github.event.pull_request.base.ref == 'development'");
+      return {};
+    }
+    if (path.endsWith("/pulls")) {
+      expect(data.base).toBe(base);
+      proposals.push(repo);
+      return { number: 10, html_url: "https://github.com/" + repo + "/pull/10" };
+    }
+    throw Error("Unexpected request " + path);
+  });
+  try {
+    for (const repository of repos) await tool("save_code_review", { ...rule, agentId, repository });
+    expect(proposals).toEqual(repos);
+    const { rules } = await tool("list_code_reviews");
+    expect(rules).toHaveLength(2);
+    for (const row of rules) expect(row.proposal.url).toBe("https://github.com/" + row.repository + "/pull/10");
   } finally {
     request.mockRestore();
   }

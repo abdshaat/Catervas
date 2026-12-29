@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { runReview, type ReviewProfile } from "../src/review-engine.js";
+import { expect, it, vi } from "vitest";
+import { askReviewer, runReview, type ReviewProfile } from "../src/review-engine.js";
 
 const profile: ReviewProfile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
 const finding = { path: "src/total.ts", line: 12, severity: "high", cause: "The loop skips the first item.",
@@ -38,6 +38,47 @@ it("verifies issues and posts one comment per defect on the reviewed commit", as
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
 
+it("leaves an existing comment in place after a push but keeps the defect in the check", async () => {
+  const first = fixture();
+  await runReview(profile, 5, first.pull.head.sha, first.api, first.ask);
+  const user = { login: "reviewer" };
+  const review = { ...first.posts.find(p => p.path.endsWith("/reviews"))!.body, user, id: 33 };
+  const previous = { ...review.comments[0], user, pull_request_review_id: review.id };
+  for (const comment of [previous, { ...previous, line: null }, { ...previous, user: { login: "someone" } },
+    { ...previous, body: "Different problem." }, { ...previous, pull_request_review_id: 77 }]) {
+    const f = fixture();
+    f.pull.head.sha = "ac".repeat(20);
+    const api = async (path: string, method = "GET", body?: unknown) => {
+      if (path.includes("/reviews?")) return [review];
+      if (path.includes("/comments?")) return [comment];
+      return f.api(path, method, body);
+    };
+    await runReview(profile, 5, f.pull.head.sha, api, f.ask, () => true, user.login);
+    const posted = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
+    expect(posted.comments).toHaveLength(comment === previous ? 0 : 1);
+    if (comment === previous) expect(posted.body).toContain("earlier comment");
+    expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
+  }
+});
+
+it("gives each provider two minutes per pass and refuses redirects in either mode", async () => {
+  const timer = vi.spyOn(AbortSignal, "timeout");
+  try {
+    for (const provider of ["openai", "anthropic", "google"] as const) {
+      const content = '{"findings":[]}';
+      const answer = await askReviewer({ ...profile, provider }, "synthetic", "trial", async (_url, init) => {
+        expect(init).toMatchObject({ redirect: "error", signal: expect.any(AbortSignal) });
+        expect(timer).toHaveBeenLastCalledWith(120_000);
+        return Response.json({ choices: [{ message: { content } }], content: [{ type: "text", text: content }],
+          candidates: [{ content: { parts: [{ text: content }] } }] });
+      });
+      expect(answer).toBe(content);
+    }
+  } finally {
+    timer.mockRestore();
+  }
+});
+
 it("skips another target and cancels a review when the head changes", async () => {
   const f = fixture();
   await runReview({ ...profile, branch: "release" }, 5, f.pull.head.sha, f.api, f.ask);
@@ -59,7 +100,7 @@ it("never reports success for malformed output or a missing patch", async () => 
   }
 });
 
-it("keeps untrusted instructions out of the shell and runs the hosted reviewer without a checkout", async () => {
+it.each([false, true])("runs the hosted reviewer without a checkout and keeps untrusted text out of the shell (defect: %s)", async defect => {
   const { reviewWorkflow } = await import("../src/review-workflow.js");
   const { runInNewContext } = await import("node:vm");
   const f = fixture();
@@ -76,15 +117,19 @@ it("keeps untrusted instructions out of the shell and runs the hosted reviewer w
     fetch: async (url: string, options: RequestInit) => {
       if (url.startsWith("https://api.openai.com/")) {
         prompts.push(JSON.parse(String(options.body)).messages[0].content);
-        return Response.json({ choices: [{ message: { content: '{"findings":[]}' } }] });
+        const minor = Array.from({ length: 20 }, () => ({ ...finding, severity: "low", cause: "Rename." }));
+        const answer = prompts.length === 1 ? { findings: defect ? [...minor, finding, finding] : minor } : { confirmed: [1, 2] };
+        return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
       }
       return Response.json(await f.api(url.slice("https://api.github.com/repos/catervas/site".length),
         options.method, options.body ? JSON.parse(String(options.body)) : undefined));
     },
   });
   expect(failures).toEqual([]);
+  expect(prompts).toHaveLength(defect ? 2 : 1);
   expect(prompts[0]).toContain(instructions);
-  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+  expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toHaveLength(defect ? 1 : 0);
+  expect(f.posts.at(-1)!.body.conclusion).toBe(defect ? "failure" : "success");
 });
 
 it("recovers an accepted review beyond the first page without trusting another author", async () => {

@@ -124,6 +124,8 @@ The pull request shows a check for the reviewed commit. A completed review also 
 
 The reviewer skips minor suggestions and style preferences. A second pass can reject a report, but it cannot add a new one. Each review shows at most three distinct issues, with the most serious first. If the reviewer confirms more, the summary gives the total.
 
+After a new commit, Catervas checks the 100 most recent line comments. If the same reviewer already wrote the same comment on that line, Catervas keeps the original comment. The check still reports the issue.
+
 A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The reviewer reads the changes and selected context. It can also read excerpts from up to four tests on the target branch that match the changed file names. It does not run tests.
 
 If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.

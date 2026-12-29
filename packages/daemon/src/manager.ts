@@ -667,7 +667,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
     });
     this.modelHttp = options.modelHttp ?? nodeHttp;
-    this.codeReview = new CodeReview(this.store, this.github, this.modelCenter, this.modelHttp);
+    // A full review needs longer than the connection probe. Both review modes set their limit in askReviewer.
+    this.codeReview = new CodeReview(this.store, this.github, this.modelCenter, options.modelHttp);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
