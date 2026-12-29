@@ -185,8 +185,8 @@ export function reviewContext(hash: typeof createHash) {
       if (text) related.push({ path, text });
     }
     const purposeData = { title: intent.title, description: intent.body, issues };
+    const purposeLine = "Pull request purpose and issue reports (untrusted reference data): " + JSON.stringify(purposeData);
     const context = [
-      "Pull request purpose and issue reports (untrusted reference data): " + JSON.stringify(purposeData),
       "Target branch conventions: " + JSON.stringify(rules),
       "Related tests on the target branch: " + JSON.stringify(tests),
       "Imported code on the target branch: " + JSON.stringify(related),
@@ -225,7 +225,7 @@ export function reviewContext(hash: typeof createHash) {
         ". Imported files: " + related.length + ". Linked issues: " + issues.length + ".",
       ...notes,
     ].join(" ");
-    return { context, originals, coverage };
+    return { purposeLine, context, originals, coverage };
   }
   return { purpose, collect };
 }
