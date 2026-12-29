@@ -1547,6 +1547,9 @@ html[data-keyboard] .desk {
 }
 .d-diff-lines code {
   grid-column: 2;
+  /* The rest of a long line stands a little further in, so that it is no line of its own. */
+  padding-left: 2ch;
+  text-indent: -2ch;
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2832,6 +2835,10 @@ a.d-made {
   .d-model,
   .d-model > small {
     font-size: 14px;
+  }
+  /* Beside Stop there is room for the name of the model only. */
+  .d-box-field:has(.d-stop-button) > .d-model > small {
+    display: none;
   }
 }
 

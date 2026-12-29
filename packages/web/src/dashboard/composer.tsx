@@ -59,17 +59,18 @@ function useOpen(box: RefObject<HTMLTextAreaElement | null>) {
       if (!box.current?.parentElement?.contains(document.activeElement)) setOpen(false);
     };
     const down = () => void (pressed.current = true);
-    // The click comes right after the finger went up.
-    const up = () => ((pressed.current = false), void setTimeout(close, 60));
+    // The click comes right after the finger went up, and the field loses the focus between the two.
+    const soon = () => void setTimeout(close, 60);
+    const up = () => ((pressed.current = false), soon());
     addEventListener("pointerdown", down, true);
     addEventListener("pointerup", up, true);
     addEventListener("pointercancel", up, true);
-    addEventListener("focusout", close);
+    addEventListener("focusout", soon);
     return () => {
       removeEventListener("pointerdown", down, true);
       removeEventListener("pointerup", up, true);
       removeEventListener("pointercancel", up, true);
-      removeEventListener("focusout", close);
+      removeEventListener("focusout", soon);
     };
   }, [box]);
   return { open, setOpen, closes: () => void (left.current = true) };
@@ -94,8 +95,12 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
 
   useLayoutEffect(() => {
     const field = box.current!;
+    const around = field.parentElement!;
+    // The box keeps its height while its words are measured. A lower box moves the thread behind it.
+    around.style.minHeight = `${around.offsetHeight}px`;
     field.style.height = "auto";
     field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
+    around.style.minHeight = "";
   }, [text]);
   useLayoutEffect(() => {
     if (asksFor) box.current?.focus();

@@ -229,7 +229,7 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   /** A message was sent, and the thread glides to it when it is drawn. */
   const sent = useRef(false);
   const glidesUntil = useRef(0);
-  /** Where the thread was put for the turn. Another place is one that the person chose. */
+  /** Where the thread was put for the turn or the card. Another place is one that the person chose. */
   const putAt = useRef(0);
   /** How high the thread was on the screen, and whether its end was in sight. */
   const saw = useRef({ height: 0, end: true });
@@ -240,29 +240,37 @@ function useReading(key: string, first: number | undefined, asks: string, works:
     const card = content.current?.querySelector(".d-ask");
     return card ? card.getBoundingClientRect().top - field!.getBoundingClientRect().top : null;
   };
+  /** Gives the turn the empty room that it needs, so that its message can stand at the top. Tells where the turn stands. */
+  const makeRoom = () => {
+    const parts = [...content.current!.children];
+    // The message that began the turn. One that was added to the work stands among its steps, and the thread stays there.
+    const from = parts.findLastIndex((each, at) => each.matches(".d-mine, .d-sent-files") && (at === 0 || parts[at - 1]!.matches(".d-end")));
+    const end = Math.max(0, content.current!.offsetHeight - field!.clientHeight);
+    const top = from < 0 ? 0 : Math.max(0, topIn(parts[from]!) - TURN_ROOM);
+    room.current!.style.height = `${from < 0 ? 0 : Math.max(0, top - end)}px`;
+    return { parts, from, end, top };
+  };
+  /** A turn that grew, such as by a card, needs less of its room. */
+  const lessRoom = () => void (room.current!.offsetHeight > 0 && makeRoom());
   /** The place where the thread rests: its end, or the beginning of a card that does not fit above the end. */
   const rest = () => {
+    lessRoom();
     const end = field!.scrollHeight - field!.clientHeight;
     const card = cardAt();
     const top = card === null ? end : Math.min(end, field!.scrollTop + card - ASK_ROOM);
-    stays.current = top < end ? "ask" : "end";
+    stays.current = card === null ? "end" : "ask";
+    putAt.current = top;
     return top;
   };
   /** The place of the turn that runs, with the room that it needs. */
   const turnAt = () => {
-    const parts = [...content.current!.children];
-    // The message that began the turn. One that was added to the work stands among its steps, and the thread stays there.
-    const from = parts.findLastIndex((each, at) => each.matches(".d-mine, .d-sent-files") && (at === 0 || parts[at - 1]!.matches(".d-end")));
-    const height = field!.clientHeight;
-    const end = Math.max(0, content.current!.offsetHeight - height);
-    const top = from < 0 ? 0 : Math.max(0, topIn(parts[from]!) - TURN_ROOM);
-    room.current!.style.height = `${from < 0 ? 0 : Math.max(0, top - end)}px`;
+    const { parts, from, end, top } = makeRoom();
     if (from >= 0 && end <= top) return top;
     const words = parts.slice(from + 1).findLast((each) => each.matches(".d-md"));
     if (!words) return end;
     const start = topIn(words) - TURN_ROOM;
     // A short question stays in sight above its answer.
-    return Math.max(top, Math.min(end, from >= 0 && start - top < height * 0.4 ? top : start));
+    return Math.max(top, Math.min(end, from >= 0 && start - top < field!.clientHeight * 0.4 ? top : start));
   };
   const glide = (top: number) => {
     if (!field) return;
@@ -273,6 +281,12 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   };
   const toTurn = () => {
     if (!field || !content.current) return;
+    // What waits on the person comes before a message that they added.
+    if (cardAt() !== null) {
+      sent.current = false;
+      field.scrollTop = rest();
+      return;
+    }
     if (sent.current) {
       sent.current = false;
       glidesUntil.current = Date.now() + GLIDE_MS;
@@ -293,7 +307,11 @@ function useReading(key: string, first: number | undefined, asks: string, works:
     stays.current = "end";
     if (field) glide(field.scrollHeight - field.clientHeight);
   };
-  const toAsk = () => field && glide(rest());
+  const toAsk = () => {
+    if (!field) return;
+    glidesUntil.current = Date.now() + GLIDE_MS;
+    glide(rest());
+  };
 
   useLayoutEffect(() => {
     if (!field) return;
@@ -328,7 +346,8 @@ function useReading(key: string, first: number | undefined, asks: string, works:
       if (scrolled && field.clientHeight !== saw.current.height) return;
       const left = field.scrollHeight - field.scrollTop - field.clientHeight - (room.current?.offsetHeight ?? 0);
       const card = cardAt();
-      if (stays.current !== "turn" || (Date.now() > glidesUntil.current && Math.abs(field.scrollTop - putAt.current) > 4)) stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
+      // The turn and the card keep hold of the thread until the person moves it.
+      if ((stays.current !== "turn" && stays.current !== "ask") || (Date.now() > glidesUntil.current && Math.abs(field.scrollTop - putAt.current) > 4)) stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
       saw.current = { height: field.clientHeight, end: left <= 1 };
       setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > MORE_BELOW && card === null ? "newest" : null);
       if (field.scrollTop < NEAR_TOP) ask.current();
@@ -336,6 +355,7 @@ function useReading(key: string, first: number | undefined, asks: string, works:
     const sizes = new ResizeObserver(() => {
       // The message box took a part of the screen, such as for a long message. The end that was in sight stays there.
       if (stays.current === "turn" && saw.current.end && field.clientHeight < saw.current.height && Date.now() > glidesUntil.current) stays.current = "end";
+      if (stays.current !== "turn") lessRoom();
       // While the person writes on a card, their words stay in sight (page.ts), and nothing moves under them.
       if (stays.current && !document.activeElement?.closest(".d-ask")) {
         if (stays.current === "turn") toTurn();

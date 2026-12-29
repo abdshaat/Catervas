@@ -156,7 +156,7 @@ export function WaitingOnYou() {
         );
       })}
       {rows(others)}
-      {loaded && waiting.length === 0 && others.length === 0 && <Calm title="Nothing waits on you" words="Your agents go on with their work." />}
+      {loaded && waiting.length === 0 && others.length === 0 && <Calm title={elsewhere.length > 0 ? "Nothing waits on you here" : "Nothing waits on you"} words={elsewhere.length > 0 ? "Another workspace waits for you." : "Your agents go on with their work."} />}
       {elsewhere.length > 0 && (
         <section>
           <Heading>In other workspaces</Heading>
