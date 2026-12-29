@@ -476,6 +476,26 @@ describe("what a thread keeps, as GitHub tells it", () => {
     expect(request.id).toBeTruthy();
   });
 
+  it("still waits for the merge after the agent closed the request, until the pull request ends", async () => {
+    const request = world.threads.add("alice", s, "Add messages", true);
+    world.open(4, `catervas/${s}`);
+    await world.look();
+    expect(world.threads.view("alice", s).state).toMatchObject({ reason: "merge" });
+    world.threads.close("alice", s, request.id, "agent");
+    expect(world.threads.view("alice", s)).toMatchObject({ state: { settled: false, reason: "merge" }, otherPullRequests: [{ number: 4, state: "open" }] });
+    world.change(4, "merged");
+    await world.look();
+    expect(world.threads.view("alice", s).state).toEqual({ settled: true });
+  });
+
+  it("waits for the merge when the agent recorded no request at all", async () => {
+    world.threads.personMessage("alice", s);
+    world.store.setSessionRemote("alice", s, afterCommand(null, read("gh pr create")!, true, url(6), world.now)!);
+    world.open(6, "messages");
+    await world.look();
+    expect(world.threads.view("alice", s).state).toMatchObject({ settled: false, reason: "merge" });
+  });
+
   it.each(["", "-x"])("does not settle a request that the person opened again from its old merge, on the branch with the ending '%s'", async (ending) => {
     const request = world.threads.add("alice", s, "Fix it", true);
     world.open(16, `catervas/${s}${ending}`);
