@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -69,8 +70,35 @@ describe("a file attached to a message", () => {
     expect(new Uint8Array(fs.readFileSync(found![2]!))).toEqual(bytes);
     expect(reply).toContain("Summarise this");
     expect(reply).toContain("Never overwrite the file the person sent.");
+    expect(reply).toContain("Git ignores this file where it is.");
     // The waiting copy is gone once the message has been sent.
     expect(fs.readdirSync(uploadsFolder()).filter((name) => name.startsWith(uploaded.id))).toEqual([]);
+  });
+
+  it("stays out of git, so that a commit of everything never sends it to GitHub", async () => {
+    const agent = await client.createAgent();
+    const workspace = agentPaths(agent.id, home).workspace;
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: workspace, encoding: "utf8" });
+    // The project can have a folder of the same name.
+    fs.mkdirSync(path.join(workspace, "attachments"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, "attachments", "model.ts"), "export {};");
+    await send(agent.id, { text: "Read it", uploads: [(await upload(agent.id, "contract.pdf", samples.pdf())).id] });
+    expect(fs.readdirSync(path.join(workspace, "attachments"))).toHaveLength(2);
+    git("init", "--quiet");
+    git("add", "-A");
+    expect(git("ls-files").split("\n").filter((file) => file.startsWith("attachments/"))).toEqual(["attachments/model.ts"]);
+  });
+
+  it("from before Catervas kept attached files out of git is kept out when the agent starts", async () => {
+    const agent = await client.createAgent({ start: false });
+    const workspace = agentPaths(agent.id, home).workspace;
+    fs.mkdirSync(path.join(workspace, "attachments", "0123abcd"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, "attachments", "0123abcd", "customers.csv"), "Ann,555");
+    await client.call("POST", `/api/agents/${agent.id}/start`);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: workspace, encoding: "utf8" });
+    git("init", "--quiet");
+    git("add", "-A");
+    expect(git("ls-files")).not.toContain("customers.csv");
   });
 
   it("can be any of the kinds, several in one message, with no words", async () => {

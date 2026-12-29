@@ -1,4 +1,5 @@
 import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { commandName, notDone, resultMissing, savedBy, type EndedStep } from "./failedTools";
 import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
 
@@ -40,6 +41,8 @@ export type ChatItem =
       id: string;
       tool: string;
       options: PermissionOption[];
+      /** What the person must know before they allow it. */
+      warnings?: string[];
       /** A question about an email from before Personal email left Catervas, which mailHistory.ts puts in words. */
       review?: "email" | "drafts";
       /**
@@ -64,7 +67,8 @@ export type ChatItem =
       /** The agent replied after it, so the problem has been dealt with since. */
       resolved: boolean;
     }
-  | { kind: "notice"; key: number; text: string }
+  /** A line of Catervas. With `warn`, something that the reply above can say was done did not happen (failedTools.ts). */
+  | { kind: "notice"; key: number; text: string; warn?: true }
   /**
    * A file the agent gave the person with give_file, shown as a card to download under the agent's reply. A
    * picture is also shown in the card itself, so that the person sees it without downloading it.
@@ -152,6 +156,13 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // and not in the middle of it where the call happened to be made.
   let given: Extract<ChatItem, { kind: "file" | "questions" | "asked-card" | "item" | "outside" }>[] = [];
   const cards = new Map<string, Extract<ChatItem, { kind: "questions" }>>();
+  // The steps of the reply under way that ended, the calls whose permission was refused, and the tools of Catervas
+  // that went through in the whole conversation.
+  let ended: EndedStep[] = [];
+  const asksFor = new Map<string, { call: string; options: PermissionOption[] }>();
+  const refused = new Set<string>();
+  const saved = new Set<string>();
+  let endedWell = false;
   const showGiven = () => {
     items.push(...given);
     given = [];
@@ -228,6 +239,12 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.input !== undefined) tool.input = event.input;
         if (event.output !== undefined) tool.output = event.output;
         if (changed) tool.changes = changed;
+        if (event.status !== "running") {
+          const own = event.status === "ok" ? savedBy(tool.name) : null;
+          if (own) saved.add(own);
+          const command = tool.toolKind === "execute";
+          ended.push({ name: command ? commandName(tool.name, tool.input) : tool.name, command, ok: event.status === "ok", answer: answerOf(tool.output), refused: refused.has(event.id) });
+        }
         // A Notion page the call made or changed is shown under the reply, as a Catervas page is.
         if (event.status === "ok" && event.output !== undefined) {
           for (const link of notionLinks(tool.name, event.output, tool.input)) {
@@ -251,9 +268,11 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           id: event.id,
           tool: event.tool,
           options: event.options,
+          ...(event.warnings && { warnings: event.warnings }),
           ...(event.review && { review: event.review }),
           ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };
+        if (event.toolCallId !== undefined) asksFor.set(event.id, { call: event.toolCallId, options: event.options });
         const asked = event.toolCallId === undefined ? undefined : changes.get(event.toolCallId);
         if (asked) permission.changes = asked;
         if (event.toolKind === "switch_mode" && event.toolCallId !== undefined) {
@@ -267,6 +286,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         const permission = permissions.get(event.id);
         if (permission) permission.choice = event.choice;
         permissions.delete(event.id);
+        const asks = asksFor.get(event.id);
+        if (asks && !asks.options.some((option) => option.id === event.choice && option.kind.startsWith("allow"))) refused.add(asks.call);
         break;
       }
       case "question.asked": {
@@ -320,6 +341,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       case "turn.start":
         turnStart = items.length;
+        ended = [];
         busy = true;
         newBubble = true;
         break;
@@ -358,6 +380,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           const asked = items[items.length - 1];
           if (asked?.kind === "user" && !asked.automatic && isCommandText(asked.text)) items.push({ kind: "notice", key: seq, text: "Done." });
         }
+        // Each line needs a key of its own, between this event's and the next one's.
+        endedWell = event.reason === "done";
+        if (endedWell) notDone(ended).forEach((text, index) => items.push({ kind: "notice", key: seq + (index + 1) / 100, text, warn: true }));
         break;
       case "error": {
         const error: Extract<ChatItem, { kind: "error" }> = {
@@ -380,6 +405,13 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     }
   }
   showGiven();
+  // A conversation that Catervas opened to make a job or a loop, whose agent ended without one and did not ask anything.
+  const [first] = items;
+  const latest = items.at(-1);
+  if (!busy && endedWell && first?.kind === "user" && latest && !(latest.kind === "notice" && latest.warn) && latest.kind !== "questions") {
+    const missing = resultMissing(first.text, saved);
+    if (missing) items.push({ kind: "notice", key: latest.key + 0.5, text: missing, warn: true });
+  }
   // A message Catervas wrote for the agent, such as that it was given a card, is told apart from what the person typed.
   for (const item of items) {
     if (item.kind !== "user") continue;
@@ -429,6 +461,12 @@ export function sameItem(before: ChatItem, after: ChatItem): boolean {
   const now = after as unknown as Record<string, unknown>;
   const names = Object.keys(now);
   return names.length === Object.keys(was).length && names.every((name) => name in was && was[name] === now[name]);
+}
+
+/** The words that a tool answered with, also from a program that gives only the answer as the tool sent it. */
+function answerOf(output: unknown): string | null {
+  const raw = (output as { raw?: unknown } | null | undefined)?.raw;
+  return textOf(output) ?? (typeof raw === "string" ? raw : textOf(raw));
 }
 
 /** The readable text in a tool's input or output: a plan given as text, or the text blocks of its content. */

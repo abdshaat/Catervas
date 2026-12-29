@@ -154,6 +154,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
      */
     auto: z.boolean().optional(),
     /**
+     * What the person must know before they allow the step, in plain sentences, when Catervas knows of a danger
+     * (`dangersOf`). Only Catervas writes it. A step without one is not shown to be safe.
+     */
+    warnings: z.array(z.string()).optional(),
+    /**
      * The call that started the subagent that asks, when a subagent asked in the main conversation. Not
      * `parent`, which would take the question out of the main chat. Only conversations from before 21 December 2026
      * hold it.

@@ -36,4 +36,14 @@ describe("a step as Discord and Slack ask about it", () => {
     expect(tool).toContain("the start of it is in the messages above");
     expect(askedText({ tool: "x".repeat(40_000) }).before!.length).toBeLessThan(12_200);
   });
+
+  it("says the danger beside the answers, for a short step and for a long one", () => {
+    const warnings = ["This deletes a branch on GitHub.", "This turns off or restarts the whole computer."];
+    expect(askedText({ tool: "git push origin :old && reboot", toolKind: "execute", warnings }).tool).toBe(
+      "git push origin :old && reboot\nWarning: This deletes a branch on GitHub.\nWarning: This turns off or restarts the whole computer.",
+    );
+    const long = askedText({ tool: `git push origin :old && echo ${"x".repeat(5_000)}`, toolKind: "execute", warnings });
+    expect(long.before).not.toBeNull();
+    expect(long.tool).toContain("\nWarning: This deletes a branch on GitHub.");
+  });
 });

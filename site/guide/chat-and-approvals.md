@@ -82,6 +82,8 @@ Each attached file shows above the message box as a small chip. The chip shows a
 
 When you send, Catervas saves each file with that agent's own project files. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
 
+Catervas keeps attached files out of git, the program that sends code to GitHub. As a result, an attached contract or list of customers does not go to GitHub together with the code. If you want an attached file in the project, such as a logo, ask the agent to copy the file into the project.
+
 Most AI models cannot play a video. For a video, Catervas tells the agent to save still pictures from it and to look at those. The agent does this with **ffmpeg**, a free program for video. If ffmpeg is not on your computer, the agent tells you, and it installs ffmpeg only if you agree. Still pictures have no sound, so the agent possibly does not know what people say in the video.
 
 In the chat, your message shows the same chips under your words. You can send files with no text, and a message with no files works as before. If you attach a file but never send it, Catervas removes the file after a day.
@@ -107,6 +109,16 @@ Catervas adds this card by itself, however the agent made the change. For exampl
 You can also ask the agent to show you a page, for example "show me the launch plan". The agent then puts a card for the page under its reply. That card says only what the page is, because the agent did not make or change it.
 
 When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
+
+### When something was not done
+
+An agent can say that it did something when it did not. Catervas knows whether its own tools succeeded, so it puts a line with a warning mark under such a reply:
+
+- **Not done** names the work of a Catervas tool that failed, for example "the job was not saved", and gives the reason. If the agent tried again and the second try succeeded, there is no line.
+- **The last command of this reply did not succeed** names the command, for example a test that failed. A later command that succeeded removes the line.
+- **No job is saved from this conversation yet** and **No loop is saved from this conversation yet** show when you asked for a job or a loop and none is there.
+
+To continue, tell the agent what is missing, or do the work yourself on the page where it belongs.
 
 ### Reading what the agent changed in a file
 
@@ -368,6 +380,24 @@ A run of a [job](/guide/workspaces#when-a-run-waits-for-your-yes) or a [loop](/g
 - It makes, changes, renames and moves documents and sheets. Each change keeps the earlier version.
 
 Everything else in a run follows the agent's setting and mode, as in a chat. A shell command, a change of a file and the use of a service wait for your yes. So do a deletion, a new job, work for another agent and a change of a guide, because every agent follows the guides.
+
+### Warnings on a dangerous step
+
+Some steps can cause harm that nobody can repair. When Catervas knows such a danger, the request shows a warning in plain words above the answers. Catervas knows these dangers:
+
+- a push that replaces the history of a branch on GitHub, or that deletes a branch
+- a command that throws away changes that are not saved in a commit
+- a command that deletes the project folder, the history of the project, the agent's home folder or files outside the project folder
+- a command that stops programs by their name, on the whole computer
+- a command that runs with the rights of the administrator, writes over a disk, or turns off the computer
+- a program that runs straight from the internet
+- a step that deletes a repository, makes it public or publishes a package
+- a command that deletes a table or a database
+- a change, a read or a delete of a file outside the project folder of the agent
+
+A request with a warning has no answer that also covers the next times. You answer each such step on its own.
+
+Caution: Read each step, also a step that has no warning. Catervas knows only common dangers, and it does not see what a script does.
 
 ## Questions and decisions for you
 

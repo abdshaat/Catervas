@@ -110,7 +110,7 @@ Under the heading **Catervas** come the parts for the whole of Catervas: **Appea
 
 Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Catervas › Pages". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month.
 
-An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Skills**, **Loops** and **Customize**. An agent on Claude Code also has **Claude Connectors**, and an agent on Codex has **ChatGPT Connectors**. On a screen narrower than 1280 pixels, the tabs show only their symbols. On the **Chat** tab, some tabs of an agent on Claude Code show only their symbols on a wider screen too. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
+An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Skills**, **Loops** and **Customize**. An agent on Claude Code also has **Claude Connectors**, and an agent on Codex has **ChatGPT Connectors**. On a computer, every tab stays in sight. On a phone, swipe the tabs to the left to see the last ones. When the bar has less room, some or all tabs show only their symbols. Point at a symbol to see its name. The bar also shortens the name of the agent, the number of threads at work and the port that the agent serves. In a very narrow bar, the name of the open conversation moves to a line under the bar. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
 
 ### On a phone
 
@@ -478,11 +478,12 @@ When an agent only reads, the record notes nothing. You can show the record to a
 
 When the work for a client ends, you can give the client everything in the workspace and then close the workspace. The steps are under **Hand over to the client**, in **Shared access**, in the workspace's **Settings**.
 
-1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its threads with their requests and results, and its jobs and files. The zip file holds no key, password or sign-in.
-2. Give the zip file to the client.
-3. Press **Close**, type the workspace's name, and press **Close the workspace**.
+1. Press **Download for the client**. Catervas makes one zip file of the workspace: its pages as Markdown files, its sheets as Excel files, its whiteboards as SVG files and its design systems as folders. It also holds the threads with their requests and results, the jobs and the files. The zip file holds no key, password or sign-in.
+2. Make sure that all code of the project is on GitHub. The zip file does not hold the project folders of the agents.
+3. Give the zip file to the client.
+4. Press **Close**, type the workspace's name, and press **Close the workspace**.
 
-If the workspace holds a very large amount of text in its pages and their versions, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete pages and files that the workspace no longer needs, and try again.
+If the workspace holds a very large amount of text in its pages, sheets and design systems, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete what the workspace no longer needs, and try again.
 
 Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their files, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
 

@@ -9,7 +9,7 @@ import { inside, live, longPage, opened, openedSample, SAMPLES, text, versionRow
  * same as the plain way, which reads each version on its own (`readVersion`).
  */
 
-const partsOf = (store: Store, items: WorkspaceItems) => ({ store, items, threads: () => [], jobBook: { summary: () => ({}) }, files: { list: () => [] } }) as unknown as ExportParts;
+const partsOf = (store: Store, items: WorkspaceItems) => ({ store, items, threads: () => [], jobBook: { summary: () => ({}) }, files: { list: () => [] }, design: (_group: string, id: string) => ({ id, name: id, sections: {}, entries: [] }) }) as unknown as ExportParts;
 const exported = async (store: Store, items: WorkspaceItems, group: string, limit?: number): Promise<ExportSource> => exportSourceOf(partsOf(store, items), group, "Docs", limit);
 
 /** Every version's Markdown as the page history shows it, each read on its own; "" for one that cannot be read. */

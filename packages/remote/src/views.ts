@@ -8,6 +8,8 @@ export interface PhonePermission {
   input?: string;
   /** Set when `input` is only the start of it, so that nobody says yes on the phone to what they cannot see. */
   inputCut?: true;
+  /** What the person must know before they allow it, in plain sentences. A Catervas from before 30 December 2026 sends none. */
+  warnings?: string[];
   options: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
   askedAt?: number;
 }

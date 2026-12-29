@@ -1,4 +1,6 @@
 import {
+  CLOSED_BY_AGENT,
+  closedByAgent,
   mergedResult,
   requestIsOpen,
   stateAfterPullRequests,
@@ -351,11 +353,15 @@ export class Threads {
     return next;
   }
 
-  /** Close a request that the person no longer wants. Only the person decides this, directly or in the chat. */
-  close(agentId: string, sessionId: string, id: string): ThreadRequest {
+  /**
+   * Close a request that the person no longer wants. Only the person decides this, directly or in the chat. An agent
+   * can also close one that nobody spoke of, so the request says who closed it.
+   */
+  close(agentId: string, sessionId: string, id: string, by: "person" | "agent" = "person"): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
     if (!requestIsOpen(request)) throw new CatervasError(409, `The request "${request.words}" is ${request.state} already.`);
-    const next: ThreadRequest = { ...request, state: "closed", endedAt: this.now() };
+    const result = by === "agent" ? [CLOSED_BY_AGENT, request.result].filter(Boolean).join("\n") : request.result;
+    const next: ThreadRequest = { ...request, state: "closed", result, endedAt: this.now() };
     this.store.updateThreadRequest(next);
     this.handled(agentId, sessionId);
     this.host.changed(agentId, sessionId);
@@ -471,9 +477,9 @@ export class Threads {
   }
 }
 
-/** The thread's pull requests that no request holds. */
+/** The thread's pull requests that no request holds. A request that the agent closed lets go of its own. */
 function unlinked(requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): PullRequestMark[] {
-  return pulls.filter((pull) => !requests.some((request) => request.pullRequests.some((linked) => samePull(linked.url, pull.url))));
+  return pulls.filter((pull) => !requests.some((request) => !closedByAgent(request) && request.pullRequests.some((linked) => samePull(linked.url, pull.url))));
 }
 
 /** The same, as the dashboard and the agent read them. */

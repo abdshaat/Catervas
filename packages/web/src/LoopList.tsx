@@ -7,11 +7,11 @@ import { Shelf } from "./Directory";
 import { isJobQuestion, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { loopWordsKey } from "./loopDrafts";
-import { limitPart, loopOrder, loopRunLine, loopStateWords, roundLinks } from "./loops";
+import { limitPart, loopOrder, loopRunLine, loopStateWords, loopWritingWords, roundLinks } from "./loops";
 import { LoopTemplates } from "./LoopTemplates";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { StepQuestion } from "./StepQuestion";
-import { store } from "./store";
+import { store, useCatervas } from "./store";
 import { Button, EmptyNote, SymbolTile } from "./ui";
 
 /**
@@ -122,7 +122,7 @@ export function LoopList({
         </div>
         {/* While a loop goes, no other can start, and that loop shows its own question. */}
         {!holds && <AsksFirstLine agents={[agent]} what="loop" />}
-        {!some && loops !== null && <Describe agent={agent} onScratch={onScratch} />}
+        {!some && loops !== null && <Describe agent={agent} loops={loops ?? []} onScratch={onScratch} reload={reload} />}
       </div>
       {problem && <EmptyNote>The loops could not be read: {problem}</EmptyNote>}
       {!problem && loops === null && <p className="text-[13px] text-ink-3">Reading the loops.</p>}
@@ -152,7 +152,7 @@ export function LoopList({
       )}
       {some && (
         <Shelf title="New loop" note={`Describe it and ${agent.name} writes it, or start from a template below.`}>
-          <Describe agent={agent} onScratch={onScratch} />
+          <Describe agent={agent} loops={loops ?? []} onScratch={onScratch} reload={reload} />
         </Shelf>
       )}
       {/* Said when it changes, for a person who does not see the row change. */}
@@ -168,7 +168,7 @@ export function LoopList({
  * The box for a new loop: describe a loop in a sentence, for the agent to write it, or write it yourself.
  * It is drawn like the message box of a chat, so that writing a loop starts with typing, not with a button.
  */
-function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => void }) {
+function Describe({ agent, loops, onScratch, reload }: { agent: AgentView; loops: LoopView[]; onScratch: () => void; reload: () => void }) {
   const key = loopWordsKey(agent.id);
   const [words, setWords] = useState(() => readChatDraft(key) ?? "");
   // Words not sent yet are kept, as those in a chat's message box are.
@@ -177,18 +177,35 @@ function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => voi
     keepChatDraft(key, next);
   };
   const [sending, setSending] = useState(false);
-  const [said, setSaid] = useState<{ text: string; failed: boolean; sessionId?: string } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // The conversation in which the agent writes the loop, and the loops there were before it.
+  const [writing, setWriting] = useState<{ sessionId: string; before: string[] } | null>(null);
+  const { sessions } = useCatervas();
+  const status = sessions[agent.id]?.find((session) => session.id === writing?.sessionId)?.status ?? null;
+  // The list is read again when the agent ends, so that "saved no loop" is never said of a loop that it did save.
+  const [readFor, setReadFor] = useState<string | null>(null);
+  const ended = writing !== null && status === "done";
+  useEffect(() => {
+    if (!ended) return setReadFor(null);
+    reload();
+    const timer = setTimeout(() => setReadFor(writing.sessionId), 1500);
+    return () => clearTimeout(timer);
+    // `reload` is a new function in each drawing of the tab.
+  }, [ended, writing?.sessionId]);
+  const saved = writing !== null && loops.some((loop) => !writing.before.includes(loop.id));
+  const said = problem !== null ? { text: problem, failed: true } : writing && loopWritingWords(agent.name, ended && readFor !== writing.sessionId ? "working" : status, saved);
   const canSend = !sending && words.trim() !== "" && agent.state !== "error";
   const send = async () => {
     if (!canSend) return;
     setSending(true);
-    setSaid(null);
+    setProblem(null);
+    setWriting(null);
     try {
       const sessionId = await store.describeLoop(agent.id, words);
       write("");
-      setSaid({ text: `${agent.name} writes the loop now. It appears in the list, stopped, when it is saved.`, failed: false, sessionId });
+      setWriting({ sessionId, before: loops.map((loop) => loop.id) });
     } catch (error) {
-      setSaid({ text: `It could not be sent: ${(error as Error).message}`, failed: true });
+      setProblem(`It could not be sent: ${(error as Error).message}`);
     } finally {
       setSending(false);
     }
@@ -233,8 +250,8 @@ function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => voi
       {said && (
         <p role={said.failed ? "alert" : "status"} className={`mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] ${said.failed ? "text-fail-ink" : "text-ink-2"}`}>
           {said.text}
-          {said.sessionId && (
-            <Button variant="quiet" dense onClick={() => store.openConversation(agent.id, said.sessionId!)}>
+          {writing && (
+            <Button variant="quiet" dense onClick={() => store.openConversation(agent.id, writing.sessionId)}>
               Open the conversation
             </Button>
           )}

@@ -25,6 +25,7 @@ import {
   needsPerson,
   unsettledGroups,
 } from "../src/threadsLogic";
+import * as logic from "../src/threadsLogic";
 
 // Threads (owner, 19 December 2026): every conversation is a thread, and Catervas works out whether it is settled.
 
@@ -202,16 +203,18 @@ describe("Settled, by day", () => {
     expect(firstLine(null)).toBeNull();
     expect(firstLine(" \n ")).toBeNull();
     expect(requestOutcome(request("a", { state: "closed", result: "ignored" }))).toBe("Closed by you");
+    expect(requestOutcome(request("a", { state: "closed", result: "Closed by the agent." }))).toBe("Closed by the agent");
     expect(requestOutcome(request("a", { state: "settled", result: "Done: https://example.com (merged)" }))).toBe("Done: https://example.com (merged)");
   });
 });
 
 describe("a request's mark", () => {
   it("marks open ○, waiting for merge ◐, settled ✓ and closed ✕, each with words", () => {
-    expect(requestMark({ state: "open" })).toEqual({ symbol: "○", label: "Open" });
-    expect(requestMark({ state: "merge" })).toEqual({ symbol: "◐", label: "Waiting for merge" });
-    expect(requestMark({ state: "settled" })).toEqual({ symbol: "✓", label: "Settled" });
-    expect(requestMark({ state: "closed" })).toEqual({ symbol: "✕", label: "Closed by you" });
+    expect(requestMark({ state: "open", result: null })).toEqual({ symbol: "○", label: "Open" });
+    expect(requestMark({ state: "merge", result: null })).toEqual({ symbol: "◐", label: "Waiting for merge" });
+    expect(requestMark({ state: "settled", result: null })).toEqual({ symbol: "✓", label: "Settled" });
+    expect(requestMark({ state: "closed", result: null })).toEqual({ symbol: "✕", label: "Closed by you" });
+    expect(requestMark({ state: "closed", result: "Closed by the agent.\nBuilt it." })).toEqual({ symbol: "✕", label: "Closed by the agent" });
   });
 
   it("names the pull requests still open, such as \"PR 344 open\"", () => {
@@ -298,5 +301,14 @@ describe("threads that a restart cut short", () => {
     expect(card(stopped)).toContain("Stopped by a restart.");
     expect(card(stopped)).toContain("Go on with the thread");
     expect(card(unsettled("needs-you"))).not.toContain("Go on with the thread");
+  });
+});
+
+describe("the first line of Waiting on you", () => {
+  it("names the threads that wait for a merge, which the number leaves out", () => {
+    expect(logic.waitingLine(0, 0)).toBe("Nothing is waiting for you.");
+    expect(logic.waitingLine(2, 0)).toBe("2 things are waiting for you.");
+    expect(logic.waitingLine(1, 3)).toBe("1 thing is waiting for you. 3 threads wait for a merge.");
+    expect(logic.waitingLine(0, 1)).toBe("No question is waiting for you. 1 thread waits for a merge.");
   });
 });

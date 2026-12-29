@@ -5,6 +5,7 @@ import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { plainPageNames } from "../../packages/web/src/markdownLogic";
 import { makeRests, OPENS_MS, rests } from "../../packages/web/src/phoneRest";
+import { Icon } from "./drawings";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
@@ -132,6 +133,14 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
           <Markdown text={plan} />
         </View>
       ) : null}
+      {permission.warnings?.map((words) => (
+        <View key={words} style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+          <Icon name="alert" size={20} tone="waitingInk" />
+          <Words size={15} tone="waitingInk" style={{ flex: 1 }}>
+            Warning: {words}
+          </Words>
+        </View>
+      ))}
       {options.length === 0 && (
         <Words size={15} tone="ink2" style={{ marginTop: 12 }}>
           Answer this on your computer.

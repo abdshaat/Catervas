@@ -8,7 +8,7 @@ import { useLooked } from "./notices";
 import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
 import { NoticesOffer } from "./NoticesSettings";
-import { approvalsNewestFirst, drawnInThreads, needsPerson, questionsLeftOver, threadKey, unsettledGroups, type ReasonGroup } from "./threadsLogic";
+import { approvalsNewestFirst, drawnInThreads, needsPerson, questionsLeftOver, threadKey, unsettledGroups, waitingLine, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
 import { Button, ConfirmButton, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
 
@@ -83,7 +83,7 @@ export function WaitingOnYou({
       {/* One centred column, as the design system draws Waiting on you (16 December 2026). */}
       <div className="mx-auto w-full max-w-[820px] px-4 pt-4 pb-6 md:px-6">
         <p className="mb-4 text-[13px] text-ink-3">
-          {count === 0 ? "Nothing is waiting for you." : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`}
+          {waitingLine(count, groups.find((group) => group.reason === "merge")?.threads.length ?? 0)}
         </p>
         <NoticesOffer />
         {kinds.length > 1 && (

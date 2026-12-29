@@ -6,7 +6,7 @@ A loop sits between the two other ways an agent works by itself. A job wakes up 
 
 ## The Loops tab
 
-Open an agent and press **Loops**, beside **Skills** at the top of its page. On a screen narrower than 1280 pixels, the tabs show only their symbols. The agent's loops come first:
+Open an agent and press **Loops**, beside **Skills** at the top of its page. When the bar has less room, some or all tabs show only their symbols. The agent's loops come first:
 
 - **Running now** or **Waiting for you** is at the top. It holds the loop that runs, or the loop that needs your answer.
 - **Other loops** holds the rest. The loop that you used last is first. The list shows six loops, and **Show all** shows the rest.
@@ -47,7 +47,7 @@ Some templates ask a question or two first, such as which GitHub label marks a b
 - **Do the work** says what the agent does in one round, such as "Run the tests and fix one test that fails."
 - **Go on?** is the yes-or-no question that the agent answers after each round, such as "Does a test still fail?" Yes starts the next round. No finishes the loop.
 
-**In words.** Write what you want in the box at the top of the tab, such as "fix the failing tests one at a time, until they all pass". Then press Enter or **Ask … to write it**. The agent writes the name, the work and the question in a new conversation called "Writing a loop". **Open the conversation** takes you there. Then the loop appears on the tab.
+**In words.** Write what you want in the box at the top of the tab, such as "fix the failing tests one at a time, until they all pass". Then press Enter or **Ask … to write it**. The agent writes the name, the work and the question in a new conversation called "Writing a loop". **Open the conversation** takes you there. Then the loop appears on the tab. If the agent finishes without a saved loop, the box says so, also when the agent itself says that it saved one.
 
 Read the loop, and press its name to correct anything before you start it. You can also ask the agent for a loop in any chat. An agent that ran before the update of Catervas learns to write loops after a restart.
 
