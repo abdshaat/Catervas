@@ -1,4 +1,5 @@
 import type { ToolKind } from "./events.js";
+import { onlyReads, ownTool } from "./step-words.js";
 
 /*
  * What a person must see of a step before they allow it, wherever the question shows: the dashboard, Home, Waiting on
@@ -73,8 +74,10 @@ export function unsaidOf(asked: { tool: string; toolKind?: ToolKind | undefined;
       ...(fields[OUTSIDE] === true ? [{ name: words(OUTSIDE), value: "true" }] : []),
     ];
   }
+  // A tool of Catervas that only reads does no more without its "false" than with it.
+  const reads = onlyReads(ownTool(tool) ?? "");
   return Object.entries(fields)
-    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .filter(([, value]) => value !== undefined && value !== null && value !== "" && !(reads && value === false))
     .map(([name, value]) => ({ name: words(name), value: typeof value === "string" ? value : JSON.stringify(value, null, 2) }))
     // A short value can be in the question by chance.
     .filter(({ value }) => value.length < 8 || !said(value));

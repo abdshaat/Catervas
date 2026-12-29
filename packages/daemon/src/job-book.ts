@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
 import {
+  cardWakeWords,
+  pullRequestCommentWords,
+  scheduleWords,
   WAKE_CHOICES,
   buildWorkflow,
   checkWorkflow,
@@ -8,7 +11,6 @@ import {
   JobStepInput,
   nextWake,
   stepLabel,
-  type Schedule,
   type Workflow,
 } from "@catervas/core";
 import { z, ZodError } from "zod";
@@ -193,39 +195,6 @@ export interface JobRunEntry extends JobRunView {
   sessionId: string | null;
   /** True when it had a conversation that the person deleted since. */
   chatDeleted: boolean;
-}
-
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-/** When a job wakes for cards, in words, as a schedule reads: "when a card lands in To do". */
-export function cardWakeWords(card: { column: string }): string {
-  return `when a card lands in ${card.column}`;
-}
-
-/** When a job wakes for pull request comments, in words: "when someone comments on a pull request in catervas/website". */
-export function pullRequestCommentWords(wake: { repository?: string | null }): string {
-  return `when someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
-}
-
-/** A schedule in words, such as "on weekdays at 09:00". */
-export function scheduleWords(schedule: (Pick<Schedule, "days" | "time"> & { everyMinutes?: number | undefined }) | undefined | null): string {
-  if (!schedule) return "no schedule";
-  const days = [...new Set(schedule.days)].sort();
-  const which =
-    days.length === 7
-      ? "every day"
-      : days.join() === "1,2,3,4,5"
-        ? "on weekdays"
-        : days.join() === "0,6"
-          ? "at weekends"
-          : days.length === 0
-            ? "on no day"
-            : `on ${days.map((day) => DAY_NAMES[day]).join(", ")}`;
-  if (schedule.everyMinutes) {
-    const every = schedule.everyMinutes === 1 ? "every minute" : `every ${schedule.everyMinutes} minutes`;
-    return days.length === 7 ? every : `${every}, ${which}`;
-  }
-  return `${which} at ${schedule.time}`;
 }
 
 function newId(prefix: string): string {

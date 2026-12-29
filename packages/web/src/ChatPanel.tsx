@@ -240,7 +240,7 @@ export function ChatPanel({
     plan?.kind === "plan"
       ? plan.steps.map((step, at) => ({ key: at, words: step.text, detail: step.text, state: step.status === "done" ? "done" : step.status === "in_progress" ? "running" : "waiting" }))
       : [];
-  const reply = useMemo(() => replyCheckpoints(events, sessionId), [events, sessionId]);
+  const reply = useMemo(() => replyCheckpoints(events, sessionId, agent.workspacePath), [events, sessionId, agent.workspacePath]);
   const connectors = overview.connectors;
   const web = [
     overview.searches > 0 && `${overview.searches} ${overview.searches === 1 ? "search" : "searches"}`,
@@ -552,6 +552,7 @@ function ReplyCard({ reply, agent, sessionId }: { reply: ReturnType<typeof reply
     at: step.at,
     ...(step.files !== undefined && { files: step.files }),
     failed: step.failed,
+    refused: step.refused === true,
     opens: step.changes !== undefined,
   }));
   return (

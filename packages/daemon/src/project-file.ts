@@ -34,6 +34,22 @@ export async function readProjectFile(folder: ProjectFolder, file: string): Prom
   }
 }
 
+/** Why a file that waits to be written has nothing to compare with: it is new, or it is outside the project. */
+export interface MissingFile {
+  missing: "new" | "outside";
+}
+
+/** The same for a file that an agent asks to write, where a file that is not there is an answer and no error. */
+export async function readAskedFile(folder: ProjectFolder, file: string): Promise<ProjectFileView | MissingFile> {
+  try {
+    return viewOfFile(await readProjectFile(folder, file));
+  } catch (error) {
+    if (error instanceof CatervasError && error.status === 404) return { missing: "new" };
+    if (error instanceof CatervasError && error.status === 403) return { missing: "outside" };
+    throw error;
+  }
+}
+
 export function viewOfFile({ name, bytes }: ReadFile): ProjectFileView {
   const ending = path.extname(name).slice(1).toLowerCase();
   const type = ending === "svg" ? "image/svg+xml" : PICTURES[ending];

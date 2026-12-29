@@ -63,6 +63,7 @@ import type {
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  MissingFile,
   ProjectFileView,
   PullRequestChanges,
   SkillContents,
@@ -3960,6 +3961,11 @@ class Store {
   /** What a pull request of a thread changes, as GitHub has it now. Fails with the reason in words. */
   pullRequestChanges(agentId: string, sessionId: string, url: string): Promise<PullRequestChanges> {
     return call<PullRequestChanges>("GET", `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/pull-request?url=${encodeURIComponent(url)}`);
+  }
+
+  /** What a file holds that the agent asks to write, or why there is nothing to compare with. */
+  readAskedFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView | MissingFile> {
+    return call<ProjectFileView | MissingFile>("GET", `${projectFileAddress(agentId, sessionId, path)}&asked`);
   }
 
   downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {

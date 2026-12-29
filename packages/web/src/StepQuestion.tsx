@@ -11,9 +11,7 @@ import { Button, onSinglePress, orderedAnswers } from "./ui";
 export function StepQuestion({ agent, permission, children }: { agent: Pick<AgentView, "id" | "name">; permission: AgentView["pendingPermissions"][number]; children?: ReactNode }) {
   return (
     <div>
-      <AskedStep permission={permission} className="max-h-60">
-        <span className="font-medium">{agent.name}</span> wants to <span className="font-mono text-[12px]">{permission.tool}</span>
-      </AskedStep>
+      <AskedStep permission={permission} className="max-h-60" who={<span className="font-medium">{agent.name}</span>} />
       <div className="mt-2 flex flex-wrap gap-2">
         {orderedAnswers(permission.options).map(({ option, variant }) => (
           <Button key={option.id} variant={variant} className="max-w-full min-w-0" title={option.label} onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}>

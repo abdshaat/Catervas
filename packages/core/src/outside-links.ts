@@ -27,9 +27,10 @@ export function connectorTool(name: string): { connector: string; tool: string }
     const mark = name.indexOf("__", 6);
     if (mark > 0 && mark + 2 < name.length) return { connector: name.slice(5, mark), tool: name.slice(mark + 2) };
   }
-  // Other harnesses write "connector.tool" or "connector/tool".
-  const dotted = /^([\w-]+)[./]([\w-]+)$/.exec(name.trim());
-  return dotted ? { connector: dotted[1]!, tool: dotted[2]! } : null;
+  // Other harnesses write "connector.tool" or "connector/tool", and Codex "mcp.connector.tool". Claude Code shows a
+  // person "connector: tool", and a skill in the same form.
+  const shown = /^(?:mcp\.(?=[\w-]+\.))?([\w-]+)(?:[./]|: (?=[a-z]))([\w-]+)$/i.exec(name.trim());
+  return shown && !/^skill: /i.test(name.trim()) ? { connector: shown[1]!, tool: shown[2]! } : null;
 }
 
 /** Whether a call, by its name, is a Notion connector's tool that writes, whose answer can name the page it wrote. */
