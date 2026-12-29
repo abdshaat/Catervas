@@ -102,6 +102,27 @@ describe("a message written while the agent works", () => {
     expect(store.snapshot().heldChoices).toEqual({});
   });
 
+  it("waits for a change of the mode that is on its way, and stays here when the thread did not take it", async () => {
+    const mode = { kind: "thread", option: "mode", atOnce: true } as const;
+    let settle = (_answer: Response) => {};
+    answer = (route) => (route.endsWith("/options/mode") ? new Promise((resolve) => (settle = resolve)) : Response.json({ ok: true }));
+    event({ type: "turn.start" });
+    void store.makeChoice("a", "s", mode, "plan");
+    store.wait("a", "s", "plan this");
+    await vi.waitFor(() => expect(routes("/options/mode")).toHaveLength(1));
+    await tick();
+    expect(routes("/waiting")).toEqual([]);
+    settle(Response.json({ error: "It stays in the mode Auto." }, { status: 409 }));
+    await vi.waitFor(() => expect(store.waitingIn("a", "s")).toMatchObject([{ text: "plan this", problem: expect.stringMatching(/mode/) }]));
+    expect(routes("/waiting")).toEqual([]);
+
+    // The person chooses again, and the message goes on.
+    void store.makeChoice("a", "s", mode, "plan");
+    await vi.waitFor(() => expect(routes("/options/mode")).toHaveLength(2));
+    settle(Response.json({ ...thread, choices: { mode: "plan" } }));
+    await vi.waitFor(() => expect(routes("/waiting")).toHaveLength(1));
+  });
+
   it("goes behind the messages that wait at the service already, also when the agent is free", async () => {
     shows([waiting("m1", { problem: "The message did not go." })]);
     store.wait("a", "s", "after that");

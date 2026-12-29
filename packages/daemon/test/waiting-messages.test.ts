@@ -471,6 +471,87 @@ describe("a waiting message and the words beside a no", () => {
   });
 });
 
+describe("a waiting message and the mode of its thread", () => {
+  const mode = (thread: Thread, value: string) => call("PUT", `${place(thread)}/options/mode`, { value });
+
+  it("stays and says why when the program stays in a freer mode, and goes once after the person chooses a mode", async () => {
+    const thread = await newThread({ settings: { mode: "auto" } });
+    await client.ask(thread.agentId, thread.sessionId, "write .fake/stuck-mode yes");
+    await occupy(thread);
+    expect((await mode(thread, "ask")).status).toBe(409);
+    await waitWith(thread, { id: newId(), text: "in the mode that asks" });
+    await free(thread);
+    for (let tries = 0; tries < 200 && !(await listed(thread))[0]?.problem; tries++) await sleep(25);
+    expect(await listed(thread)).toMatchObject([{ text: "in the mode that asks", problem: expect.stringMatching(/the mode of this thread is .*Choose a mode/i) }]);
+    expect(await said(thread)).toEqual(["write .fake/stuck-mode yes", "tool-until-stopped"]);
+
+    expect((await mode(thread, "auto")).status).toBe(200);
+    await untilSaid(thread, ["write .fake/stuck-mode yes", "tool-until-stopped", "in the mode that asks"]);
+    expect(await listed(thread)).toEqual([]);
+  });
+
+  it("goes after a change of the mode that is on its way", async () => {
+    const thread = await newThread({ settings: { mode: "auto" } });
+    await occupy(thread);
+    await waitWith(thread, { id: newId(), text: "mode" });
+    const inside = client.daemon.manager as unknown as { giveMode(...given: unknown[]): Promise<string | undefined> };
+    const { giveMode } = inside;
+    let slow = true;
+    inside.giveMode = async (...given) => {
+      if (slow) await sleep(400);
+      slow = false;
+      return giveMode.apply(client.daemon.manager, given);
+    };
+    try {
+      const changed = mode(thread, "plan");
+      await sleep(50);
+      await free(thread);
+      expect((await changed).status).toBe(200);
+      await untilSaid(thread, ["tool-until-stopped", "mode"]);
+      const replies = (await client.events(thread.agentId)).flatMap(({ event }) => (event.type === "message.delta" && event.role === "agent" ? [event.text] : []));
+      expect(replies.at(-1)).toBe("plan");
+    } finally {
+      inside.giveMode = giveMode;
+    }
+  });
+});
+
+describe("a waiting message and a restart that Catervas does by itself", () => {
+  const restartFor = (agentId: string) => (client.daemon.manager as unknown as { restartToConnect(id: string, what: string[]): Promise<void> }).restartToConnect(agentId, ["Gmail"]);
+  const live = async (thread: Thread) => (await client.call<{ id: string; live: boolean }[]>("GET", `/api/agents/${thread.agentId}/sessions`)).find((each) => each.id === thread.sessionId)!.live;
+  const starts = async (thread: Thread) => (client.daemon.manager as unknown as { store: Store }).store.getAgent(thread.agentId)!.epoch;
+
+  it("goes once, although the agent starts again at the end of the reply", async () => {
+    const thread = await newThread();
+    await occupy(thread);
+    const before = await starts(thread);
+    await restartFor(thread.agentId);
+    await waitWith(thread, { id: newId(), text: "after the start" });
+    await free(thread);
+    await untilSaid(thread, ["tool-until-stopped", "after the start"]);
+    for (let tries = 0; tries < 200 && (await starts(thread)) === before; tries++) await sleep(25);
+    expect(await starts(thread)).toBe(before + 1);
+    await sleep(300);
+    expect(await said(thread)).toEqual(["tool-until-stopped", "after the start"]);
+    expect(await listed(thread)).toEqual([]);
+  });
+
+  it("goes before the restart where the program cannot pick the thread up again after it", async () => {
+    const setup = await newThread();
+    await client.ask(setup.agentId, setup.sessionId, "write .fake/no-resume yes");
+    await client.call("POST", `/api/agents/${setup.agentId}/restart`);
+    const thread = { agentId: setup.agentId, sessionId: (await client.newSession(setup.agentId)).id };
+    await occupy(thread);
+    await waitWith(thread, { id: newId(), text: "still in this thread" });
+    await restartFor(thread.agentId);
+    await free(thread);
+    await untilSaid(thread, ["tool-until-stopped", "still in this thread"]);
+    // The restart comes after it all the same.
+    for (let tries = 0; tries < 200 && (await live(thread)); tries++) await sleep(25);
+    expect(await live(thread)).toBe(false);
+  });
+});
+
 it("is never sent again by itself when it possibly arrived, and holds up no other message", async () => {
   const store = new Store(":memory:");
   (store as unknown as { db: SqlDatabase }).db.exec("PRAGMA foreign_keys = OFF");
