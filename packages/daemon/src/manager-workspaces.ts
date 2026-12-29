@@ -351,6 +351,7 @@ export class WorkspaceManager {
       firstAgent: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
     };
     this.store.saveGroup(spec);
+    this.items.nothingToMove(spec.id);
     return this.groupChanged(spec.id);
   }
 

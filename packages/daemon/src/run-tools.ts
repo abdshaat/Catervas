@@ -42,6 +42,15 @@ const MAKES: Readonly<Record<string, readonly string[]>> = {
   set_page_emoji: ["page"],
 };
 
+/** The parts of an input that hold text for the page. */
+const TEXTS = ["markdown", "replace", "append"] as const;
+
+/**
+ * Whether a line of this text starts with "Use when:". Such a line at the top of a page is the mark of a guide, and a
+ * page made with it is a guide at once.
+ */
+const holdsUseWhen = (text: string): boolean => text.split("\n").some((line) => useWhenOf(line) !== null);
+
 /** The question for the person itself, which waits in the thread by its own means. */
 const ASKS = "ask_the_person";
 
@@ -54,8 +63,7 @@ export function runMayUse(tool: string, input: unknown, isGuide: (named: string,
   const parts = Object.hasOwn(MAKES, tool) ? MAKES[tool]! : null;
   if (parts === null || input === null || typeof input !== "object") return false;
   const given = input as Record<string, unknown>;
-  // A page whose first line starts with "Use when:" is a guide from the moment it is made.
-  if (typeof given.markdown === "string" && useWhenOf(given.markdown) !== null) return false;
+  if (TEXTS.some((part) => typeof given[part] === "string" && holdsUseWhen(given[part]))) return false;
   try {
     return parts.every((part) => {
       const named = given[part];
