@@ -42,6 +42,11 @@ describe("the Model center of an agent", () => {
     expect(manager.modelCenter.read(agent.id)).toMatchObject({ atLimit: "stop", continueAfterLimit: true });
   });
 
+  it("says in plain words what an agent runs on that was started without a key", async () => {
+    const agent = await client.createAgent({ groupId: (await newGroup("No key")).id });
+    expect((await center(agent.id)).agent).toMatchObject({ sourceId: null, why: "This agent runs without a key or a plan from its Model center. When you add one, the agent uses it from its next message." });
+  });
+
   it("changes automatic continuation for only one agent and refuses non-boolean values", async () => {
     const group = await newGroup("Continuation");
     const agent = await idle(group);

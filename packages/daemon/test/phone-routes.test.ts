@@ -481,6 +481,10 @@ it("restricts dashboard messages to text and decisions to their exact action", a
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
+  // A new thread in the place of one that is gone keeps that one's mode, and a phone chooses none.
+  expect(dashboardBody("POST /api/agents/:id/sessions", {inPlaceOf:"ses_1"})).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/sessions", undefined)).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/sessions", {inPlaceOf:"ses_1", mode:"auto"})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions/:session/settle", {quiet:true})).toBe(false);
   expect(dashboardBody("PUT /api/jobs/:id/switch", {on:false})).toBe(true);
   expect(dashboardBody("PUT /api/jobs/:id/switch", {on:"no"})).toBe(false);

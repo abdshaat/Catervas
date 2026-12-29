@@ -128,6 +128,7 @@ const PromptBody = z
 
 /** The name of a file being uploaded, given in the address because the body is the file itself. */
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
+const NewThreadBody = z.strictObject({ inPlaceOf: z.string().min(1).optional() });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
 const ClaudeAllowedBody = z.object({ id: z.string().min(1).max(200), on: z.boolean() });
@@ -1240,11 +1241,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   registerOutsideChat(routes, options.outsideChat);
 
-  // The model or the effort of one thread alone (owner, 19 December 2026).
+  // The mode, the model or the effort of one thread alone (owner, 19 and 29 December 2026).
   routes.put<{ Params: Params & { session: string; option: string } }>("/api/agents/:id/sessions/:session/options/:option", async (request) => {
     const { value } = OptionBody.parse(request.body);
     return manager.setSessionOption(request.params.id, request.params.session, request.params.option, value);
   });
+
+  // What an agent that opened no thread yet offers, learnt from its program.
+  routes.post<{ Params: Params }>("/api/agents/:id/options/learn", async (request) => manager.learnOptions(request.params.id));
 
   routes.put<{ Params: Params & { option: string } }>("/api/agents/:id/options/:option", async (request) => {
     const { value } = OptionBody.parse(request.body);
@@ -1295,6 +1299,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     ),
   );
 
+  // What the agent's program keeps in its own files: the services it connected, and what the person allowed for good.
+  routes.get<{ Params: Params }>("/api/agents/:id/services", async (request) => manager.services(request.params.id));
+  routes.get<{ Params: Params }>("/api/agents/:id/allowed", async (request) => manager.allowedForGood(request.params.id));
+  routes.post<{ Params: Params }>("/api/agents/:id/allowed/remove", async (request) =>
+    manager.askAgainFor(request.params.id, z.strictObject({ rule: z.string().min(1) }).parse(request.body).rule),
+  );
+
   routes.get<{ Params: Params }>("/api/agents/:id/previews", async (request) =>
     manager.previews(request.params.id),
   );
@@ -1310,7 +1321,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
     manager.refuseChatOfJobsOnly(request.params.id, null);
-    const session = await manager.newSession(request.params.id, {});
+    // A new thread in the place of one that cannot be picked up again gets that one's mode. No other choice comes in here.
+    const { inPlaceOf } = NewThreadBody.parse(request.body ?? {});
+    const session = await manager.newSession(request.params.id, inPlaceOf === undefined ? {} : { inPlaceOf });
     return reply.code(201).send(session);
   });
 

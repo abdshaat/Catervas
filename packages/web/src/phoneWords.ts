@@ -275,3 +275,10 @@ export function whenWords(at: number, now: number): string {
   if (days === 1) return `tomorrow, ${time}`;
   return `${new Date(at).toLocaleDateString("en-GB", days < 7 ? { weekday: "long" } : { day: "numeric", month: "short" })}, ${time}`;
 }
+
+/** What the notice of a waiting change says, or null when none waits. The phone, the browser and the dashboard say the same. */
+export function waitingWords(agent: Pick<PhoneAgent, "name" | "state" | "activity" | "restartWaiting">): string | null {
+  if (agent.state !== "running" || !agent.restartWaiting) return null;
+  if (!agent.restartWaiting.itself) return `Changes are waiting. They take effect when ${agent.name} restarts.`;
+  return `A new connection waits. ${agent.name} restarts by itself when ${agent.activity === "awaiting-approval" ? "you have answered it and " : ""}its work has ended.`;
+}

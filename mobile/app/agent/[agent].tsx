@@ -12,7 +12,7 @@ import { Away, Bar, Connection, MessageBox, NeedsComputer, Problem, useAway, Wit
 import { useSlash } from "../../src/Slash";
 import { ThreadRow } from "../../src/ThreadRow";
 import { Heading, IconButton, Words } from "../../src/ui";
-import { agentState } from "../../src/words";
+import { agentState, waitingWords } from "../../src/words";
 
 /** All threads of one agent, newest first, and a box whose first message starts a new one. */
 export default function Agent() {
@@ -56,6 +56,7 @@ export default function Agent() {
   const runs = agent.state === "running" || agent.state === "starting";
   const state = agentState(agent);
   const trouble = agent.retired ?? agent.error;
+  const waiting = waitingWords(agent);
   return (
     <NeedsComputer>
       <WithBox box={agent.retired === null && <>{above}<MessageBox label="Message for a new thread" placeholder={`Ask ${agent.name}…`} text={text} onText={setText} onSend={submit} onCommands={onCommands} sending={sending} disabled={link !== "online"} /></>}>
@@ -94,6 +95,11 @@ export default function Agent() {
             <View>
               <Problem />
               {away && <Away {...away} />}
+              {waiting !== null && (
+                <Words size={15} tone="ink2" style={{ paddingHorizontal: 20, paddingBottom: 16 }}>
+                  {waiting}
+                </Words>
+              )}
               {trouble && (
                 <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingBottom: 16 }}>
                   <Icon name="alert" size={20} tone="problem" />

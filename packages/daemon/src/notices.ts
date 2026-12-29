@@ -56,7 +56,7 @@ export interface NoticeHost {
   busy(agentId: string): string[];
   /** Whether the agent still has this conversation, and it is not one a job's run opened. */
   usable(agentId: string, sessionId: string): boolean;
-  newSession(agentId: string): Promise<{ id: string }>;
+  newSession(agentId: string, choices?: { inPlaceOf?: string }): Promise<{ id: string }>;
   titleSession(agentId: string, sessionId: string, title: string): void;
   /**
    * Hand the agent notices, named by their numbers, as one message in a conversation. The receiving side keeps
@@ -528,10 +528,11 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       let sessionId = target;
       let repeat = false;
       try {
+        let inPlaceOf: string | null = null;
         for (let attempt = 0; ; attempt += 1) {
           let opened = false;
           if (sessionId === null) {
-            sessionId = (await this.host.newSession(agentId)).id;
+            sessionId = (await this.host.newSession(agentId, inPlaceOf === null ? {} : { inPlaceOf })).id;
             const group = this.host.groups().find((each) => each.id === groupId);
             this.host.titleSession(agentId, sessionId, this.titleFor(opens, group));
             // The first conversation opened is where Catervas's word that names no card goes.
@@ -553,6 +554,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             // A conversation from before the agent was restarted, which its harness could not pick up again.
             if (attempt === 0 && !opened && (status === 404 || status === 409) && this.host.agent(agentId)?.state === "running") {
               this.store.dropTeamConversation(agentId, sessionId);
+              inPlaceOf = sessionId;
               sessionId = null;
               continue;
             }

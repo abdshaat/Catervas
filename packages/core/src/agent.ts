@@ -152,6 +152,8 @@ export interface HarnessOption {
     description: string | null;
     /** True for a mode in which the harness acts without asking anyone first. Catervas adds this. */
     neverAsks?: boolean;
+    /** What the person has to know before they pick it, in words. Catervas adds this. */
+    warning?: string;
   }[];
 }
 

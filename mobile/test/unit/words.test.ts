@@ -4,7 +4,7 @@ import { phoneAnswer } from "../../../packages/daemon/src/phones/phone-views";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
 import { settledAt } from "../../src/places";
-import { ago, agentState, answered, answeredWords, askedSteps, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, askedSteps, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, waitingWords, whenWords, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -20,6 +20,13 @@ const permission: PhonePermission = {
 };
 
 describe("what the app says", () => {
+  it("tells of a change that waits for the next start of an agent", () => {
+    expect(waitingWords(agent)).toBeNull();
+    expect(waitingWords({ ...agent, restartWaiting: { itself: false } })).toBe("Changes are waiting. They take effect when Website-agent restarts.");
+    expect(waitingWords({ ...agent, activity: "busy", restartWaiting: { itself: true } })).toBe("A new connection waits. Website-agent restarts by itself when its work has ended.");
+    expect(waitingWords({ ...agent, state: "stopped", restartWaiting: { itself: false } })).toBeNull();
+  });
+
   it("names the state of an agent, and what needs the person comes first", () => {
     expect(agentState(agent)).toEqual({ words: "Ready", tone: "ready" });
     expect(agentState({ ...agent, activity: "busy" }).words).toBe("Working");

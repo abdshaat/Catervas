@@ -9,6 +9,8 @@ export interface ChooserChoice {
   value: string;
   name: string;
   description?: string | null;
+  /** What the person has to know before they pick it. */
+  warning?: string | undefined;
   group?: string;
   agent?: { id: string; name: string };
   program?: string;
@@ -274,6 +276,7 @@ export function Chooser({
                       {choice.description && (
                         <span className="mt-0.5 block text-[12px] leading-snug text-ink-3">{choice.description}</span>
                       )}
+                      {choice.warning && <span className="mt-0.5 block text-[12px] leading-snug text-wait-ink">{choice.warning}</span>}
                     </span>
                     {chosen && <Check size={15} aria-hidden className="shrink-0 text-ink-2" />}
                   </div>

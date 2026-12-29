@@ -60,7 +60,7 @@ To change the template, open the agent's **Settings**, then **General**, and fin
 
 When you pick a template, its text goes in the box below. You can change the text there before you save it, or you can write your own template from the start. Check it under **Preview** and press **Save**.
 
-Nothing changes until you save. Picking a template can replace text of your own that you did not save yet. If that happens, **Undo** restores your text. The agent uses the new template from its next start. If the agent runs at that time, Catervas offers to restart it.
+Nothing changes until you save. Picking a template can replace text of your own that you did not save yet. If that happens, **Undo** restores your text. The agent uses the new template from its next start. If the agent runs at that time, a line above its pages says that the change waits, and offers **Restart now**.
 
 When a repository has a pull request template of its own, the agent follows that template. At the end, the agent adds anything that your template asks for and the repository's template lacks.
 

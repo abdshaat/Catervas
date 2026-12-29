@@ -200,10 +200,10 @@ describe("a model and an effort for each thread", () => {
     expect(await client.ask(agent.id, session.id, "effort")).toBe("high");
   });
 
-  it("refuses a mode, a choice the harness does not offer and an unknown thread", async () => {
+  it("refuses a choice the harness does not offer and an unknown thread", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
-    await expect(setThreadOption(agent.id, session.id, "mode", "plan")).rejects.toThrow();
+    await expect(setThreadOption(agent.id, session.id, "mode", "enormous")).rejects.toThrow();
     await expect(setThreadOption(agent.id, session.id, "model", "enormous")).rejects.toThrow();
     await expect(setThreadOption(agent.id, "ses_unknown", "model", "large")).rejects.toThrow();
   });

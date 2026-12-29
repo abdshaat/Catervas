@@ -1,3 +1,4 @@
+import { workspaceAgentName } from "@catervas/core";
 import { inDesktopApp } from "./desktopApp";
 
 /**
@@ -21,6 +22,9 @@ export const APP_START_WORDS: typeof START_WORDS = {
   noAnswer: "The app cannot reach Catervas and connects again by itself. If this stays, quit Catervas and open the app again.",
   again: "Try again. If it fails again, quit Catervas and open the app again.",
 };
+
+/** The name that a new agent gets, for the person to read and change before it is made. Empty where it is in no workspace. */
+export const suggestedAgentName = (workspace: string | null, taken: readonly string[]): string => (workspace === null ? "" : workspaceAgentName(workspace, new Set(taken)));
 
 /** The words for the window that shows this page. */
 export const startWords = inDesktopApp() ? APP_START_WORDS : START_WORDS;

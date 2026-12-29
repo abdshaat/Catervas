@@ -23,6 +23,7 @@ export function phoneAgent(agent: AgentView): PhoneAgent {
     jobsOnly: agent.jobsOnly,
     retired: agent.retired?.why ?? null,
     canSteer: agent.canSteer === true,
+    ...(agent.restartWaiting && { restartWaiting: agent.restartWaiting }),
     pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, input, inputCut, warnings, options, askedAt, askedBy }) => ({
       id,
       sessionId,
