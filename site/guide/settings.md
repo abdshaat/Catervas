@@ -70,6 +70,61 @@ Catervas reads the session records that Claude Code keeps on this computer. The 
 
 Catervas measures Claude Code only. It does not count Codex or Gemini tokens. Their threads show **Not measured yet** and are not in the totals.
 
+## Code review
+
+A rule assigns an agent to pull requests into one branch. For example, a rule for `development` covers a pull request from `feature` into `development`. It leaves a pull request from `development` into `main` alone.
+
+Warning: Check the repository and model costs before you add a rule. Each new revision can send code to your model provider and incur charges. This includes drafts and contributions from forks.
+
+1. In **Settings**, select **Code review**.
+2. Choose the workspace and a connected repository.
+3. Enter the exact target branch, such as `development`.
+4. Select a workspace agent.
+5. Check the model provider and model name.
+6. If the project has special review rules, enter them in **Review instructions**.
+7. Choose **This computer** or **GitHub Actions**.
+
+The agent uses a separate review profile. It reads code as text and cannot run commands from the pull request. Reviews do not use the agent’s chat history, connected services or personal subscriptions.
+
+### This computer
+
+Catervas selects this option first. It uses the first available API key for the selected provider in the agent’s Model center. No GitHub Actions runner is necessary.
+
+1. Add an API key to the agent’s Model center.
+2. Check that the GitHub App has **Read and write** for **Checks** and **Pull requests** and **Read** for **Contents**.
+3. Select **Add rule**.
+
+Only the app owner can request new permissions. A repository owner can then approve the new permissions for the installation.
+
+Catervas checks open pull requests each minute. If the computer stops, reviews wait until Catervas restarts. Catervas checks the latest revision of each open pull request. It can miss a pull request that closes while the computer is offline.
+
+### GitHub Actions
+
+GitHub runs reviews even while your computer is offline. GitHub can charge for runner time. The workflow needs its own provider key.
+
+Warning: Keep private information out of the review instructions. Anyone who can read the workflow can read the agent name, model and instructions.
+
+1. Select **Open setup pull request**.
+2. In the repository on GitHub, open **Settings**, then **Secrets and variables**, then **Actions**.
+3. Add the provider key as a repository secret under the name that Catervas shows.
+4. Inspect the workflow in the setup pull request.
+5. Merge the setup pull request into the default branch.
+
+The workflow starts on the next pull request event for the target branch. It reads changes through GitHub and never checks out the proposed code. The workflow runs independently of the workspace. A change to the local agent does not change the workflow.
+
+### Results and removal
+
+The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
+
+A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The reviewer reads the changes and selected context. It does not run tests.
+
+If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.
+
+- For an incomplete local review, correct the problem and select **Retry**.
+- For a failed workflow, correct the problem and rerun the job on GitHub.
+- To stop local reviews, select **Remove** and confirm.
+- To stop GitHub Actions reviews, select **Remove** and merge the removal pull request. If the setup pull request is still open, close it instead.
+
 ## Loops
 
 This section sets how long a loop can continue before it stops and asks you whether to continue. The loop stops after a number of rounds or a number of hours of work, whichever comes first. The limits start at 20 rounds or 2 hours. Each loop that has no limits of its own uses these limits from its next start. [Loops](/guide/loops) explains what a loop is.
