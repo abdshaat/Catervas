@@ -1,4 +1,5 @@
 import {
+  shownTitle,
   AgentSpec,
   isCommandText,
   withAutomaticModel,
@@ -57,7 +58,7 @@ function toSession(row: SessionRow): SessionRecord {
     id: row.id,
     agentId: row.agent_id,
     harnessSessionId: row.harness_session_id,
-    title: row.title,
+    title: shownTitle(row.title),
     epoch: row.epoch,
     createdAt: row.created_at,
     ...(row.last_active_at !== undefined && { lastActiveAt: row.last_active_at ?? row.created_at }),

@@ -1,4 +1,4 @@
-import { NEW_JOB_OPENING } from "@catervas/core";
+import { NEW_JOB_OPENING, NEW_LOOP_OPENING } from "@catervas/core";
 
 /*
  * What the chat says under a reply in which work did not happen. An agent can write "the job is saved" after the tool
@@ -98,7 +98,7 @@ export function notDone(steps: readonly EndedStep[]): string[] {
 const PURPOSES = [
   { opening: NEW_JOB_OPENING, tool: "create_job", words: "No job is saved from this conversation yet." },
   // The words of LoopBook.describe in the daemon.
-  { opening: "The person wants a loop, which they described on your Loops tab", tool: "save_loop", words: "No loop is saved from this conversation yet." },
+  { opening: `${NEW_LOOP_OPENING}, which they described on your Loops tab`, tool: "save_loop", words: "No loop is saved from this conversation yet." },
 ];
 
 /** What to say under the last reply of a conversation whose result is not there, or null when it is, or none is expected. */

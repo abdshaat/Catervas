@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
-import { describeWorkflow, OWNER, sheetExcel, titleWithoutNote, whiteboardSvg, zipStream } from "@catervas/core";
+import { describeWorkflow, OWNER, sheetExcel, shownTitle, whiteboardSvg, zipStream } from "@catervas/core";
 import { turn } from "./asker.js";
 import { designFiles, type ExportDesign } from "./design-system-export.js";
 import { CatervasError } from "./errors.js";
@@ -145,8 +145,7 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
     pages.push({ id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown, versions });
   }
   if (!store.getGroup(groupId)) throw new CatervasError(404, "This workspace was deleted while its export was made.");
-  // A title kept from before 29 December 2026 can hold the note that Catervas adds to a first message.
-  const threads = parts.threads(groupId).map((thread) => ({ ...thread, title: thread.title && (titleWithoutNote(thread.title) || null) }));
+  const threads = parts.threads(groupId);
   const jobs = store
     .listJobs()
     .filter((job) => job.groupId === groupId)
@@ -236,13 +235,16 @@ function uniqueNames(): (name: string) => string {
   };
 }
 
-/** The threads as a list to read: each thread with its state, then its requests with their results. */
+/**
+ * The threads as a list to read: each thread with its state, then its requests with their results. A thread with no
+ * request says nothing about the work, so only their number is there. The copy that Catervas reads back has them all.
+ */
 export function threadsText(threads: readonly ExportThread[]): string {
   const lines: string[] = ["# Threads", ""];
   if (threads.length === 0) lines.push("No threads.");
-  for (const thread of threads) {
-    lines.push(`## ${titleWithoutNote(thread.title ?? "") || "New thread"}`, "", `${thread.agentName}, opened ${new Date(thread.createdAt).toISOString()}, ${thread.settled ? "settled" : "not settled"}.`, "");
-    if (thread.requests.length === 0) lines.push("- No requests.");
+  const told = threads.filter((thread) => thread.requests.length > 0);
+  for (const thread of told) {
+    lines.push(`## ${shownTitle(thread.title) ?? "New thread"}`, "", `${thread.agentName}, opened ${new Date(thread.createdAt).toISOString()}, ${thread.settled ? "settled" : "not settled"}.`, "");
     for (const request of thread.requests) {
       const pulls = request.pullRequests.map((pull) => `${pull.url} (${pull.state})`).join(", ");
       lines.push(`- **${request.words}**: ${request.state}${request.code ? ", changes code" : ""}${pulls ? `, ${pulls}` : ""}`);
@@ -250,6 +252,8 @@ export function threadsText(threads: readonly ExportThread[]): string {
     }
     lines.push("");
   }
+  const others = threads.length - told.length;
+  if (others > 0) lines.push(`${others}${told.length > 0 ? " more" : ""} ${others === 1 ? "thread holds" : "threads hold"} no request.`);
   return lines.join("\n");
 }
 
@@ -272,7 +276,7 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
         "sheets/ holds each sheet as an Excel file, as it was at that moment.",
         "design-systems/ holds a folder for each design system: README.md with its words and values, its styles, code and pictures.",
         "whiteboards/ holds the current diagrams as SVG files. Their editable data is in catervas.json.",
-        "threads.md lists every thread with its requests, their states and results.",
+        "threads.md lists the threads that have requests, with the states and results of those requests.",
         "jobs/ holds the jobs.",
         "files/ holds the pictures and attached files as they are, and people.csv the people of the workspace.",
         "catervas.json is the copy Catervas can read back. manifest.json lists every file with its checksum.",

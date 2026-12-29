@@ -45,7 +45,7 @@ beforeAll(async () => {
   launch = await client.call("POST", "/api/groups", { name: "launch" });
   agent = await client.createAgent({ name: "alice", groupId: launch.id });
   // These tests have no GitHub. Their pull requests count as ones that Catervas can see, but for the test of the others.
-  Object.assign(client.daemon.manager["threadPullRequests"], { canSee: (_agent: string, repo: string) => !repo.startsWith("elsewhere/") });
+  Object.assign(client.daemon.manager["threadPullRequests"], { canSee: (_agent: string, _group: string | null, repo: string) => !repo.startsWith("elsewhere/") });
 });
 
 afterAll(async () => {

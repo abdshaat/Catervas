@@ -63,6 +63,8 @@ describe("hand_to_agent", () => {
     const { sessionId } = await handed();
     await client.ask(bob.id, sessionId, "titled Automatic messaging system");
     expect((await handed()).title).toBe("From ada: Count the chairs");
+    // Only a few handed threads can be open at once, so the next tests need this one settled.
+    await client.call("POST", `/api/agents/${bob.id}/sessions/${sessionId}/settle`, {});
   });
 
   it("refuses to hand work to itself, to an agent that is not there, and on from a handed thread", async () => {

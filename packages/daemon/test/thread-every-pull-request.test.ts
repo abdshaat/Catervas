@@ -245,7 +245,7 @@ class World {
         liveFacts: () => quiet,
         sessionPullRequest: (_agent, id) => this.sessions.get(id)?.remote?.pullRequest ?? null,
         sessionPullRequests: (_agent, id) => pullsOf(this.sessions.get(id)?.remote),
-        canSee: (agent, repo, number) => this.watch.canSee(agent, repo, number),
+        canSee: (agent, repo, number) => this.watch.canSee(agent, "launch", repo, number),
         changed: () => undefined,
         fault: (_agent, _id, key) => void this.faults.push(key),
       },

@@ -1,7 +1,9 @@
 import {
+  cannotSeeMerge,
   CLOSED_BY_AGENT,
   closedByAgent,
   mergedResult,
+  pullRequestNames,
   requestIsOpen,
   stateAfterPullRequests,
   threadState,
@@ -36,6 +38,8 @@ export interface ThreadsHost {
   sessionPullRequest(agentId: string, sessionId: string): { url: string; repo: string; number: number; state: LinkedPullRequest["state"] } | null;
   /** Every pull request that a conversation opened, oldest first. Left out where Catervas does not know them. */
   sessionPullRequests?(agentId: string, sessionId: string): PullRequestMark[];
+  /** Whether Catervas can read a pull request on GitHub. Left out where Catervas does not ask GitHub, and then it can. */
+  canSee?(agentId: string, repo: string, number: number): boolean;
   /** The branch that a conversation pushed last, while it has no pull request, or null. */
   pushedBranch?(agentId: string, sessionId: string): string | null;
   /** A thread's requests or marks changed. */
@@ -63,7 +67,7 @@ export interface ThreadView {
 }
 
 /** A pull request of a thread that belongs to none of its requests. */
-export type OtherPullRequest = Pick<PullRequestMark, "url" | "repo" | "number" | "state">;
+export type OtherPullRequest = Pick<PullRequestMark, "url" | "repo" | "number" | "state"> & Pick<LinkedPullRequest, "unseen">;
 
 /** The longest words of a request, and of its result. */
 const MAX_WORDS = 300;
@@ -82,15 +86,32 @@ export class Threads {
 
   /** The thread's state and requests. */
   view(agentId: string, sessionId: string): ThreadView {
-    const requests = this.store.threadRequests(agentId, sessionId);
+    const requests = this.seen(agentId, this.store.threadRequests(agentId, sessionId));
     const pulls = this.host.sessionPullRequests?.(agentId, sessionId) ?? [];
-    return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests, undefined, undefined, pulls), otherPullRequests: otherPullRequests(requests, pulls) };
+    return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests, undefined, undefined, pulls), otherPullRequests: this.otherPullRequests(agentId, requests, pulls) };
   }
 
+  /** The requests as a person reads them: a pull request that Catervas cannot read any more is not simply "open". */
+  seen(agentId: string, requests: readonly ThreadRequest[]): ThreadRequest[] {
+    return requests.map((request) => ({ ...request, pullRequests: request.pullRequests.map((pull) => this.seenPull(agentId, pull)) }));
+  }
+
+  /** A pull request with the mark `unseen` when Catervas cannot learn what became of it. */
+  seenPull<T extends Pick<LinkedPullRequest, "url" | "state">>(agentId: string, pull: T): T & Pick<LinkedPullRequest, "unseen"> {
+    const named = pull.state === "open" || pull.state === "draft" ? pullRequestIn(pull.url) : null;
+    return named && this.host.canSee?.(agentId, named.repo, named.number) === false ? { ...pull, unseen: true } : pull;
+  }
+
+  /** The thread's pull requests that no request holds, as the dashboard and the agent read them. */
+  otherPullRequests(agentId: string, requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): OtherPullRequest[] {
+    return unlinked(requests, pulls).map(({ url, repo, number, state }) => this.seenPull(agentId, { url, repo, number, state }));
+  }
+
+  /** The state of a thread, from its requests as `seen` gives them. */
   stateOf(
     agentId: string,
     sessionId: string,
-    requests = this.store.threadRequests(agentId, sessionId),
+    requests: readonly ThreadRequest[] = this.seen(agentId, this.store.threadRequests(agentId, sessionId)),
     facts = this.host.liveFacts(agentId, sessionId),
     marks = this.store.threadMarks(agentId, sessionId),
     pulls: readonly PullRequestMark[] = this.host.sessionPullRequests?.(agentId, sessionId) ?? [],
@@ -102,8 +123,10 @@ export class Threads {
       stalled: marks.nudges >= MAX_NUDGES,
       beforeThreads: marks.beforeThreads,
       settledByPerson: marks.personSettledAt > 0,
-      // Only what GitHub itself said: a pull request that Catervas cannot ask about would keep the thread waiting for ever.
-      waitingPullRequests: unlinked(requests, pulls).filter((pull) => pull.confirmed && (pull.state === "open" || pull.state === "draft")),
+      // Only what GitHub itself said: an address that a command printed can belong to anybody.
+      waitingPullRequests: unlinked(requests, pulls)
+        .filter((pull) => pull.confirmed && (pull.state === "open" || pull.state === "draft"))
+        .map((pull) => this.seenPull(agentId, pull)),
       pushedBranch: this.host.pushedBranch?.(agentId, sessionId) ?? null,
     });
   }
@@ -169,7 +192,7 @@ export class Threads {
     return text;
   }
 
-  /** Restore a missing request only from the thread's own branch. A later message still needs an answer. */
+  /** Restore a missing request from the pull requests that the thread opened. A later message still needs an answer. */
   recoverBranch(agentId: string, sessionId: string, pulls: LinkedPullRequest[], openedAt: number): void {
     if (!pulls.length || this.store.threadRequests(agentId, sessionId).length) return;
     const facts = this.host.liveFacts(agentId, sessionId);
@@ -204,7 +227,7 @@ export class Threads {
    * reply would show in the chat as one more message and one more reply.
    */
   answerNote(agentId: string, sessionId: string): string {
-    if (!this.unanswered(agentId, sessionId) || this.store.threadRequests(agentId, sessionId).length === 0) return "";
+    if (!this.unanswered(agentId, sessionId)) return "";
     return "Before you end your reply, record this message: call add_request for each new thing it asks for, reopen_request if it says that a finished request is wrong, or no_new_request if it asks for nothing new, such as \"go on\", \"you may merge\" or \"thanks\". Without one of these the thread stays unsettled. Do not mention this to the person.";
   }
 
@@ -212,6 +235,21 @@ export class Threads {
   private handled(agentId: string, sessionId: string): void {
     const marks = this.store.threadMarks(agentId, sessionId);
     this.store.setThreadMarks(agentId, sessionId, { handledAt: Math.max(this.now(), marks.personAt), nudges: 0 });
+  }
+
+  /**
+   * The agent records a request of the person. The same words again are the same request while it is open: an agent
+   * recorded one request three times, and the thread then waited for "PR 1, PR 1, PR 1".
+   */
+  record(agentId: string, sessionId: string, words: string, code: boolean): { request: ThreadRequest; again: boolean } {
+    const plain = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+    const before = this.store.threadRequests(agentId, sessionId).find((request) => requestIsOpen(request) && plain(request.words) === plain(words));
+    if (!before) return { request: this.add(agentId, sessionId, words, code), again: false };
+    const request = { ...before, code: before.code || code };
+    if (request.code !== before.code) this.store.updateThreadRequest(request);
+    this.handled(agentId, sessionId);
+    this.host.changed(agentId, sessionId);
+    return { request, again: true };
   }
 
   add(agentId: string, sessionId: string, words: string, code: boolean): ThreadRequest {
@@ -385,7 +423,12 @@ export class Threads {
     const now = this.now();
     for (const request of this.store.threadRequests(agentId, sessionId)) {
       if (!requestIsOpen(request)) continue;
-      const note = request.state === "merge" ? "Settled by the person before the merge." : "Settled by the person.";
+      const [shown] = this.seen(agentId, [request]);
+      const unseen = shown!.pullRequests.filter((pull) => pull.unseen);
+      const note =
+        request.state !== "merge" ? "Settled by the person."
+        : cannotSeeMerge(shown!) ? `Settled by the person. Catervas could not see whether ${pullRequestNames(unseen)} ${unseen.length === 1 ? "was" : "were"} merged.`
+        : "Settled by the person before the merge.";
       this.store.updateThreadRequest({ ...request, state: "settled", result: request.result ? `${request.result}\n${note}` : note, endedAt: now });
     }
     const marks = this.store.threadMarks(agentId, sessionId);
@@ -485,11 +528,6 @@ function unlinked(requests: readonly ThreadRequest[], pulls: readonly PullReques
   return pulls.filter((pull) => !requests.some((request) => !closedByAgent(request) && request.pullRequests.some((linked) => samePull(linked.url, pull.url))));
 }
 
-/** The same, as the dashboard and the agent read them. */
-export function otherPullRequests(requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): OtherPullRequest[] {
-  return unlinked(requests, pulls).map(({ url, repo, number, state }) => ({ url, repo, number, state }));
-}
-
 /** The list with the pull requests at these addresses added, each once. Addresses that name no pull request are left out. */
 export function withPullRequests(
   list: readonly LinkedPullRequest[],
@@ -506,9 +544,12 @@ export function withPullRequests(
   return next;
 }
 
+/** What an agent reads of a pull request's state. */
+export const pullStateWords = (pull: Pick<LinkedPullRequest, "state" | "unseen">): string => (pull.unseen ? "not visible to Catervas" : pull.state);
+
 /** The words a tool answers with for one request. */
 export function requestLine(request: ThreadRequest): string {
-  const pulls = request.pullRequests.map((pull) => `PR ${pull.number} ${pull.state}`).join(", ");
+  const pulls = request.pullRequests.map((pull) => `PR ${pull.number} ${pullStateWords(pull)}`).join(", ");
   return `- ${request.id} [${request.state}${request.code ? ", code" : ""}] ${request.words}${pulls === "" ? "" : ` (${pulls})`}${request.result ? ` → ${request.result.split("\n")[0]}` : ""}`;
 }
 

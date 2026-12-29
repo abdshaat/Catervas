@@ -5,6 +5,7 @@ import { Line } from "./FileChanges";
 import { patchLines } from "./pullRequestChangesLogic";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { store } from "./store";
+import { pullState } from "./threadsLogic";
 import { Button } from "./ui";
 
 /**
@@ -19,7 +20,7 @@ const FIRST_FILES = 20;
 
 const count = (n: number) => n.toLocaleString("en-US");
 const files = (n: number) => `${count(n)} ${n === 1 ? "file" : "files"}`;
-const STATE = { draft: "Draft", open: "Open", merged: "Merged", closed: "Closed" };
+const STATE = { draft: "Draft", open: "Open", merged: "Merged", closed: "Closed", unseen: "Not visible to Catervas" };
 
 type Pull = NonNullable<SessionView["pullRequest"]>;
 
@@ -39,10 +40,10 @@ export function ChangesRows({ pulls, branch, openUrl, onOpen }: { pulls: readonl
               onClick={() => onOpen(pull.url)}
               className={`flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left transition-colors ${pull.url === openUrl ? "bg-active" : "hover:bg-hover"}`}
             >
-              <PullRequestSymbol state={pull.state} size={14} />
+              <PullRequestSymbol state={pullState(pull)} size={14} />
               <span className="min-w-0 flex-1 truncate text-ink">
                 {several && `${pull.url.split("/")[4]} `}#{pull.number}
-                <span className="text-ink-3"> · {STATE[pull.state]}</span>
+                <span className="text-ink-3"> · {STATE[pullState(pull)]}</span>
               </span>
               <span className="shrink-0 text-[12px] text-ink-2">See the changes</span>
               <PanelRight size={14} aria-hidden className="shrink-0 text-ink-3" />
@@ -138,6 +139,11 @@ export function PullRequestFiles({ changes }: { changes: PullRequestChanges }) {
   const missing = changes.fileCount - changes.files.length;
   return (
     <>
+      {changes.noDescription !== undefined && (
+        <p className="mb-3 rounded-md bg-wait-soft px-3 py-2 text-wait-ink [overflow-wrap:anywhere]">
+          {changes.noDescription === "" ? "It has no description. Ask the agent to write one." : `Its description is only the name of a file: ${changes.noDescription}. Ask the agent to write the description again.`}
+        </p>
+      )}
       <p className="mb-2 flex flex-wrap items-center gap-x-2 text-ink-2">
         <span>{files(changes.fileCount)} changed</span>
         <Counts added={changes.added} removed={changes.removed} />

@@ -423,7 +423,7 @@ A job that is switched on wakes up at its time, on the clock of the computer tha
 
 First, Catervas checks that the job's agent runs. If the agent is stopped, Catervas starts it. In that case, Catervas stops it again when the run ends, so the agent is as it was before. If the agent is in the middle of a reply to you, the run waits until that reply is finished, for up to an hour.
 
-Catervas then opens a new conversation with the agent, named after the job and the date. It sends the job's steps one at a time. You can open that conversation and read it while the run goes. The conversation has a small clock mark in the agent's conversations menu. After each step the agent reports how it went, and Catervas follows what you chose for that answer.
+Catervas then opens a new conversation with the agent, named after the job, the date and the time. It sends the job's steps one at a time. You can open that conversation and read it while the run goes. The conversation has a small clock mark in the agent's conversations menu. After each step the agent reports how it went, and Catervas follows what you chose for that answer.
 
 When the job reaches a step that asks you, the run stops and waits. The question appears under **Waiting on you**, on **Home** and in the conversation. It shows what the agent reported, and the answers **Approve**, **Reject** and, where the job allows it, **Ask for changes**. **Ask for changes** opens a box where you say what to change, and then the agent does the work again. The run waits for as long as you need.
 

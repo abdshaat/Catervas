@@ -30,6 +30,11 @@ export interface LinkedPullRequest {
   checkedAt: number;
   /** The failed checks already counted as faults, each as "<commit>:<check name>", so that each counts once. */
   failedChecks?: string[];
+  /**
+   * Catervas cannot read it on GitHub, so `state` is only what was last known, and nobody learns of its merge or its
+   * close. Worked out each time somebody looks, and never kept.
+   */
+  unseen?: true;
 }
 
 export interface ThreadRequest {
@@ -86,7 +91,7 @@ export interface ThreadFacts {
   /** The person settled the thread by hand from Waiting on you, and sent no message after it. */
   settledByPerson?: boolean;
   /** Pull requests that the thread opened, that no request holds, and that GitHub says are not merged or closed yet. */
-  waitingPullRequests?: readonly { number: number }[];
+  waitingPullRequests?: readonly { number: number; unseen?: true }[];
   /** The branch that the agent pushed last, while it has no pull request. */
   pushedBranch?: string | null;
 }
@@ -112,6 +117,20 @@ export const closedWords = (request: Pick<ThreadRequest, "state" | "result">): s
 /** Whether a request still counts against its thread. */
 export function requestIsOpen(request: ThreadRequest): boolean {
   return request.state === "open" || request.state === "merge";
+}
+
+const isOpenPull = (pull: LinkedPullRequest): boolean => pull.state === "open" || pull.state === "draft";
+
+/** Whether a request waits only for pull requests that Catervas cannot see, so that no news of a merge can come. */
+export function cannotSeeMerge(request: Pick<ThreadRequest, "state"> & Partial<Pick<ThreadRequest, "pullRequests">>): boolean {
+  const waits = request.state === "merge" ? (request.pullRequests ?? []).filter(isOpenPull) : [];
+  return waits.length > 0 && waits.every((pull) => pull.unseen);
+}
+
+/** "PR 2", "PR 2 and PR 3" or "PR 2, PR 3 and PR 5". */
+export function pullRequestNames(pulls: readonly { number: number }[]): string {
+  const names = pulls.map((pull) => `PR ${pull.number}`);
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /** The words for work that did not end well, as an idle thread's detail says them. */
@@ -152,20 +171,26 @@ export function threadState(facts: ThreadFacts): ThreadState {
   // when the agent recorded no request at all. Requests that the person closed leave nothing to wait for. After a close
   // by the agent the thread still waits, because only GitHub says that a pull request is done with (29 December 2026).
   const later = facts.requests.length === 0 || facts.requests.some((request) => request.state !== "closed" || closedByAgent(request)) ? (facts.waitingPullRequests ?? []) : [];
-  const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => pull.state !== "merged");
-  const names = [...linked, ...later].map((pull) => `PR ${pull.number}`);
+  const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter(isOpenPull);
+  // Several requests can hold the same pull request, which has one merge.
+  const waits = [...new Map(linked.map((pull) => [pull.url.toLowerCase(), pull])).values(), ...later];
+  const names = waits.filter((pull) => !pull.unseen).map((pull) => `PR ${pull.number}`);
+  // One that Catervas cannot see is not waited for: the news of its merge would never come, and only the person knows it.
+  const unseen = waits.filter((pull) => pull.unseen);
+  const cannotSee = unseen.length > 0 ? `Catervas cannot see ${pullRequestNames(unseen)}. Settle the thread when ${unseen.length === 1 ? "it is" : "they are"} merged or closed.` : null;
   const merges = later.length > 0 || facts.requests.some((request) => request.state === "merge");
   const open = facts.requests.filter((request) => request.state === "open");
   const unopened = facts.pushedBranch ? `Branch ${facts.pushedBranch} has no pull request yet.` : null;
   if (open.length > 0 && !facts.unhandledMessage) {
     const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
-    const beside = names.length > 0 ? `${names.join(", ")} ${names.length === 1 ? "waits for its" : "wait for their"} merge.` : null;
-    return idle(trouble ?? beside ?? (pushedOnly ? (unopened ?? "No pull request found yet.") : null));
+    const beside = [names.length > 0 ? `${names.join(", ")} ${names.length === 1 ? "waits for its" : "wait for their"} merge.` : null, cannotSee].filter((each) => each !== null).join(" ");
+    return idle(trouble ?? (beside || null) ?? (pushedOnly ? (unopened ?? "No pull request found yet.") : null));
   }
   // A message with no request yet does not hide the pull request, which waits for the person all the same.
   const unrecorded = facts.unhandledMessage ? "A message has no request yet." : null;
   if (merges && !(unrecorded && (trouble || open.length > 0))) {
-    const words = [names.length > 0 ? `Waiting for the merge of ${names.join(", ")}.` : null, unrecorded].filter((each) => each !== null).join(" ");
+    const words = [names.length > 0 ? `Waiting for the merge of ${names.join(", ")}.` : null, cannotSee, unrecorded].filter((each) => each !== null).join(" ");
+    if (names.length === 0 && cannotSee) return idle(trouble ?? words);
     return { settled: false, reason: "merge", detail: words === "" ? null : words };
   }
   if (facts.requests.length === 0) return idle(trouble ?? ["No request yet.", unopened].filter(Boolean).join(" "));

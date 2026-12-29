@@ -78,7 +78,7 @@ export interface PhoneStep {
 
 /** What a thread came to: what the person asked for in it, and what the agent made. */
 export interface PhoneAbout {
-  requests: { id: string; words: string; state: "open" | "merge" | "settled" | "closed"; result: string | null; pullRequests: { url: string; repo: string; number: number; state: string; title: string | null }[] }[];
+  requests: { id: string; words: string; state: "open" | "merge" | "settled" | "closed"; result: string | null; pullRequests: { url: string; repo: string; number: number; state: string; title: string | null; /** Catervas cannot learn what became of it. */ unseen?: true }[] }[];
   made: ({ kind: "item"; id: string; name: string } | { kind: "file"; groupId: string; id: string; name: string; bytes: number } | { kind: "outside"; name: string; url: string })[];
 }
 

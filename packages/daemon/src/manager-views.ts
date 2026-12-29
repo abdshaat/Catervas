@@ -9,7 +9,7 @@ import {
 } from "@catervas/core";
 import { getAdapter, retiredProgram, retiredProgramWords } from "@catervas/adapters";
 import type { GitHub } from "./github.js";
-import type { AgentUses, AgentView, GroupView, Live, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
+import type { AgentUses, AgentView, GroupView, Live, OpenChatQuestion, PendingPermission, SessionPullRequest, SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
 import type { AgentRecord, SessionRecord, Store } from "./store.js";
 
@@ -31,6 +31,8 @@ export interface ViewsHost {
   jobQuestions(agentId: string): PendingPermission[];
   /** The questions an agent asked inside its chats that wait for the person. */
   chatQuestions(agentId: string): OpenChatQuestion[];
+  /** A pull request of an agent, with a mark when Catervas cannot learn what became of it. */
+  seenPull(agentId: string, pull: SessionPullRequest): SessionPullRequest;
   readonly workspaces: WorkspaceManager;
   /** Whether the agent has the tab Claude Connectors. */
   offersClaudeConnectors(spec: AgentRecord["spec"]): boolean;
@@ -189,7 +191,7 @@ export class ManagerViews {
     const waits = running && current && live !== undefined && waitsOnResult(live, session.id, Date.now());
     const working = writing || waits;
     const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id);
-    const pullRequests = pullsOf(session.remote).map(({ url, number, state }) => ({ url, number, state }));
+    const pullRequests = pullsOf(session.remote).map(({ url, number, state }) => this.host.seenPull(record.spec.id, { url, number, state }));
     const reported = running && current ? live?.threadOptions.get(session.id) : undefined;
     const threadOptions = reported && reported.length > 0 ? reported : undefined;
     const model = (threadOptions ?? record.options).find(option => option.category === "model" || option.id === "model");

@@ -1,4 +1,4 @@
-import { shownPullState } from "./threadsLogic";
+import { pullState, shownPullState, type ShownPullState } from "./threadsLogic";
 import type { SessionView } from "@catervas/daemon";
 
 /**
@@ -12,7 +12,7 @@ export interface StatusMark {
 }
 
 export interface RemoteMark {
-  kind: "pushed" | "draft" | "open" | "merged" | "closed";
+  kind: "pushed" | ShownPullState;
   label: string;
   /** Where the pull request can be read. Null when only a push was made. */
   url: string | null;
@@ -33,11 +33,12 @@ export function statusMark(session: Pick<SessionView, "status"> & { waitingForRe
   }
 }
 
-const PULL_REQUEST: Record<NonNullable<SessionView["pullRequest"]>["state"], string> = {
+const PULL_REQUEST: Record<ShownPullState, string> = {
   draft: "a draft, not yet ready for review",
   open: "open",
   merged: "merged",
   closed: "closed without merging",
+  unseen: "Catervas cannot see it",
 };
 
 export function remoteMark(session: Pick<SessionView, "pushed" | "pullRequest" | "pullRequests">): RemoteMark | null {
@@ -47,15 +48,15 @@ export function remoteMark(session: Pick<SessionView, "pushed" | "pullRequest" |
     const kind = shownPullState(all);
     return {
       kind,
-      label: `${all.length} pull requests: ${all.map((pull) => `#${pull.number} ${PULL_REQUEST[pull.state]}`).join(", ")}`,
-      url: all.filter((pull) => pull.state === kind).at(-1)!.url,
+      label: `${all.length} pull requests: ${all.map((pull) => `#${pull.number} ${PULL_REQUEST[pullState(pull)]}`).join(", ")}`,
+      url: all.filter((pull) => pullState(pull) === kind).at(-1)!.url,
     };
   }
   const pullRequest = session.pullRequest;
   if (pullRequest) {
     return {
-      kind: pullRequest.state,
-      label: `Pull request #${pullRequest.number}: ${PULL_REQUEST[pullRequest.state]}`,
+      kind: pullState(pullRequest),
+      label: `Pull request #${pullRequest.number}: ${PULL_REQUEST[pullState(pullRequest)]}`,
       url: pullRequest.url,
     };
   }

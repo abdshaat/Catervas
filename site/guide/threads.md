@@ -10,6 +10,10 @@ Each conversation with an agent is a **thread**. You ask for what you want in pl
 
 Press **New thread** in the sidebar (a pen on a square), then write to the agent. You can ask for anything: a question, a page, a bug fix or a whole new feature. You can also start a thread from the message box on the workspace's **Home**. A double click on **New thread** starts only one thread.
 
+A thread gets its name from your first words. The agent's program can then give it a shorter name.
+
+If you write nothing in a new thread and go to another place, the thread leaves the lists. It stays in the lists when the message box holds words that you did not send.
+
 You can ask for several things in one thread. You can also add a new request to an old thread at any time, also to a thread that is settled.
 
 ## Requests
@@ -21,7 +25,7 @@ The list shows at the top of the **Progress** panel beside the chat, under **Req
 | Mark | What it means |
 | --- | --- |
 | ○ | Open. The agent works on it, or did not finish it yet. |
-| ◐ | Waiting for merge. The agent finished the work, and its pull request is not merged yet. Words such as "PR 12 open" name the pull request. |
+| ◐ | Waiting for merge. The agent finished the work, and its pull request is not merged yet. Words such as "PR 12 open" name the pull request. The words "PR 12 not visible to Catervas" mean that Catervas cannot learn of its merge. |
 | ✓ | Settled. The request is finished. |
 | ✕ | Closed by you, or closed by the agent. Nobody wants it any more. |
 
@@ -50,6 +54,7 @@ The icon is the same symbol that GitHub uses, and its colour shows the state of 
 | Green | The pull request is open and waits for review. |
 | Purple | Somebody merged the pull request. |
 | Red | Somebody closed the pull request without a merge. |
+| Grey, with the words "not visible to Catervas" | Catervas cannot read the pull request on GitHub. It is possibly merged or closed already. |
 
 If the conversation has several pull requests, the icon beside the count shows one state. It shows green if one pull request is open. Otherwise, it shows grey for a draft, then red for a closed one. It shows purple only when every pull request is merged.
 
@@ -60,7 +65,7 @@ Catervas shows every pull request that the thread opened, in every repository. I
 
 If a pull request is on another branch and no command of the agent opened it, the agent must link it.
 
-If the agent forgot to record a request, Catervas can recover it from the thread's branch. A later message still needs an answer.
+If the agent forgot to record a request, Catervas can recover it from the pull requests that the thread opened. A later message still needs an answer.
 
 ## Requests that change code
 
@@ -71,6 +76,23 @@ Each thread has its own branch on GitHub, named `catervas/` and then the thread'
 An agent can open more pull requests after the merge of the first one settled the request. It can also open a pull request without a recorded request. The panel beside the chat lists such pull requests under **More pull requests of this thread**, or **Pull requests of this thread**. The thread then waits on **Waiting on you**, in **Waiting for merge**, until each of them is merged or closed. A new message of yours does not change this.
 
 If someone closes the pull request without a merge, the request is open again. The thread then shows **Needs you**, because only you can say what happens next. For example, you can ask the agent for a new pull request, or close the request.
+
+### When Catervas cannot see a pull request
+
+Catervas can read a pull request only when GitHub shows it to the GitHub account of the workspace or of the agent. These are the usual reasons why it cannot:
+
+- The repository is not one of the repositories that you chose for the workspace.
+- The workspace has no GitHub account.
+- The account has no access to the repository.
+
+Catervas then does not know if the pull request is merged. So the thread does not wait for the merge. It goes to **Not settled yet**, with words such as "Catervas cannot see PR 12. Settle the thread when it is merged or closed."
+
+To solve this, do one of these steps:
+
+- To let Catervas follow the pull request, choose its repository for the workspace. Catervas then learns of the merge by itself.
+- If the pull request is merged or closed, press **Settle**. The result then says that Catervas could not see the merge.
+
+When GitHub does not answer for a short time, nothing changes. Catervas keeps what it knew last and asks again.
 
 ## When the agent stops too early
 
@@ -85,7 +107,7 @@ Catervas sends "Continue" at most three times in a row while nothing moves forwa
 - **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge, a thread that a restart stopped, and a thread whose last reply ended with a problem that you did not look at yet.
 - **Working**: the agent works on the thread now.
 - **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
-- **Not settled yet**: nothing happens in the thread and nothing needs you. For example, the agent finished and recorded no request, or a request is still open. The thread that waited longest is at the top.
+- **Not settled yet**: nothing happens in the thread. For example, the agent finished and recorded no request, a request is still open, or Catervas cannot see its pull request. The thread that waited longest is at the top.
 
 ### What the pink number counts
 
@@ -113,11 +135,11 @@ These words do not show on a thread that you stopped yourself. They also do not 
 
 ## Closing a request
 
-If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent must not close a request by its own choice. If the agent closed it, the request shows "Closed by the agent", so that you see it. An open pull request of such a request still waits on **Waiting on you**, until it is merged or closed on GitHub. A closed request no longer keeps its thread unsettled.
+If you no longer want something that you asked for, press **Close** beside the open request. Catervas asks you first. Work that runs at that moment goes on, so press **Stop** in the chat if you also want to stop it. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent must not close a request by its own choice. If the agent closed it, the request shows "Closed by the agent", so that you see it. An open pull request of such a request still waits on **Waiting on you**, until it is merged or closed on GitHub. A closed request no longer keeps its thread unsettled.
 
 ## Settling a thread by hand
 
-Sometimes a thread stays on **Waiting on you** when you no longer need it. For example, the work is done somewhere else, or the thread has no request at all. Press **Settle** at the top of the thread's card on **Waiting on you**. The thread then moves to **Settled**.
+Sometimes a thread stays on **Waiting on you** when you no longer need it. For example, the work is done somewhere else, or the thread has no request at all. Press **Settle** at the top of the thread's card on **Waiting on you**. The same button is under **Requests** in the panel beside the chat. The thread then moves to **Settled**.
 
 When you settle a thread, each open request in it gets the result "Settled by the person". A request that waits for the merge of its pull request also settles at once, and Catervas stops waiting for that merge. The links to its pull requests stay. Catervas does not send the agent "Continue" in a settled thread.
 
@@ -131,7 +153,7 @@ The thread stays settled until you write in it again. A new message makes it an 
 
 **Settled**, under **Waiting on you** in the sidebar, lists the settled threads of the workspace. It shows what the agents finished, day by day. The threads are in groups by the day they settled: **Today**, **Yesterday**, and then the date. The newest is at the top.
 
-Each card shows one request at a time. Press **Show more** to see the next request in that card. Press **Previous** to return to the prior request. If the text exceeds the space in the card, scroll inside the card.
+Each card shows one request at a time. If the thread has several requests, press **Show more** to see the next request in that card. Press **Previous** to return to the prior request. If the text exceeds the space in the card, scroll inside the card.
 
 Under each request, **Settled** shows the first line of its result, with its links, such as the merged pull request. A closed request shows "Closed by you" or "Closed by the agent". Press a thread's title to open it and continue.
 
@@ -147,7 +169,7 @@ Both threads show on Waiting on you while they are not settled, so you see the w
 
 ## Jobs and loops
 
-The conversation of each run of a [job](/guide/workspaces#schedule) or a [loop](/guide/loops) is a thread too. Catervas gives it one request, named after the job or the loop. The request settles when the run ends as done. If you stop the run, the request is closed. If the run fails, the request stays open, so that the thread shows on **Waiting on you**.
+The conversation of each run of a [job](/guide/workspaces#schedule) or a [loop](/guide/loops) is a thread too. Its name holds the job, the date and the time of the run, such as "Open pull requests · 29 Dec, 14:05". Catervas gives it one request, named after the job or the loop. The request settles when the run ends as done. If you stop the run, the request is closed. If the run fails, the request stays open, so that the thread shows on **Waiting on you**.
 
 ## The board before threads
 

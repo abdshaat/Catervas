@@ -419,7 +419,7 @@ describe("loops", () => {
     const { sessionId } = await client.call<{ sessionId: string }>("POST", `/api/agents/${agent.id}/loops/describe`, { words: "Do the cards by urgency while there are cards in To do." });
     expect((await client.agent(agent.id)).state).toBe("running");
     const sessions = await client.call<{ id: string; title: string | null }[]>("GET", `/api/agents/${agent.id}/sessions`);
-    expect(sessions.find((each) => each.id === sessionId)?.title).toBe("Writing a loop");
+    expect(sessions.find((each) => each.id === sessionId)?.title).toBe("New loop: Do the cards by urgency while there are cards in To do.");
     await client.waitForEvents(agent.id, (events) => events.some((stored) => stored.sessionId === sessionId && stored.event.type === "turn.end"));
     const [message] = await sent(agent.id, sessionId);
     expect(message).toContain("Do the cards by urgency while there are cards in To do.");

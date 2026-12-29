@@ -1541,8 +1541,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const day = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
     // Each round of a loop in a conversation of its own is named after its round; otherwise every round is in one.
     if (run.progress.loop?.eachRound) return `${run.name}, round ${run.progress.pass} · ${day}`;
-    if (run.progress.loop) return `Loop · ${run.name} · ${day}`;
-    return `${run.name} · ${date.getDate()} ${MONTHS[date.getMonth()]} · ${run.progress.pass}`;
+    // The time tells two runs of one day apart.
+    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+    if (run.progress.loop) return `Loop · ${run.name} · ${day}, ${time}`;
+    return `${run.name} · ${day}, ${time}${run.progress.pass > 1 ? ` · pass ${run.progress.pass}` : ""}`;
   }
 
   /**
