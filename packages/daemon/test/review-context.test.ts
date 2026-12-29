@@ -106,6 +106,15 @@ it("does not spend the excerpt allowance on files already supplied in full", asy
   expect(f.prompts[0]).toContain("src/new12.ts");
 });
 
+it("includes the policy that a new module imports without downloading the whole new file again", async () => {
+  const f = trial();
+  f.files[0] = { filename: source, status: "added", additions: 2, deletions: 0,
+    patch: '@@ -0,0 +1,2 @@\n+import { minimum } from "./limits.js";\n+export const count = minimum - 1;' };
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.requests.some(p => p.startsWith("/contents/src/cart.ts"))).toBe(false);
+  expect(f.prompts[0]).toContain("export const minimum = 1");
+});
+
 it("bounds untrusted content and never follows a reference inside an issue", async () => {
   const f = trial();
   f.pull.body = "Fixes #34\n" + "x".repeat(10000) + "hidden-tail";
@@ -162,4 +171,10 @@ it("uses the same purpose, issue and code excerpts in the generated Actions prog
   await done;
   expect(f.prompts[1]).toContain("Final orders need an item.");
   expect(f.prompts[1]).toEqual(f.prompts[0]);
+});
+
+it("keeps the runner command within GitHub's 21,000 character limit even with long instructions", () => {
+  const workflow = reviewWorkflow({ ...profile, instructions: "界".repeat(2000) });
+  const command = workflow.split("        run: |\n")[1]!.replace(/^ {10}/gm, "");
+  expect(command.length).toBeLessThanOrEqual(21000);
 });
