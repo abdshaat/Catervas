@@ -40,6 +40,18 @@ it("verifies issues and posts one comment per defect on the reviewed commit", as
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
 
+it("preserves comparison operators in a suggested fix without rendering markup or sending mentions", async () => {
+  const f = fixture();
+  const report = { ...finding, cause: "With i > 0 the loop skips the first item.", fix: "Use i >= 0 && i < n. <b>@reviewer</b>" };
+  const answers = [{ findings: [report] }, { decisions: [decision(1)] }];
+  await runReview(profile, 5, f.pull.head.sha, f.api, async () => JSON.stringify(answers.shift()));
+  const body = f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments[0].body;
+  expect(body).toContain("i &gt; 0");
+  expect(body).toContain("i &gt;= 0 &amp;&amp; i &lt; n");
+  expect(body).not.toContain("<b>");
+  expect(body).not.toContain("@reviewer");
+});
+
 it("leaves an existing comment in place after a push but keeps the defect in the check", async () => {
   const first = fixture();
   await runReview(profile, 5, first.pull.head.sha, first.api, first.ask);
@@ -254,15 +266,39 @@ it("rejects substituted claims and invalid votes without a false success", async
 it("requires evidence from a removed line for a deletion-only report", async () => {
   const f = fixture();
   const api = async (path: string, method = "GET", body?: unknown) => {
-    if (path.includes("/files?")) return [{ filename: finding.path, additions: 0, deletions: 1,
-      patch: "@@ -1,2 +1 @@\n const total = 0;\n-return total;" }];
+    if (path.includes("/files?")) return [{ filename: finding.path, additions: 0, deletions: 2,
+      patch: "@@ -1,3 +1 @@\n const total = 0;\n-console.log(total);\n-return total;" }];
     return f.api(path, method, body);
   };
-  const answers = [{ findings: [{ ...finding, line: 0, cause: "The return statement is gone." }] },
-    { decisions: [decision(1, "return total;")] }];
+  const reports = { findings: [{ ...finding, line: -3, cause: "The return statement is gone." }] };
+  const unrelated = [reports, { decisions: [decision(1, "console.log(total);")] }];
+  await expect(runReview(profile, 5, f.pull.head.sha, api, async () =>
+    JSON.stringify(unrelated.shift()))).rejects.toThrow("Invalid verification");
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+  const answers = [reports, { decisions: [decision(1, "return total;")] }];
   await runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify(answers.shift()));
   const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
   expect(review.comments).toEqual([]);
+  expect(review.body).toContain("original line 3");
   expect(review.body).toContain("The return statement is gone.");
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
+});
+
+it("anchors a complete, unique quote on an adjacent added line but refuses ambiguous quotes", async () => {
+  const source = "for (let i=1; i<n; i++)";
+  for (const repeated of [false, true]) {
+    const f = fixture();
+    const api = async (path: string, method = "GET", body?: unknown) => {
+      if (path.includes("/files?")) return [{ filename: finding.path, additions: 3, deletions: 0,
+        patch: "@@ -10,0 +11,3 @@\n+" + source + "\n+   total += values[i];\n+" + (repeated ? source : "return total;") }];
+      return f.api(path, method, body);
+    };
+    const answers = [{ findings: [finding] }, { decisions: [decision(1, source)] }];
+    const review = runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify(answers.shift()));
+    if (repeated) await expect(review).rejects.toThrow("Invalid verification");
+    else {
+      await review;
+      expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments[0].line).toBe(11);
+    }
+  }
 });

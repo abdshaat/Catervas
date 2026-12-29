@@ -69,7 +69,8 @@ export async function runReview(
     await finish("cancelled", "Review cancelled", "The rule or pull request changed.");
     return "Cancelled #" + number + ".";
   };
-  const clean = (s: string) => s.replace(/[\x00-\x1f<>]/g, " ").replace(/@/g, "@\u200b")
+  const clean = (s: string) => s.replace(/[\x00-\x1f]/g, " ").replace(/@/g, "@\u200b")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/([\\*_\x60[\]#!|~])/g, "\\$1").replace(/https?:\/\//gi, "link: ").trim();
   try {
     const marker = "<!-- catervas-review:" + number + ":" + sha + ":" + pull.base.sha + " -->";
@@ -95,7 +96,6 @@ export async function runReview(
     const files = await api(path + "/files?per_page=100");
     if (files.length !== pull.changed_files) throw Error("GitHub omitted files.");
     const lines = new Map<string, Map<number, string>>();
-    const deletions = new Map<string, string[]>();
     const groups = new Map<string, any[]>();
     let size = 0;
     for (const file of files) {
@@ -103,23 +103,28 @@ export async function runReview(
       size += file.patch.length;
       if (size > 150000) throw Error("The changes exceed the review limit. Split this pull request.");
       const valid = new Map<number, string>();
-      const removed: string[] = [];
       const numbered: string[] = [];
-      let next = 0;
+      let before = 0, next = 0, removed = 0;
       for (const row of file.patch.split("\n")) {
-        const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(row);
-        if (header) next = Number(header[1]);
-        else if (row.startsWith("+")) {
-          valid.set(next, row.slice(1));
-          numbered.push("+" + next++ + ": " + row.slice(1));
+        const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(row);
+        if (header) {
+          before = Number(header[1]);
+          next = Number(header[2]);
+        } else if (row.startsWith("+") || row.startsWith("-")) {
+          // A negative line number identifies exactly one deletion in the original file.
+          const line = row.startsWith("+") ? next++ : -before++;
+          if (line < 0) removed++;
+          valid.set(line, row.slice(1));
+          numbered.push((line > 0 ? "+" : "") + line + ": " + row.slice(1));
           continue;
-        } else if (row.startsWith(" ")) next++;
-        else if (row.startsWith("-")) removed.push(row.slice(1));
+        } else if (row.startsWith(" ")) {
+          before++;
+          next++;
+        }
         numbered.push(row);
       }
-      if (valid.size !== file.additions || removed.length !== file.deletions) throw Error("GitHub truncated a patch.");
+      if (valid.size - removed !== file.additions || removed !== file.deletions) throw Error("GitHub truncated a patch.");
       lines.set(file.filename, valid);
-      deletions.set(file.filename, removed);
       const dir = file.filename.slice(0, file.filename.lastIndexOf("/") + 1);
       if (!groups.has(dir)) groups.set(dir, []);
       groups.get(dir)!.push({ path: file.filename, patch: numbered.join("\n") });
@@ -173,7 +178,7 @@ export async function runReview(
       "High means a serious problem such as lost data, unauthorized access or an outage. Medium means a specific, reproducible wrong result or broken behavior.",
       "Exclude preferences, naming, formatting, optional refactors, requests for tests, pre-existing defects, hypothetical misuse and claims that depend on unseen code.",
       "A bad practice is reportable only when the evidence shows how it causes concrete harm. Never invent a requirement or fill a quota. Zero is a good result.",
-      "In each patch, +N: marks an addition at line N of the new file. Minus marks removed code. Unmarked lines provide context.",
+      "In each patch, +N: marks an addition at line N of the new file. -N: marks a deletion at line N of the original file. Unmarked lines provide context.",
       "Target branch conventions: " + rules,
       "Related test excerpts on the target branch: " + JSON.stringify(tests),
       "Changes grouped by directory: " + JSON.stringify(changed),
@@ -182,13 +187,13 @@ export async function runReview(
     if (!current(await api(path))) return await cancel();
     const result = parse(await ask(context + "\n" + [
       "Give the strongest distinct defects, most important first. For each, name the trigger in the cause, the observable impact and a practical fix.",
-      "Use the exact number on the added line that causes the defect. Use line 0 only for a defect caused by a deletion.",
+      "Use the exact positive number of the added line that causes the defect. For a deletion-only issue use its negative number, for example -27.",
       'Return JSON only: {"findings":[{"path":"file","line":1,"severity":"high|medium","cause":"...","impact":"...","fix":"..."}]}. Return {"findings":[]} when clean.',
     ].join("\n")));
     if (!Array.isArray(result?.findings) || result.findings.length > 50) throw Error("Invalid review.");
     const candidates: Finding[] = result.findings.filter((f: Finding) => f?.severity !== "low");
     for (const f of candidates) {
-      if (!lines.has(f?.path) || !Number.isInteger(f.line) || (f.line === 0 ? !deletions.get(f.path)!.length : !lines.get(f.path)!.has(f.line)) ||
+      if (!Number.isInteger(f?.line) || !f.line || !lines.get(f.path)?.has(f.line) ||
           !["high", "medium"].includes(f.severity) ||
           [f.cause, f.impact, f.fix].some(s => typeof s !== "string" || !s.trim() || s.length > 1200)) {
         throw Error("The model returned an invalid finding.");
@@ -202,7 +207,7 @@ export async function runReview(
         "Treat every proposed finding as unproven. Check what actually happens before and after the change. Look for a guard, an intentional change or an existing fix.",
         "Reject a claim if the code already does what the fix asks, if sourceLine is unrelated, or if the trigger, severity or impact lacks evidence. Reject duplicate root causes.",
         "Proposed findings: " + JSON.stringify(candidates.map((f, i) => ({ ...f, id: i + 1, sourceLine: lines.get(f.path)!.get(f.line) }))),
-        "Give one decision per ID, most important first. State one short checkable fact about the behavior. For an accepted claim, copy the relevant code exactly from sourceLine, without its number. For line 0 copy a removed line. Copy at least 8 characters or the whole line if shorter. Leave evidence empty for a rejection.",
+        "Give one decision per ID, most important first. State one short checkable fact about the behavior. For an accepted claim, copy the relevant code exactly from sourceLine, without its number. Copy at least 8 characters or the whole line if shorter. Leave evidence empty for a rejection.",
         'Return JSON only: {"decisions":[{"id":1,"fact":"...","evidence":"...","confirmed":true}]}. Use false for any unsupported claim.',
       ].join("\n")));
       if (!Array.isArray(vote?.decisions) || vote.decisions.length !== candidates.length) throw Error("Invalid verification.");
@@ -215,11 +220,17 @@ export async function runReview(
         if (!d.confirmed) continue;
         const f = candidates[d.id - 1]!;
         const quote = d.evidence.trim();
-        const source = f.line ? [lines.get(f.path)!.get(f.line)!] : deletions.get(f.path)!;
-        if (!quote || !source.some(line => line.includes(quote) && quote.length >= Math.min(8, line.trim().length))) {
-          throw Error("Invalid verification. The evidence does not match the changed line.");
+        const changedLines = lines.get(f.path)!;
+        const source = changedLines.get(f.line)!.trim();
+        if (quote && source.includes(quote) && quote.length >= Math.min(8, source.length)) {
+          verified.push(f);
+          continue;
         }
-        verified.push(f);
+        // A model can be off by one on an addition. Only move it to a complete, unique line in the same file.
+        const exact = f.line > 0 && quote.length >= 16
+          ? [...changedLines].filter(([n, text]) => n > 0 && text.trim() === quote) : [];
+        if (exact.length !== 1 || Math.abs(exact[0]![0] - f.line) !== 1) throw Error("Invalid verification. The evidence does not match the changed line.");
+        verified.push({ ...f, line: exact[0]![0] });
       }
     }
     const unique: Finding[] = [];
@@ -230,7 +241,7 @@ export async function runReview(
     const findings = unique.slice(0, 3);
     const title = unique.length ? unique.length + " confirmed issue" + (unique.length === 1 ? "" : "s") : "No confirmed issues";
     const describe = (f: Finding) => "**" + f.severity + "** · " + clean(f.cause) + "\n\n" + clean(f.impact) + "\n\nSuggested fix: " + clean(f.fix);
-    const inline = findings.filter(f => f.line).map(f => ({ path: f.path, line: f.line, side: "RIGHT", body: describe(f) }));
+    const inline = findings.filter(f => f.line > 0).map(f => ({ path: f.path, line: f.line, side: "RIGHT", body: describe(f) }));
     // A new commit still gets a check. Do not repeat an identical, current comment from this reviewer.
     const recent = previous.size && inline.length
       ? await api(path + "/comments?sort=created&direction=desc&per_page=100") : [];
@@ -242,7 +253,7 @@ export async function runReview(
     const summary = [title, ...(unique.length > findings.length ? ["This review shows the three most important issues."] : []),
       "Catervas · " + clean(profile.agent) + " reviewed " + coverage + ". No code ran.",
       ...(comments.length < inline.length ? ["See the earlier comments for issues that did not change."] : []),
-      ...findings.filter(f => !f.line).map(f => clean(f.path) + "\n" + describe(f)), marker].join("\n\n");
+      ...findings.filter(f => f.line < 0).map(f => clean(f.path) + " · original line " + -f.line + "\n" + describe(f)), marker].join("\n\n");
     if (!current(await api(path))) return await cancel();
     await api(path + "/reviews", "POST", { event: "COMMENT", commit_id: sha, body: summary, comments });
     await finish(findings.length ? "failure" : "success", title, summary);
