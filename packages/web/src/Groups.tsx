@@ -81,9 +81,9 @@ export function Groups({
   alwaysBack?: boolean;
 }) {
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0];
-  // Running agents with a change they have not picked up yet, such as a
+  // Running agents with a change that waits until the person restarts them, such as a
   // skill that was just added to their group.
-  const waiting = agents.filter((agent) => agent.state === "running" && agent.restartWaiting !== undefined);
+  const waiting = agents.filter((agent) => agent.state === "running" && agent.restartWaiting?.itself === false);
   if (group && !alwaysBack) {
     return (
       <Workspace

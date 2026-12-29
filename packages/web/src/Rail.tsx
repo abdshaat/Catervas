@@ -258,7 +258,7 @@ export function NewAgent({
 
   // Put the keyboard inside the list of choices as soon as it opens.
   useEffect(() => {
-    if (open && !asking) menu.current?.querySelector<HTMLElement>("button, select, label")?.focus();
+    if (open && !asking) menu.current?.querySelector<HTMLElement>("button, input")?.focus();
   }, [open, asking]);
 
   const toggle = () => {

@@ -1893,7 +1893,8 @@ class Store {
       selected?.live || selected?.resumable ? selected.id : await this.newSession(agentId, selected?.id);
     if (!target) return null;
     // A mode that is on its way goes first. When it does not arrive, the person decides again.
-    if ((await this.modeChanges.get(chatDraftKey(agentId, target))) === false) return null;
+    const changing = this.modeChanges.get(chatDraftKey(agentId, target));
+    if (changing && !(await changing)) return null;
     // The files went ahead on their own; the message names them by the ids their uploads were given.
     const uploads = attachments.flatMap((each) => (each.id === null ? [] : [each.id]));
     const say = async (id: string) => {
