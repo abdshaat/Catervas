@@ -22,8 +22,21 @@ export interface PullRequestMark {
   confirmed?: true;
 }
 
+/** A branch that a push made on GitHub and that has no pull request yet. */
+export interface PushedBranch {
+  /** "owner/name", as GitHub writes it. */
+  repo: string;
+  name: string;
+  /** The page on GitHub that opens a pull request for it. */
+  url: string;
+  /** When GitHub was last asked whether it has one, or when it was pushed. */
+  checkedAt: number;
+}
+
 export interface SessionRemote {
   pushed: boolean;
+  /** The newest pushed branch without a pull request. */
+  branch?: PushedBranch;
   /** The newest pull request. */
   pullRequest: PullRequestMark | null;
   /** The ones opened before it, oldest first. Records from before 25 December 2026 kept only the newest. */
@@ -68,7 +81,9 @@ export function withPull(before: SessionRemote | null, mark: PullRequestMark): S
   if (before && !known && pulls.length > MOST_KEPT && pulls[0] === mark) return before;
   pulls.splice(0, pulls.length - MOST_KEPT);
   const newest = pulls.pop()!;
-  return { pushed: true, pullRequest: newest, ...(pulls.length > 0 && { earlier: pulls }) };
+  // A new pull request in the repository of the pushed branch is the one of that branch.
+  const branch = before?.branch && (known || before.branch.repo.toLowerCase() !== mark.repo.toLowerCase()) ? before.branch : undefined;
+  return { pushed: true, ...(branch && { branch }), pullRequest: newest, ...(pulls.length > 0 && { earlier: pulls }) };
 }
 
 /** What one command the agent started would do, as far as the marks care. */
@@ -248,6 +263,23 @@ export function pullRequestsIn(output: unknown): NamedPull[] {
   return found;
 }
 
+const NEW_BRANCH = /Create a pull request for '([^'\s]{1,250})' on GitHub by visiting:[^\S\n]*\r?\n(?:remote:)?\s*(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/new\/\S{1,750})/g;
+
+/** The branch that a push made on GitHub, which then names the page that opens a pull request for it. The last one of several. */
+export function pushedBranchIn(output: unknown, at: number): PushedBranch | null {
+  const found = textsIn(output).flatMap((text) => [...text.slice(-MOST_READ).matchAll(NEW_BRANCH)]).at(-1);
+  return found ? { name: found[1]!, url: found[2]!, repo: found[3]!, checkedAt: at } : null;
+}
+
+/** The marks after a push, whose answer names a new branch or tells that the known one is deleted. */
+function withBranch(before: SessionRemote, output: unknown, at: number): SessionRemote {
+  const branch = pushedBranchIn(output, at);
+  if (branch) return { ...before, branch };
+  const { branch: known, ...rest } = before;
+  const gone = known && textsIn(output).some((text) => text.split("\n").some((line) => line.includes("[deleted]") && line.trim().endsWith(` ${known.name}`)));
+  return gone ? rest : before;
+}
+
 /** The first pull request named in a text, if it names one. */
 export function pullRequestIn(output: unknown): { url: string; repo: string; number: number } | null {
   const first = pullRequestsIn(output)[0];
@@ -275,7 +307,8 @@ export function afterCommand(
   output: unknown,
   at: number = Date.now(),
 ): SessionRemote | null {
-  const next = command.pushes && ok && !before?.pushed ? { ...before, pushed: true, pullRequest: before?.pullRequest ?? null } : before;
+  const pushed = command.pushes && ok && !before?.pushed ? { ...before, pushed: true, pullRequest: before?.pullRequest ?? null } : before;
+  const next = command.pushes && ok && pushed ? withBranch(pushed, output, at) : pushed;
   // A refused "gh pr create" still names the pull request when the branch already has one.
   return command.opens ? withOpened(next, pullRequestsIn(output), command.draft && ok, at) : next;
 }

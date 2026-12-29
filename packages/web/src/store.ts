@@ -64,6 +64,7 @@ import type {
   SignInAttempt,
   SkillCatalogEntry,
   ProjectFileView,
+  PullRequestChanges,
   SkillContents,
   SkillInfo,
   ChatKeyView,
@@ -3956,6 +3957,11 @@ class Store {
     return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
   }
 
+  /** What a pull request of a thread changes, as GitHub has it now. Fails with the reason in words. */
+  pullRequestChanges(agentId: string, sessionId: string, url: string): Promise<PullRequestChanges> {
+    return call<PullRequestChanges>("GET", `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/pull-request?url=${encodeURIComponent(url)}`);
+  }
+
   downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {
     return this.saveAnswer(`${projectFileAddress(agentId, sessionId, path)}&download`, "File", "downloadProjectFile");
   }
@@ -4104,6 +4110,11 @@ class Store {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
       return { error: (error as Error).message };
     }
+  }
+
+  /** Put one of the workspace's repositories where the agent works, while nothing is there. */
+  async putRepository(agentId: string, fullName: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/agents/${agentId}/project-repository`, { fullName }));
   }
 
   async clone(agentId: string, fullName: string): Promise<void> {

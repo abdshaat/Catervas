@@ -99,7 +99,7 @@ import { CallCheck } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
 import { fewAtOnce } from "./asker.js";
-import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
+import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, stateFrom, withPull, type PullRequestMark, type PushedBranch } from "./remote.js";
 import { RepositoryFolders } from "./repository-folders.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
@@ -165,7 +165,9 @@ import type { ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { runMayUse } from "./run-tools.js";
-import type { PullRequestChanges } from "./pull-request-changes.js";
+import { githubLines, type GitHubFacts } from "./github-note.js";
+import { COPY_LIMIT_MS, COPY_SCRIPT, ProjectRepositories } from "./project-repository.js";
+import { readPullRequestChanges, type PullRequestChanges } from "./pull-request-changes.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
@@ -689,6 +691,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         liveState: (agentId) => this.liveState(agentId),
         uses: (spec) => this.uses(spec),
         repositories: (agentId) => this.repositories(agentId),
+        projectRepository: (agentId) => this.projectRepositories.view(agentId),
         jobQuestions: (agentId) => this.jobQuestions(agentId),
         chatQuestions: (agentId) => this.chatQuestions(agentId),
         offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
@@ -808,6 +811,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       sessionPullRequests: (agentId, sessionId) => pullsOf(this.store.getSession(agentId, sessionId)?.remote),
+      pushedBranch: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.branch?.name ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
       prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, [], "openRequests"),
@@ -1026,6 +1030,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return sessions.map((session) => this.views.sessionView(record, session, fromRuns.get(session.id) ?? null, fromCatervas, choices.get(session.id) ?? {}));
   }
 
+  /** The repository that Catervas puts into the empty project folder of an agent (project-repository.ts). */
+  private readonly projectRepositories = new ProjectRepositories({
+    chosen: (agentId) => {
+      const record = this.store.getAgent(agentId);
+      return (record && this.uses(record.spec).github?.repositories) ?? [];
+    },
+    folder: (agentId) => agentPaths(agentId, this.catervasHome).workspace,
+    copy: (agentId, fullName, into) => this.copyIntoProject(agentId, fullName, into),
+    changed: (agentId) => {
+      if (!this.detaching && this.store.getAgent(agentId)) this.changed(agentId);
+    },
+  });
+
   /** When the pull requests of each agent's threads are looked at again. */
   private readonly pullRequestsAt = new Map<string, number>();
 
@@ -1043,6 +1060,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (until < now) void this.refreshPullRequest(agentId, session.id, pull.url);
         else next = Math.min(next, until + 1);
       }
+      const branch = session.remote?.branch;
+      if (!branch) continue;
+      if (branch.checkedAt + PULL_REQUEST_FRESH_MS < now) void this.findPullRequestOf(agentId, session.id, branch);
+      else next = Math.min(next, branch.checkedAt + PULL_REQUEST_FRESH_MS + 1);
     }
     this.pullRequestsAt.set(agentId, next);
   }
@@ -1080,6 +1101,37 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.changed(agentId);
         this.tellThreads(agentId, sessionId);
       }
+    }).finally(() => this.pullRequestChecks.delete(key));
+    this.pullRequestChecks.set(key, check);
+    return check;
+  }
+
+  /** Ask GitHub whether somebody opened a pull request for the branch that a conversation pushed, and link it. */
+  private findPullRequestOf(agentId: string, sessionId: string, branch: PushedBranch): Promise<void> {
+    const key = `${agentId} ${sessionId} ${branch.url}`;
+    const running = this.pullRequestChecks.get(key);
+    if (running) return running;
+    const check = this.pullRequestTurn(async () => {
+      const record = this.store.getAgent(agentId);
+      const account = record ? this.uses(record.spec).github : null;
+      if (this.detaching || !account || !mayAsk(account.repositories, branch.repo)) return;
+      const head = encodeURIComponent(`${branch.repo.split("/")[0]}:${branch.name}`);
+      const answer = await this.github.apiGet(account.accountId, `/repos/${branch.repo}/pulls?state=all&per_page=1&head=${head}`).catch(() => null);
+      const remote = this.store.getSession(agentId, sessionId)?.remote;
+      // The conversation may have been deleted, or its branch have got a pull request, meanwhile.
+      if (!remote?.branch || remote.branch.url !== branch.url) return;
+      const found = answer?.status === 200 && Array.isArray(answer.body) ? answer.body[0] : undefined;
+      if (typeof found?.html_url !== "string" || typeof found.number !== "number") {
+        return this.store.setSessionRemote(agentId, sessionId, { ...remote, branch: { ...remote.branch, checkedAt: Date.now() } });
+      }
+      const openedAt = Date.parse(found.created_at);
+      const state = stateFrom(found);
+      this.store.setSessionRemote(agentId, sessionId, withPull(remote, {
+        url: found.html_url, repo: branch.repo, number: found.number, state, checkedAt: Date.now(), confirmed: true, ...(Number.isFinite(openedAt) && { openedAt }),
+      }));
+      this.threads.linkFromSession(agentId, sessionId, found.html_url, state);
+      this.changed(agentId);
+      this.tellThreads(agentId, sessionId);
     }).finally(() => this.pullRequestChecks.delete(key));
     this.pullRequestChecks.set(key, check);
     return check;
@@ -1527,13 +1579,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private runNoteFor(spec: AgentSpec, sessionId: string, groupId: string, step: string): string {
     const agentId = spec.id;
+    const github = this.gitHubFacts(spec);
     if (this.context.contextJobOfRun(groupId, this.store.runSession(agentId, sessionId)?.runId) !== null) return "";
     return runNote({
       project: this.context.byName(groupId, "project", "project")?.text ?? "",
       memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
       home: this.runtime(spec).view(spec).home,
       lessons: lessonLines(noteLessons(this.context, groupId), step, LESSON_LIMITS.run),
+      ...(github.account !== null && { github: [...githubLines(github), this.projectRepositories.line(agentId)].filter(Boolean) }),
     });
+  }
+
+  /** What GitHub gives an agent now: the account that git and gh act as, and the repositories that the person chose. */
+  private gitHubFacts(spec: AgentSpec): GitHubFacts {
+    const { github } = this.uses(spec);
+    const account = github && this.github.accounts().find((each) => each.id === github.accountId);
+    return { account: account?.login ?? null, repositories: account ? github!.repositories : null, inWorkspace: Boolean(spec.group) };
+  }
+
+  /**
+   * What an agent in no workspace is told of GitHub with a message: nothing while it is as the thread knows it, which
+   * is from the note of the agent's start for a new thread without an account.
+   */
+  private looseGitHubNote(spec: AgentSpec, told: string | undefined): { note: string; github: string } {
+    const facts = this.gitHubFacts(spec);
+    const github = githubLines(facts).join("\n");
+    const known = told === undefined ? facts.account === null : told === github;
+    return { note: known ? "" : github, github };
   }
 
   /** The note for a message of a thread, from what the thread was told before. `request` is what the person wrote. */
@@ -1545,17 +1617,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Ignore read times and other threads. Retain only the current identifiers, never old rules.
     const stamp = {
       groupId, guides: JSON.stringify(guidesTold(pages)),
+      github: githubLines(this.gitHubFacts(spec)).join("\n"), place: this.projectRepositories.line(spec.id),
       project: versions("project"), memory: versions("memory"), codemap: versions("codemap"), workflows: versions("workflow"),
     };
     if (!previous || previous.groupId !== groupId) {
       const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
       const note = workspaceNote({
         ...sources, knowledge: () => pages, request,
+        github: () => [stamp.github, stamp.place].filter(Boolean),
         projectContext: () => this.projectContext(spec, groupId, request),
       }, reader);
       return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
     }
     const changes: string[] = [];
+    if (stamp.github !== previous.github) changes.push("- Your GitHub account or repositories changed since your last message. The next lines hold now, in place of what you were told before.", stamp.github);
+    if (stamp.place !== previous.place && stamp.place !== "") changes.push(stamp.place);
     if (stamp.guides !== previous.guides) changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
     const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
     if (changed.length) {
@@ -1571,9 +1647,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The note that tells an agent it runs under Catervas, written from its setup as it is now. */
   private briefingFor(spec: AgentSpec, view: { home: string; workspace: string }): string {
     const uses = this.uses(spec);
-    const account = uses.github
-      ? this.github.accounts().find((each) => each.id === uses.github!.accountId)
-      : undefined;
     return briefing({
       name: spec.name,
       home: view.home,
@@ -1581,8 +1654,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       container: spec.runtime.type === "docker",
       ports: spec.ports && { start: spec.ports.start, end: spec.ports.start + spec.ports.count - 1 },
       group: uses.group?.name ?? null,
-      github: account?.login ?? null,
-      repositories: account ? (uses.github?.repositories ?? null) : null,
+      github: this.gitHubFacts(spec).account,
       program: spec.harness.id,
       formerConnections: formerConnections(spec, uses.group),
       // Only an agent in a workspace has pages and spreadsheets to write.
@@ -3735,10 +3807,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         `token=$(printf '%s\\n' "$answer" | sed -n 's/^password=//p')`,
         'if [ -n "$token" ]; then',
         ...exports,
-        // Refused, the helper says why, such as a repository the workspace did not connect. gh by itself would only
-        // say to run "gh auth login", which sends the agent the wrong way.
         "else",
-        `  printf '%s\\n' "$answer" | grep '^Catervas:' >&2`,
+        // Refused, the helper says why, such as a repository the workspace did not connect. gh by itself would add "run
+        // gh auth login", which sends the agent the wrong way. So it runs only for what needs no sign-in, or when the
+        // agent signed it in by itself.
+        `  refused=$(printf '%s\\n' "$answer" | grep '^Catervas:')`,
+        "  open=",
+        '  case "$1 $2" in " "|version*|help*|completion*|config*|alias*|"auth login"|"auth logout") open=1 ;; esac',
+        '  for arg in "$@"; do case "$arg" in --help|-h|--version) open=1 ;; esac; done',
+        `  if [ -n "$refused" ] && [ -z "$open" ] && ! "$real" auth token --hostname ${quote(host)} >/dev/null 2>&1; then`,
+        `    printf '%s\\n' "$refused" >&2`,
+        "    exit 1",
+        "  fi",
         "fi",
         'exec "$real" "$@"',
         "",
@@ -3848,12 +3928,37 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.changed(agentId);
   }
 
-  chooseProjectRepository(agentId: string, _fullName: string): AgentView {
+  /** Put one of the workspace's repositories into the empty project folder of an agent, because the person chose it. */
+  chooseProjectRepository(agentId: string, fullName: string): AgentView {
+    this.projectRepositories.choose(agentId, fullName, this.record(agentId).spec.name);
     return this.get(agentId);
   }
 
-  async pullRequestChanges(_agentId: string, _sessionId: string, url: string): Promise<PullRequestChanges> {
-    return { url, repo: "", number: 0, title: "", state: "open", branch: "", into: "", added: 0, removed: 0, fileCount: 0, files: [] };
+  /** Copy a repository into the empty project folder, as the agent (project-repository.ts). */
+  private copyIntoProject(agentId: string, fullName: string, into: string): Promise<{ code: number | null; output: string; timedOut?: boolean }> {
+    const { spec } = this.record(agentId);
+    this.proxySecret(agentId);
+    this.writeGitIdentity(spec);
+    return this.runtime(spec).run(spec, "sh", ["-c", COPY_SCRIPT, "catervas", `${this.cloneUrl}/${fullName}.git`, into], {
+      cwd: agentPaths(agentId, this.catervasHome).workspace,
+      env: this.agentEnv(spec),
+      timeoutMs: COPY_LIMIT_MS,
+      outputLimit: 4_000,
+    });
+  }
+
+  /** What a pull request of a thread changes, as GitHub has it now. Only the thread's own ones can be asked for. */
+  async pullRequestChanges(agentId: string, sessionId: string, url: string): Promise<PullRequestChanges> {
+    const { spec } = this.record(agentId);
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+    const pulls = [...pullsOf(session.remote), ...this.store.threadRequests(agentId, sessionId).flatMap((request) => request.pullRequests)];
+    const pull = pulls.find((each) => samePull(each.url, url));
+    if (!pull) throw new CatervasError(404, "This thread has no such pull request.");
+    const { github } = this.uses(spec);
+    if (!github) throw new CatervasError(409, "Connect a GitHub account first, so that Catervas can read the pull request.");
+    if (!mayAsk(github.repositories, pull.repo)) throw new CatervasError(409, `${pull.repo} is not one of the repositories connected to this workspace, so Catervas does not read it.`);
+    return readPullRequestChanges((route) => this.github.apiGet(github.accountId, route), pull);
   }
 
   /** The secret an agent presents to the daemon to prove a request is its own. */
@@ -3899,6 +4004,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       conversation: conversation ?? null,
       thread: this.currentConversation(agentId, conversation),
       projectContext: () => this.projectContext(spec, groupId),
+      github: () => [...githubLines(this.gitHubFacts(spec)), this.projectRepositories.line(agentId)].filter(Boolean),
       guideReads: this.contextSession(agentId, this.currentConversation(agentId, conversation) ?? "").guides,
       inRun: conversation !== undefined && this.store.runSession(agentId, conversation) !== null,
       // propose_context_change: a thread with a code request, or a plain one whose newest message asks to remember something.
@@ -5721,6 +5827,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.live.get(agentId)?.busy.has(sessionId)) {
       throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
     }
+    // Before the attached files, which are saved in the project folder: a folder that holds a file gets no repository.
+    await this.projectRepositories.beforeMessage(agentId);
     const files = this.uploads.claim(agentId, uploads);
     let sent = await this.withFiles(record.spec, text, files);
     const first = !this.store.hasUserMessage(agentId, sessionId);
@@ -5741,6 +5849,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         sent = withWorkspaceNote(sent, [current.note, answer].filter((each) => each.trim() !== "").join("\n\n"));
         stamp = current.stamp;
       }
+    } else if (!record.spec.group && takesWorkspaceNote(text)) {
+      const { note, github } = this.looseGitHubNote(record.spec, delivery.stamp?.github);
+      sent = withWorkspaceNote(sent, note);
+      stamp = { github };
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     await this.checkModel(record, session);

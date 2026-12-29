@@ -72,7 +72,7 @@ describe("the line about the repository of a new agent, above the message box", 
     words(renderToStaticMarkup(createElement(ProjectRepositoryLine, { agent: { id: "a", name: "Ada", ...(projectRepository && { projectRepository }) } as AgentView })));
 
   it("says what comes, what went wrong, and which one the person can choose", () => {
-    expect(line({ state: "next", fullName: "me/site" })).toContain("Ada gets a copy of me/site with your first message");
+    expect(line({ state: "next", fullName: "me/site" })).toContain("Ada gets a copy of me/site with your next message");
     expect(line({ state: "copying", fullName: "me/site" })).toContain("Copying me/site");
     expect(line({ state: "failed", fullName: "me/site", reason: "Repository not found." })).toMatch(/could not copy me\/site.*Repository not found\..*Try again/);
     expect(line({ state: "choose", fullNames: ["me/site", "me/docs"] })).toMatch(/Which repository does Ada work on\?.*me\/site.*me\/docs/);

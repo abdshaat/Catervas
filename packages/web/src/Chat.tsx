@@ -14,6 +14,8 @@ import { FileChanges } from "./FileChanges";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
+import { ProjectRepositoryLine } from "./ProjectRepository";
+import { PullRequestView } from "./PullRequestChanges";
 import { outputText, subagentsOf, type Subagent } from "./subagents";
 import { conversationPulls, threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
@@ -92,8 +94,22 @@ export function Chat({
   const [threadOf, setThreadOf] = useState<{ key: string; id: string } | null>(null);
   const conversationKey = `${agent.id}:${sessionId ?? ""}`;
   const thread = !embedded && threadOf?.key === conversationKey ? (subagentById.get(threadOf.id) ?? null) : null;
-  const openThread = useCallback((id: string) => setThreadOf({ key: conversationKey, id }), [conversationKey]);
-  const closeThread = useCallback(() => setThreadOf(null), []);
+  // The pull request whose changes are open there instead. The place beside the chat holds one of the two.
+  const [changesOf, setChangesOf] = useState<{ key: string; url: string } | null>(null);
+  const openedChanges = !embedded && thread === null && changesOf?.key === conversationKey ? changesOf.url : null;
+  const openThread = useCallback((id: string) => {
+    setChangesOf(null);
+    setThreadOf({ key: conversationKey, id });
+  }, [conversationKey]);
+  const openChanges = (url: string) => {
+    setThreadOf(null);
+    setChangesOf({ key: conversationKey, url });
+  };
+  const closeThread = useCallback(() => {
+    setThreadOf(null);
+    setChangesOf(null);
+  }, []);
+  const beside = thread !== null || openedChanges !== null;
   const panelShown = showPanel && panel.open;
   // A subagent that starts while the person watches opens the panel on a wide screen, and the Progress button counts
   // those at work (owner, 16 December 2026: subagents show in Progress, not in the chat).
@@ -116,7 +132,7 @@ export function Chat({
   useEffect(() => {
     const opened = panel.open && !panelWasOpen.current;
     panelWasOpen.current = panel.open;
-    if (opened && typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1536px)").matches) setThreadOf(null);
+    if (opened && typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1536px)").matches) closeThread();
   }, [panel.open]);
   // The bar above the chat shows a Progress button that opens the panel again, once there is something for it.
   useEffect(() => {
@@ -302,6 +318,11 @@ export function Chat({
     store.messageShown();
   }, [askedHere, firstPartComing]);
 
+  // On a narrower screen the panel covers the chat, so it closes for what takes its place.
+  const makeRoom = () => {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1280px)").matches) choosePanel(false);
+  };
+
   return (
     <div className="relative flex min-h-0 flex-1">
     <div
@@ -448,6 +469,7 @@ export function Chat({
               )}
             </p>
           )}
+          {!needsModel && agent.retired === undefined && <ProjectRepositoryLine agent={agent} />}
           {!needsModel && agent.retired === undefined && !(agent.jobsOnly && sessionId === null) && <Composer
             agent={agent}
             session={session ?? null}
@@ -482,11 +504,16 @@ export function Chat({
           />
         </div>
       )}
+      {openedChanges !== null && sessionId !== null && (
+        <div className="absolute inset-0 z-20 flex bg-surface xl:static xl:z-auto xl:min-w-0 xl:flex-1">
+          <PullRequestView key={openedChanges} agentId={agent.id} sessionId={sessionId} url={openedChanges} busy={transcript.busy} onClose={closeThread} />
+        </div>
+      )}
       {panelShown && (
         // Beside the chat on a wide screen; over it, from the right, on a narrower one.
-        // While a subagent's thread is open the panel steps aside, so that the chat and the thread each have half the
+        // While a subagent's thread or a pull request's changes are open the panel steps aside, so that the chat and the thread each have half the
         // width; only a very wide screen keeps all three.
-        <div className={`absolute inset-y-0 right-0 z-20 shadow-pop xl:static xl:shadow-none ${thread !== null ? "max-2xl:hidden" : ""}`}>
+        <div className={`absolute inset-y-0 right-0 z-20 shadow-pop xl:static xl:shadow-none ${beside ? "max-2xl:hidden" : ""}`}>
           <ChatPanel
             agent={agent}
             items={transcript.items}
@@ -495,11 +522,17 @@ export function Chat({
             overview={overview}
             subagents={subagents}
             thread={requestThread}
+            pulls={pulls}
+            branch={session?.branch}
+            openChanges={openedChanges}
+            onOpenChanges={(url) => {
+              openChanges(url);
+              makeRoom();
+            }}
             openSubagent={thread?.id ?? null}
             onOpenSubagent={(id) => {
               openThread(id);
-              // On a narrower screen the panel covers the chat, so it closes for the thread that takes its place.
-              if (typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1280px)").matches) choosePanel(false);
+              makeRoom();
             }}
             onClose={() => choosePanel(false)}
           />

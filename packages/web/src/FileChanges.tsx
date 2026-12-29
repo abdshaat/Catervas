@@ -154,7 +154,8 @@ const LINE = {
   same: { sign: " ", look: "", ink: "" },
 };
 
-function Line({ line: { kind, text }, whole }: { line: ChangedLine; whole: boolean }) {
+/** One line of a change, also in the view of a pull request. */
+export function Line({ line: { kind, text }, whole }: { line: ChangedLine; whole: boolean }) {
   if (kind === "skip") {
     const lines = Number(text);
     return (

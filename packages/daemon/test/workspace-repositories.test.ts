@@ -248,7 +248,6 @@ describe("choosing a workspace's repositories", () => {
     expect(await runGh(agent, project, ["api", "user"])).toMatchObject({ output: "token=", code: 0 });
   });
 
-
   it("keeps an agent's own GitHub account free of the workspace's choice", async () => {
     // An agent with an account of its own only runs jobs here, because the workspace's agent is made after it.
     const account = await signInAs("chooser");
