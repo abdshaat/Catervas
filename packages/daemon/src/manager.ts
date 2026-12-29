@@ -165,6 +165,7 @@ import type { ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { runMayUse } from "./run-tools.js";
+import type { PullRequestChanges } from "./pull-request-changes.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
@@ -3845,6 +3846,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw new CatervasError(502, `The repository could not be copied. ${reason}`);
     }
     return this.changed(agentId);
+  }
+
+  chooseProjectRepository(agentId: string, _fullName: string): AgentView {
+    return this.get(agentId);
+  }
+
+  async pullRequestChanges(_agentId: string, _sessionId: string, url: string): Promise<PullRequestChanges> {
+    return { url, repo: "", number: 0, title: "", state: "open", branch: "", into: "", added: 0, removed: 0, fileCount: 0, files: [] };
   }
 
   /** The secret an agent presents to the daemon to prove a request is its own. */

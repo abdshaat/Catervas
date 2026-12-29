@@ -148,6 +148,7 @@ const AddEcosystemBody = z.object({
   id: z.string(),
   skills: z.array(z.string()).max(100),
 });
+const PullRequestQuery = z.object({ url: z.string().max(500) });
 const CloneBody = z.object({ fullName: z.string() });
 const DiscordBody = z.object({ token: z.string().min(1) });
 const DiscordOwnerBody = z.object({ ownerId: z.string().min(1).max(100) });
@@ -647,6 +648,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>("/api/agents/:id/repositories", async (request, reply) => {
     const body = CloneBody.parse(request.body);
     return reply.code(201).send(await manager.cloneRepository(request.params.id, body.fullName));
+  });
+
+  // Put one of the workspace's repositories into the empty project folder of an agent. The agent's view says how it goes.
+  routes.post<{ Params: Params }>("/api/agents/:id/project-repository", async (request, reply) => {
+    const body = CloneBody.parse(request.body);
+    return reply.code(202).send(manager.chooseProjectRepository(request.params.id, body.fullName));
   });
 
   // Called by git inside an agent, which proves itself with the agent's own secret.
@@ -1454,6 +1461,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       .header("Content-Disposition", downloadDisposition(file.name))
       .header("X-Content-Type-Options", "nosniff")
       .send(Buffer.from(file.bytes));
+  });
+
+  // What a pull request of a thread changes, read from GitHub at this moment.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/pull-request", async (request, reply) => {
+    const { url } = PullRequestQuery.parse(request.query);
+    reply.header("Cache-Control", "no-store");
+    return manager.pullRequestChanges(request.params.id, request.params.session!, url);
   });
 
   // Live updates. A reader says which agent it wants. If it gives the last

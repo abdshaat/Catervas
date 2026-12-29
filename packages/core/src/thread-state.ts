@@ -87,6 +87,8 @@ export interface ThreadFacts {
   settledByPerson?: boolean;
   /** Pull requests that the thread opened, that no request holds, and that GitHub says are not merged or closed yet. */
   waitingPullRequests?: readonly { number: number }[];
+  /** The branch that the agent pushed last, while it has no pull request. */
+  pushedBranch?: string | null;
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */

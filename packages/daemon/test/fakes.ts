@@ -1,7 +1,9 @@
 import zlib from "node:zlib";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import type { DiscordServer, SurfaceFactory, SurfaceHandlers } from "../src/index.js";
 
 /** A stand-in for GitHub: the code-confirmation sign-in and the few account details Catervas reads. */
@@ -127,6 +129,23 @@ export class FakeGitHub {
     });
   }
 
+  /** What a pull request says of itself besides its state, and the files that it changes, by "owner/name#number". */
+  private readonly changes = new Map<string, { about: Record<string, unknown>; files: Record<string, unknown>[] }>();
+
+  /** Say which files a pull request changes, as GitHub lists them. */
+  setChanges(repo: string, number: number, about: Record<string, unknown>, files: Record<string, unknown>[]): void {
+    this.changes.set(`${repo}#${number}`, { about: { ...about, changed_files: files.length }, files });
+  }
+
+  /** The pull request of a branch, by "owner/name:branch", for the question that names one branch. */
+  readonly branchPulls = new Map<string, Record<string, unknown>>();
+
+  /** The folders of bare repositories, which "GitHub" hands to git over plain HTTP, by "owner/name". */
+  readonly bareRepositories = new Map<string, string>();
+  /** How many copies of a repository git began, and how long "GitHub" waits before it answers each question of git. */
+  gitCopies = 0;
+  gitDelayMs = 0;
+
   /** Comments on pull requests, as GitHub lists them, by repository. */
   private readonly comments = new Map<string, Record<string, unknown>[]>();
 
@@ -178,6 +197,16 @@ export class FakeGitHub {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(data));
     };
+    const git = /^\/([^/]+\/[^/]+)\.git\/([\w./-]+)$/.exec(request.url?.split("?")[0] ?? "");
+    if (git) {
+      const folder = this.bareRepositories.get(git[1]!);
+      if (git[2] === "info/refs") this.gitCopies += 1;
+      await new Promise((resolve) => setTimeout(resolve, this.gitDelayMs));
+      const file = folder && !git[2]!.includes("..") ? path.join(folder, git[2]!) : null;
+      if (!file || !fs.existsSync(file)) return json({ message: "Not Found" }, 404);
+      response.writeHead(200, { "content-type": "text/plain" });
+      return response.end(fs.readFileSync(file));
+    }
     // A renewed sign-in carries a number after the login, as "ghu_name.3".
     const login = request.headers.authorization?.replace(/^Bearer gh[ou]_/, "").replace(/\.\d+$/, "");
     if (login && this.expired.has(login)) return json({ message: "Bad credentials", status: "401" }, 401);
@@ -228,7 +257,22 @@ export class FakeGitHub {
     if (pull) {
       const state = this.pulls.get(`${pull[1]}#${pull[2]}`);
       if (!login) return json({}, 401);
-      return state ? json(state) : json({ message: "Not Found" }, 404);
+      const { about } = this.changes.get(`${pull[1]}#${pull[2]}`) ?? {};
+      return state ? json({ ...about, ...state }) : json({ message: "Not Found" }, 404);
+    }
+    const files = /^\/repos\/(.+)\/pulls\/(\d+)\/files$/.exec(request.url?.split("?")[0] ?? "");
+    if (files) {
+      if (!login) return json({}, 401);
+      const query = new URL(request.url!, this.origin).searchParams;
+      const [size, page] = [Number(query.get("per_page") ?? 30), Number(query.get("page") ?? 1)];
+      const known = this.changes.get(`${files[1]}#${files[2]}`);
+      return known ? json(known.files.slice((page - 1) * size, page * size)) : json({ message: "Not Found" }, 404);
+    }
+    const ofBranch = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(request.url?.split("?")[0] ?? "");
+    const head = ofBranch && new URL(request.url!, this.origin).searchParams.get("head");
+    if (ofBranch && head) {
+      const found = this.branchPulls.get(`${ofBranch[1]}:${head.split(":")[1]}`);
+      return json(found ? [found] : []);
     }
     const repo = /^\/repos\/([^/]+\/[^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
     if (repo) {
