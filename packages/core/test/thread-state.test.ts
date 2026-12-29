@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergedResult, stateAfterPullRequests, threadState, type LinkedPullRequest, type ThreadFacts, type ThreadRequest } from "../src/thread-state.js";
+import { CLOSED_BY_AGENT, mergedResult, stateAfterPullRequests, threadState, type LinkedPullRequest, type ThreadFacts, type ThreadRequest } from "../src/thread-state.js";
 
 const pull = (number: number, state: LinkedPullRequest["state"]): LinkedPullRequest => ({
   url: `https://github.com/catervas/site/pull/${number}`,
@@ -83,6 +83,31 @@ describe("threadState", () => {
     expect(threadState({ ...quiet, requests: [request()], lastEnd: "error" })).toMatchObject({ detail: "The last reply ended in an error." });
     expect(threadState({ ...quiet, requests: [request()], lastEnd: "limit" })).toMatchObject({ detail: "The last reply stopped at the model's usage limit." });
     expect(threadState({ ...quiet, requests: [request({ code: true })] })).toMatchObject({ detail: "No pull request found yet." });
+  });
+
+  it("waits for the merge of an open pull request, also when a message has no request yet", () => {
+    const waitingPullRequests = [{ number: 4 }];
+    const waits = (detail: string) => ({ settled: false, reason: "merge", detail });
+    // The agent recorded nothing at all, and opened a pull request.
+    expect(threadState({ ...quiet, unhandledMessage: true, waitingPullRequests })).toEqual(waits("Waiting for the merge of PR 4. A message has no request yet."));
+    expect(threadState({ ...quiet, waitingPullRequests })).toEqual(waits("Waiting for the merge of PR 4."));
+    // The request waits for its merge, and the person wrote again.
+    const merge = request({ code: true, state: "merge", pullRequests: [pull(5, "open")] });
+    expect(threadState({ ...quiet, requests: [merge], unhandledMessage: true })).toEqual(waits("Waiting for the merge of PR 5. A message has no request yet."));
+    expect(threadState({ ...quiet, requests: [request({ state: "settled" })], unhandledMessage: true, waitingPullRequests })).toMatchObject({ reason: "merge" });
+    // Work that is left comes first, and the pull request is named beside it.
+    expect(threadState({ ...quiet, requests: [request()], waitingPullRequests })).toEqual({ settled: false, reason: "idle", detail: "PR 4 waits for its merge." });
+    // A reply that failed is what the person has to look at.
+    expect(threadState({ ...quiet, unhandledMessage: true, waitingPullRequests, lastEnd: "error" })).toMatchObject({ reason: "idle", failed: true });
+  });
+
+  it("waits for the merge after the agent closed the request, and not after the person did", () => {
+    const waitingPullRequests = [{ number: 4 }];
+    const closed = (result: string | null) => request({ code: true, state: "closed", result });
+    expect(threadState({ ...quiet, requests: [closed(CLOSED_BY_AGENT)], waitingPullRequests })).toMatchObject({ settled: false, reason: "merge" });
+    expect(threadState({ ...quiet, requests: [closed(`${CLOSED_BY_AGENT}\nBuilt it.`)], waitingPullRequests })).toMatchObject({ settled: false, reason: "merge" });
+    expect(threadState({ ...quiet, requests: [closed("Built it.")], waitingPullRequests })).toEqual({ settled: true });
+    expect(threadState({ ...quiet, requests: [closed(CLOSED_BY_AGENT)] })).toEqual({ settled: true });
   });
 
   it("puts a code request whose pull requests all closed without a merge on Needs you", () => {
