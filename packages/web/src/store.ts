@@ -67,6 +67,7 @@ import type {
   SkillCatalogEntry,
   MissingFile,
   ProjectFileView,
+  PullRequestChanges,
   SkillContents,
   SkillInfo,
   ChatKeyView,
@@ -4197,6 +4198,11 @@ class Store {
     return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
   }
 
+  /** What a pull request of a thread changes, as GitHub has it now. Fails with the reason in words. */
+  pullRequestChanges(agentId: string, sessionId: string, url: string): Promise<PullRequestChanges> {
+    return call<PullRequestChanges>("GET", `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/pull-request?url=${encodeURIComponent(url)}`);
+  }
+
   /** What a file holds that the agent asks to write, or why there is nothing to compare with. */
   readAskedFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView | MissingFile> {
     return call<ProjectFileView | MissingFile>("GET", `${projectFileAddress(agentId, sessionId, path)}&asked`);
@@ -4345,6 +4351,11 @@ class Store {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
       return { error: (error as Error).message };
     }
+  }
+
+  /** Put one of the workspace's repositories where the agent works, while nothing is there. */
+  async putRepository(agentId: string, fullName: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/agents/${agentId}/project-repository`, { fullName }));
   }
 
   async clone(agentId: string, fullName: string): Promise<void> {

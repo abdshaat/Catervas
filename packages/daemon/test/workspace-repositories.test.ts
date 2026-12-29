@@ -199,21 +199,13 @@ describe("choosing a workspace's repositories", () => {
     expect(await gitSignInFor(agent, "older-space/billing")).toContain("username=older-space");
   });
 
-  it("tells the agent which repositories it works on, from its next start", async () => {
-    const { space, agent } = await workspaceAs("told-space");
-    await connect(space.id, ["told-space/billing", "told-space/docs"]);
-    await client.call("POST", `/api/agents/${agent.id}/restart`);
-    const prompt = await client.ask(agent.id, (await client.newSession(agent.id)).id, "system-prompt");
-    expect(prompt).toContain("The person connected these repositories for you to work on: told-space/billing, told-space/docs.");
-  });
-
   it("signs in gh only inside a connected repository", async () => {
     const { space, agent } = await workspaceAs("gh-space");
     await connect(space.id, ["gh-space/billing"]);
 
     expect(await ghSignInIn(agent, checkoutOf(agent, "gh-space/billing"))).toBe("token=gho_gh-space");
-    expect(await ghSignInIn(agent, checkoutOf(agent, "gh-space/docs"))).toBe("token=");
-    expect(await ghSignInIn(agent, agentPaths(agent.id, home).workspace)).toBe("token=");
+    expect(await ghSignInIn(agent, checkoutOf(agent, "gh-space/docs"))).toBe("");
+    expect(await ghSignInIn(agent, agentPaths(agent.id, home).workspace)).toBe("");
   });
 
   it("signs in gh for the repository named in the command, inside a checkout or not", async () => {
@@ -222,20 +214,38 @@ describe("choosing a workspace's repositories", () => {
     const project = agentPaths(agent.id, home).workspace;
     // An agent's first move is often to clone with gh, in its project folder, which is no checkout.
     expect(await ghSignInIn(agent, project, ["repo", "clone", "gh-named/billing"])).toBe("token=gho_gh-named");
-    expect(await ghSignInIn(agent, project, ["repo", "clone", "gh-named/docs"])).toBe("token=");
+    expect(await ghSignInIn(agent, project, ["repo", "clone", "gh-named/docs"])).toBe("");
     expect(await ghSignInIn(agent, project, ["issue", "list", "-R", "gh-named/billing"])).toBe("token=gho_gh-named");
     expect(await ghSignInIn(agent, project, ["issue", "list", "--repo=https://github.com/gh-named/billing"])).toBe("token=gho_gh-named");
     expect(await ghSignInIn(agent, project, ["pr", "list", "--repo", "github.com/gh-named/billing"])).toBe("token=gho_gh-named");
     // The repository named wins over the checkout gh runs in.
-    expect(await ghSignInIn(agent, checkoutOf(agent, "gh-named/billing"), ["pr", "list", "-R", "gh-named/docs"])).toBe("token=");
+    expect(await ghSignInIn(agent, checkoutOf(agent, "gh-named/billing"), ["pr", "list", "-R", "gh-named/docs"])).toBe("");
     expect(await ghSignInIn(agent, checkoutOf(agent, "gh-named/docs"), ["pr", "list", "-R", "gh-named/billing"])).toBe("token=gho_gh-named");
     // With no repository named and no checkout, gh has no sign-in.
-    expect(await ghSignInIn(agent, project, ["api", "user"])).toBe("token=");
-    // Refused, gh says why, rather than only gh's own "run gh auth login".
-    expect(await runGh(agent, project, ["repo", "clone", "gh-named/docs"])).toEqual({
-      output: "token=",
-      errors: "Catervas: gh-named/docs is not one of the repositories connected to this workspace. Ask the person to connect it in Catervas.",
+    expect(await ghSignInIn(agent, project, ["api", "user"])).toBe("");
+  });
+
+  it("says one thing when it refuses gh a sign-in, and never lets gh add its own 'run gh auth login'", async () => {
+    const { space, agent } = await workspaceAs("gh-refused");
+    await connect(space.id, ["gh-refused/billing"]);
+    const project = agentPaths(agent.id, home).workspace;
+    expect(await runGh(agent, project, ["repo", "clone", "gh-refused/docs"])).toEqual({
+      output: "",
+      errors: "Catervas: gh-refused/docs is not one of the repositories connected to this workspace. Ask the person to connect it in Catervas.",
+      code: 1,
     });
+    // With no repository in the command, the answer says how to name one.
+    const nameless = await runGh(agent, project, ["pr", "list"]);
+    expect(nameless).toMatchObject({ output: "", code: 1 });
+    expect(nameless.errors).toMatch(/^Catervas: .*connected to it: gh-refused\/billing\. .*name it with --repo\.$/);
+    expect((await runGh(agent, project, ["auth", "status"])).errors).toBe(nameless.errors);
+    // What needs no sign-in goes on, such as the version and the help.
+    for (const args of [["--version"], ["version"], ["help", "pr"], ["pr", "create", "--help"]]) {
+      expect(await runGh(agent, project, args)).toEqual({ output: "token=", errors: "", code: 0 });
+    }
+    // An agent that signed gh in by itself keeps that sign-in.
+    fs.writeFileSync(path.join(agentPaths(agent.id, home).home, "own-gh-login"), "");
+    expect(await runGh(agent, project, ["api", "user"])).toMatchObject({ output: "token=", code: 0 });
   });
 
   it("keeps an agent's own GitHub account free of the workspace's choice", async () => {

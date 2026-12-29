@@ -1,4 +1,5 @@
 import { pullsOf } from "./remote.js";
+import type { ProjectRepository } from "./project-repository.js";
 import { MODEL_CHECK, modelPause } from "./thread-model.js";
 import {
   agentPaths,
@@ -25,6 +26,8 @@ export interface ViewsHost {
   uses(spec: AgentRecord["spec"]): AgentUses;
   /** The folders in an agent's project folder that are git repositories. */
   repositories(agentId: string): string[];
+  /** What the chat says about the repository of an agent whose project folder is empty. */
+  projectRepository(agentId: string): ProjectRepository | undefined;
   /** The questions a job's run is waiting on a person for. */
   jobQuestions(agentId: string): PendingPermission[];
   /** The questions an agent asked inside its chats that wait for the person. */
@@ -106,6 +109,7 @@ export class ManagerViews {
     const { spec } = record;
     const used = this.host.uses(spec);
     const left = retiredProgram(spec.harness.id);
+    const projectRepository = this.host.projectRepository(spec.id);
     const restartWaiting = this.host.restartWaiting(record, activity === "idle");
     return {
       id: spec.id,
@@ -131,6 +135,7 @@ export class ManagerViews {
         : null,
       githubInherited: used.github?.inherited === true,
       repositories: this.host.repositories(spec.id),
+      ...(projectRepository && { projectRepository }),
       workspacePath: agentPaths(spec.id, this.catervasHome).workspace,
       prTemplate: spec.prTemplate,
       setup: running && live ? live.signInMethods.filter((method) => method.terminal) : [],
@@ -200,6 +205,7 @@ export class ManagerViews {
       pushed: session.remote?.pushed === true,
       pullRequest: pullRequests.at(-1) ?? null,
       ...(pullRequests.length > 1 && { pullRequests }),
+      ...(session.remote?.branch && { branch: { name: session.remote.branch.name, url: session.remote.branch.url } }),
       id: session.id,
       title: session.title,
       live: running && current,

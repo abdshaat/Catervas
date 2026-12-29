@@ -739,6 +739,8 @@ export interface WorkspaceCaller {
   /** The workspace's threads that are not settled, for the overview. Left out where the host keeps no threads. */
   unsettledThreads?: () => OverviewThread[];
   projectContext?: () => ProjectContext;
+  /** What GitHub gives the agent now, as lines for the overview. */
+  github?: () => string[];
   guideReads?: Map<string, number>;
 }
 
@@ -1416,7 +1418,7 @@ export async function registerWorkspaceMcp(
                 : name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
-              ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, () => notices.readGoal(caller), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
+              ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, () => notices.readGoal(caller), caller.unsettledThreads), projectContext: caller.projectContext, ...(caller.github && { github: caller.github }) }, caller)
               : await counted(() => callTool(items, files, caller, name, args, designSystem));
       if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
         const read = result as Args;

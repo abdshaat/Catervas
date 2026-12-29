@@ -3,6 +3,7 @@ import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod,
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
+import type { ProjectRepository } from "./project-repository.js";
 import type { RemoteCommands, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
 import type { WaitingMessageView } from "./waiting-messages.js";
@@ -143,6 +144,8 @@ export interface AgentView {
   githubInherited: boolean;
   /** The repositories in its workspace. */
   repositories: string[];
+  /** Set while its project folder is empty and the person chose repositories for its workspace: the chat says what comes. */
+  projectRepository?: ProjectRepository;
   /** The folder on this machine where the files it works on are kept. */
   workspacePath: string;
   /**
@@ -256,6 +259,8 @@ export interface SessionView {
   pullRequest: { url: string; number: number; state: PullRequestState } | null;
   /** Every pull request the agent opened from it, oldest first. Left out when there are fewer than two. */
   pullRequests?: { url: string; number: number; state: PullRequestState }[];
+  /** The branch the agent pushed last, while it has no pull request, with the page on GitHub that opens one. */
+  branch?: { name: string; url: string };
   /** The job whose run opened this conversation, or null for one the person opened. */
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
