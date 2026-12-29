@@ -216,7 +216,7 @@ describe("the repository of a workspace and an agent with an empty project folde
     expect(savedFiles(agent)).toHaveLength(1);
   });
 
-  it("delivers a message to an agent that was restarted while the repository was on its way", async () => {
+  it("ends the copy when the agent is restarted, and makes it again for the message sent after that", async () => {
     // The thread began before the workspace had a repository, so its program can pick it up after a restart.
     github.setRepositories("again", [{ fullName: "again/site", private: false }]);
     onGitHub("again/site");
@@ -228,15 +228,19 @@ describe("the repository of a workspace and an agent with an empty project folde
     await client.call("PATCH", `/api/groups/${space.id}`, { githubAccountId: account.id });
     await client.call("PUT", `/api/groups/${space.id}/repositories`, { repositories: ["again/site"] });
 
-    const before = (await client.events(agent.id)).length;
     const release = holdCopies();
     const sent = refusalOf(agent, session.id, { text: "workspace" });
     await copyBegan();
     await client.call("POST", `/api/agents/${agent.id}/restart`);
+    // As every message sent while an agent starts again: the person keeps it in the box.
+    expect(await sent).toEqual({ status: 409, message: "The agent is not running. Start it first." });
+    expect(filesOf(agent)).toEqual([]);
+    expect(await stateOf(agent)).toEqual({ state: "failed", fullName: "again/site", reason: `${agent.name} stopped before the copy was complete.` });
     release();
-    expect(await sent).toBeNull();
-    const events = await client.waitForEvents(agent.id, (all) => all.slice(before).some(({ event }) => event.type === "turn.end"));
-    expect(JSON.stringify(events.slice(before))).toContain("again/site is in your project folder");
+
+    expect(await client.ask(agent.id, session.id, "workspace")).toContain("again/site is in your project folder");
+    expect(await client.ask(agent.id, session.id, "recall")).toContain("blue");
+    expect(await stateOf(agent)).toBeUndefined();
   });
 
   it("refuses a message in plain words when the agent stopped while the repository was on its way, and keeps its file", async () => {
@@ -250,6 +254,7 @@ describe("the repository of a workspace and an agent with an empty project folde
     release();
     expect(await sent).toEqual({ status: 409, message: "The agent is not running. Start it first." });
     expect(savedFiles(agent)).toEqual([]);
+    expect(await stateOf(agent)).toMatchObject({ state: "failed", reason: `${agent.name} stopped before the copy was complete.` });
     // A stopped agent refuses at once, and starts no copy.
     fs.rmSync(folderOf(agent), { recursive: true });
     fs.mkdirSync(folderOf(agent));
