@@ -42,7 +42,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | Tool | What it does |
 | --- | --- |
-| `list_code_reviews` | Lists the connected repositories, available agents and rules in this workspace. Give a repository to see its branches. |
+| `list_code_reviews` | Lists the connected repositories, available agents and rules in this workspace. Give a repository to check its branches and GitHub App permissions for local review. |
 | `save_code_review` | Assigns one agent to one repository and target branch. Local review is the default. GitHub Actions opens a pull request for the workflow. |
 
 ### Documents, sheets, whiteboards and design systems

@@ -100,6 +100,8 @@ Catervas selects this option first. It uses the first available API key for the 
 
 Only the app owner can request new permissions. A repository owner can then approve the new permissions for the installation.
 
+Each GitHub account or organization has a separate installation. Approval for one account does not change the others. An agent can check each installation before it adds a rule.
+
 Catervas checks open pull requests each minute. If the computer stops, reviews wait until Catervas restarts. Catervas checks the latest revision of each open pull request. It can miss a pull request that closes while the computer is offline.
 
 ### GitHub Actions

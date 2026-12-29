@@ -103,6 +103,7 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
   const reviews: string[] = [];
   const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path, method = "GET", body: any) => {
     if (path.startsWith("/user/installations")) return { installations: [
+      { account: { login: "another-owner" }, permissions: { checks: "write", pull_requests: "write", contents: "write" } },
       { account: { login: "catervas-agent" }, permissions: { checks, pull_requests: "write", contents: "read" } },
     ] };
     expect(path.startsWith("/repos/" + rule.repository + "/")).toBe(true);
@@ -110,6 +111,7 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
       if (path.endsWith("/reviews")) reviews.push(body.commit_id);
       return { id: 23 };
     }
+    if (path.includes("/branches?")) return [{ name: rule.branch }];
     if (path.includes("/branches/")) return { name: rule.branch };
     if (path.includes("/pulls?")) return [pull];
     if (path.endsWith("/pulls/23")) return pull;
@@ -121,8 +123,15 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
   });
   try {
     const input = { ...rule, agentId, mode: "local" };
-    await expect(client.call("POST", route, input)).rejects.toThrow(/Checks/);
+    const tool = await reviewTools(agentId);
+    const choice = { repository: rule.repository };
+    expect((await tool("list_code_reviews", choice)).localGitHubAccess).toMatchObject({
+      granted: false, problem: expect.stringMatching(/catervas-agent.*Checks/),
+    });
+    await expect(client.call("POST", route, input)).rejects.toThrow(/catervas-agent.*Checks/);
+    expect(reviews).toEqual([]);
     checks = "write";
+    expect((await tool("list_code_reviews", choice)).localGitHubAccess).toEqual({ granted: true });
     const saved = await client.call<{ rules: {id: string}[] }>("POST", route, input);
     expect(JSON.stringify(saved)).not.toContain("sk-stand-in");
     const id = saved.rules[0]!.id;

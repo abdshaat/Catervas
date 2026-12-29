@@ -162,7 +162,7 @@ const BASE_TOOLS = [
   {
     name: "list_code_reviews",
     annotations: READS,
-    description: "List this workspace’s connected GitHub repositories, available reviewers and code review rules. Give one repository to also see its branches. Use nextPage for more. Never assume that two repositories use the same development branch.",
+    description: "List this workspace’s connected GitHub repositories, available reviewers and code review rules. Give one repository to see its branches and the GitHub App permissions for local review. Use nextPage for more. Check each repository separately.",
     inputSchema: { type: "object", properties: {
       repository: { type: "string", description: "The connected owner/repository whose branches you want." },
       page: { type: "integer", minimum: 1 },

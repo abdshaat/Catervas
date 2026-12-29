@@ -103,7 +103,11 @@ export class CodeReview {
     }
     const rows = await this.github.reviewRequest(spec.github.accountId,
       "/repos/" + repository + "/branches?per_page=100&page=" + page);
-    return { repository, branches: rows.map((row: { name: string }) => row.name), nextPage: rows.length === 100 ? page + 1 : null };
+    // A missing local grant must not hide the branches needed for a GitHub Actions proposal.
+    const localGitHubAccess = await this.checkLocalAccess(spec.github.accountId, repository)
+      .then(() => ({ granted: true }), error => ({ granted: false, problem: this.message(error) }));
+    return { repository, branches: rows.map((row: { name: string }) => row.name), localGitHubAccess,
+      nextPage: rows.length === 100 ? page + 1 : null };
   }
 
   private context(group: string, rule: Rule) {
@@ -130,17 +134,24 @@ export class CodeReview {
     return model.secret;
   }
 
-  private async checkLocal(rule: Rule) {
-    this.modelKey(rule);
-    const owner = rule.repository.split("/")[0]!.toLowerCase();
+  private async checkLocalAccess(accountId: string, repository: string) {
+    const owner = repository.split("/")[0]!;
     for (let page = 1; page <= 10; page++) {
-      const { installations } = await this.github.reviewRequest(rule.accountId, "/user/installations?per_page=100&page=" + page);
-      const grant = installations.find((i: any) => i.account?.login?.toLowerCase() === owner && !i.suspended_at);
-      if (grant?.permissions?.checks === "write" && grant.permissions.pull_requests === "write" &&
-          ["read", "write"].includes(grant.permissions.contents)) return;
-      if (grant || installations.length < 100) break;
+      const { installations } = await this.github.reviewRequest(accountId, "/user/installations?per_page=100&page=" + page);
+      const grant = installations.find((i: any) => i.account?.login?.toLowerCase() === owner.toLowerCase());
+      if (grant) {
+        if (grant.suspended_at) throw problem("GitHub suspended the Catervas installation for " + owner + ".");
+        const missing: string[] = [];
+        if (grant.permissions?.checks !== "write") missing.push("write access to Checks");
+        if (grant.permissions?.pull_requests !== "write") missing.push("write access to Pull requests");
+        if (!["read", "write"].includes(grant.permissions?.contents)) missing.push("read access to Contents");
+        if (!missing.length) return;
+        throw problem("The Catervas installation for " + owner + " needs " + missing.join(", ") +
+          ". Ask the account owner to approve the permission update on GitHub.");
+      }
+      if (installations.length < 100) break;
     }
-    throw problem("The GitHub App needs read and write access to Checks and Pull requests, plus read access to Contents. Ask the app owner to enable these permissions.");
+    throw problem("Check that the Catervas GitHub App has access to " + repository + " under " + owner + ".");
   }
 
   async add(group: string, input: z.infer<typeof ReviewInput>) {
@@ -155,7 +166,10 @@ export class CodeReview {
       if (this.read(group).some(r => r.repository.toLowerCase() === rule.repository.toLowerCase() && r.branch === rule.branch)) {
         throw problem("This branch already has a rule. Remove that rule first.");
       }
-      if (rule.mode === "local") await this.checkLocal(rule);
+      if (rule.mode === "local") {
+        this.modelKey(rule);
+        await this.checkLocalAccess(rule.accountId, rule.repository);
+      }
       const branch = await api("/branches/" + encodeURIComponent(rule.branch));
       if (branch.name !== rule.branch) throw problem("Choose the exact target branch in this repository.");
       this.context(group, rule);
