@@ -1,3 +1,4 @@
+import { ReviewInput } from "./code-review.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -658,6 +659,15 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         request.query.path ?? "",
       ),
   );
+
+  routes.get<{ Params: Params }>("/api/groups/:id/code-review", async request =>
+    manager.codeReview.settings(request.params.id));
+  routes.post<{ Params: Params }>("/api/groups/:id/code-review", async request =>
+    manager.codeReview.add(request.params.id, ReviewInput.parse(request.body)));
+  routes.put<{ Params: Params }>("/api/groups/:id/code-review", async request => {
+    const input = z.object({ id: z.string(), action: z.enum(["remove", "retry"]) }).parse(request.body);
+    return manager.codeReview.change(request.params.id, input.id, input.action);
+  });
 
   // The repositories a workspace's agents work on, each checked with GitHub when asked for.
   routes.get<{ Params: Params }>("/api/groups/:id/repositories", async (request) =>

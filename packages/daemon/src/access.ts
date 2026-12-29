@@ -188,6 +188,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Where>> = {
   "GET /api/groups/:id/export/download": "group",
   "POST /api/groups/:id/close": "group",
   // Which repositories the workspace's agents work on is a setting of the workspace, like its GitHub account.
+  "GET /api/groups/:id/code-review": "group",
+  "POST /api/groups/:id/code-review": "group",
+  "PUT /api/groups/:id/code-review": "group",
   "GET /api/groups/:id/repositories": "group",
   "PUT /api/groups/:id/repositories": "group",
   // Each agent's own Model center: its keys, subscriptions and their order (owner, 20 December 2026).

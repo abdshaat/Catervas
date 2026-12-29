@@ -1,3 +1,4 @@
+import { CodeReview } from "./code-review.js";
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
@@ -567,6 +568,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly credentialHelper: string;
   private readonly baseUrl: () => string;
   /** Each agent's keys and subscriptions, and the order it uses them in. See ModelCenter. */
+  readonly codeReview: CodeReview;
   readonly modelCenter: ModelCenter;
   /** The connectors of the person's own Claude account that each agent may use. See ClaudeConnectors. */
   readonly claudeConnectors: ClaudeConnectors;
@@ -665,6 +667,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
     });
     this.modelHttp = options.modelHttp ?? nodeHttp;
+    this.codeReview = new CodeReview(this.store, this.github, this.modelCenter, this.modelHttp);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -5170,6 +5173,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.uploads.close();
     this.jobs.close();
     this.exports.close();
+    this.codeReview.close();
     this.workspaces.pullRequestComments.close();
     this.historyTrim.close();
     this.threadRest.close();

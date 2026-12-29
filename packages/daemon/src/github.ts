@@ -724,6 +724,19 @@ export class GitHub {
     return stateFrom(answer.body);
   }
 
+  /** A review can address only the repository selected by the workspace. Never forward a token on a redirect. */
+  async reviewRequest(accountId: string, path: string, method = "GET", body?: unknown): Promise<any> {
+    const token = await this.signedIn(accountId);
+    const response = await (this.config.fetch ?? fetch)(this.config.apiUrl + path, {
+      method, redirect: "error", signal: AbortSignal.timeout(30_000),
+      headers: { authorization: "Bearer " + token, accept: "application/vnd.github+json", "content-type": "application/json" },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    }).catch(() => null);
+    if (!response?.ok) throw new CatervasError(409, "GitHub could not complete the review request" +
+      (response ? " (" + response.status + ")" : "") + ". Check the repository and app permissions.");
+    return response.json();
+  }
+
   /**
    * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check. The status is null
    * when the account has no sign-in or GitHub cannot be reached.

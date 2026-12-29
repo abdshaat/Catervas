@@ -1,3 +1,4 @@
+import { CodeReviewSettings } from "./CodeReviewSettings";
 import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
@@ -18,6 +19,7 @@ import {
   UserRound,
   MessagesSquare,
   Repeat,
+  GitPullRequest,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
@@ -55,6 +57,7 @@ const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = 
   { id: "notices", label: "Notices", icon: <Bell size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden className="max-sm:hidden" /> },
+  { id: "code-review", label: "Code review", icon: <GitPullRequest size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "loops", label: "Loops", icon: <Repeat size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "backups", label: "Backups", icon: <Archive size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "check", label: "Setup check", icon: <Stethoscope size={15} aria-hidden className="max-sm:hidden" /> },
@@ -151,6 +154,7 @@ export function GlobalSettings({
               <Accounts agents={agents} groups={groups} github={github} />
             )}
             {section === "usage" && <Usage agents={agents} groups={groups} space={space} />}
+            {section === "code-review" && <CodeReviewSettings groups={groups} agents={agents} space={space} />}
             {section === "loops" && <LoopLimits />}
             {section === "backups" && <Backups loaded={backups} onReload={() => void listBackups()} />}
             {section === "check" && <SetupCheck loaded={check} onRun={() => void runCheck()} />}
