@@ -30,13 +30,16 @@ export interface ListItem {
   content: Inline[];
 }
 
+export type Side = "left" | "right" | "center";
+
 export type Block =
   | { kind: "heading"; level: number; content: Inline[] }
   | { kind: "paragraph"; content: Inline[] }
   | { kind: "code"; language: string; text: string }
   | { kind: "list"; items: ListItem[] }
   | { kind: "quote"; content: Inline[] }
-  | { kind: "table"; header: Inline[][]; rows: Inline[][][] }
+  /** `align` has the side of each column that its divider names, and null for one that it leaves open. */
+  | { kind: "table"; header: Inline[][]; rows: Inline[][][]; align: (Side | null)[] }
   | { kind: "rule" };
 
 /** Only ordinary web and mail links are followed. Anything else is shown as plain text. */
@@ -189,7 +192,7 @@ const FENCE = /^(\s*)(```+|~~~+(?!~))(?=[^`]*$)\s*([^\s`{]*)/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const TABLE_DIVIDER = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
+const TABLE_DIVIDER = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
 
 function cells(line: string): string[] {
   return line
@@ -199,6 +202,20 @@ function cells(line: string): string[] {
     .split(/(?<!\\)\|/)
     .map((cell) => cell.trim().replaceAll("\\|", "|"));
 }
+
+/** Whether a table begins at this line. A line of dashes alone is a rule, unless the line above it has one column. */
+function beginsTable(lines: readonly string[], at: number): boolean {
+  const [header, divider] = [lines[at]!, lines[at + 1]?.trim()];
+  return divider !== undefined && header.includes("|") && TABLE_DIVIDER.test(divider) && (divider.includes("|") || cells(header).length === 1);
+}
+
+function sideOf(divider: string): Side | null {
+  const [first, last] = [divider.startsWith(":"), divider.endsWith(":")];
+  return first && last ? "center" : last ? "right" : first ? "left" : null;
+}
+
+/** Agents write a new line inside a cell as in HTML. */
+const NEW_LINE = /\s*<br\s*\/?>\s*/gi;
 
 export function parseBlocks(source: string, files?: FindFile): Block[] {
   const read = (text: string) => parseInline(text, files);
@@ -241,14 +258,16 @@ export function parseBlocks(source: string, files?: FindFile): Block[] {
       continue;
     }
 
-    if (line.includes("|") && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1]!.trim())) {
-      const header = cells(line).map(read);
+    if (beginsTable(lines, i)) {
+      const cell = (text: string) => read(text.replace(NEW_LINE, "\n"));
+      const header = cells(line).map(cell);
+      const align = cells(lines[i + 1]!).map(sideOf);
       const rows: Inline[][][] = [];
       i += 2;
       while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim() !== "") {
-        rows.push(cells(lines[i++]!).map(read));
+        rows.push(cells(lines[i++]!).map(cell));
       }
-      blocks.push({ kind: "table", header, rows });
+      blocks.push({ kind: "table", header, rows, align });
       continue;
     }
 
@@ -266,7 +285,7 @@ export function parseBlocks(source: string, files?: FindFile): Block[] {
             content: read(item[3]!),
           });
           i++;
-        } else if (lines[i]!.trim() !== "" && /^\s+/.test(lines[i]!) && !FENCE.test(lines[i]!) && items.length > 0) {
+        } else if (lines[i]!.trim() !== "" && /^\s+/.test(lines[i]!) && !FENCE.test(lines[i]!) && !beginsTable(lines, i) && items.length > 0) {
           // An indented line carries on the item above it.
           const previous = items[items.length - 1]!;
           previous.content = [...previous.content, ...read(` ${lines[i]!.trim()}`)];
@@ -292,7 +311,8 @@ export function parseBlocks(source: string, files?: FindFile): Block[] {
       !HEADING.test(lines[i]!) &&
       !BULLET.test(lines[i]!) &&
       !RULE.test(lines[i]!) &&
-      !/^\s*>/.test(lines[i]!)
+      !/^\s*>/.test(lines[i]!) &&
+      !beginsTable(lines, i)
     ) {
       paragraph.push(lines[i++]!);
     }

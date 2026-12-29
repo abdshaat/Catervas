@@ -92,6 +92,14 @@ function Dashboard() {
     return <Workspace key={ready.session.id + ready.session.main.id + ready.session.main.key} {...ready} problem={error} />;
   const main = ready?.session.main;
   const waits = waitWords(main ?? null);
+  // The same picture as before the page has its programs (remote.css), so that nothing jumps on a quick start.
+  if (!ready && !error && !expired)
+    return (
+      <main className="desk-wait desk-opens">
+        <Cato program="brand" size={64} />
+        <p role="status">Opening Catervas…</p>
+      </main>
+    );
   return (
     <main className="desk-wait">
       <Logo size={24} />
@@ -100,17 +108,13 @@ function Dashboard() {
         <h1>
           {expired
             ? "Sign in again"
-            : error
+            : error || !ready
               ? "Connection interrupted"
-              : !ready
-                ? "Opening your dashboard…"
-                : (waits?.title ?? "Connect your main computer")}
+              : (waits?.title ?? "Connect your main computer")}
         </h1>
         <p role="status">
           {error ||
-            (!ready
-              ? "Checking your account…"
-              : (waits?.text ?? (
+            (ready && (waits?.text ?? (
                   <>
                     Open Catervas on the computer that will run your agents. Sign in as <strong>{ready.session.email}</strong>.
                     {" "}This page will connect automatically.

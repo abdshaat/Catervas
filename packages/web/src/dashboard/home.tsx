@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MessageHit } from "@catervas/core";
 import type { PhoneAgent } from "@catervas/remote";
 import { greeting } from "../phonePlaces";
-import { ago, agentState, needsYou, threadsOf, waitingOf, type PhoneThread, type Tone } from "../phoneWords";
-import { LogoMark } from "../ui";
+import { agentState, needsYou, threadsOf, waitingOf, type PhoneThread } from "../phoneWords";
+import { Cato, LogoMark } from "../ui";
 import { fits, giveBack, MessageBox, useDraft } from "./composer";
 import { useAgentsOf, useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { chatKey, useDesk } from "./desk";
@@ -13,7 +13,8 @@ import { AgentCato, Dot, Heading, Icon, keepsKeyboard, Row, Spinner } from "./pa
 import { open, push } from "./route";
 import { Search, ThreadRow } from "./rows";
 import type { BoxFile } from "./sending";
-import { Leaving } from "./thread";
+import { shortCommand } from "../phoneText";
+import { Leaving, Works } from "./thread";
 
 /**
  * A new thread from its first message. The words stand on the page while the thread is made. When something on the way
@@ -82,13 +83,10 @@ export function NewThread() {
       {sent !== null ? (
         <div className="d-leaving">
           <Leaving {...sent} />
-          <p role="status" className="d-works">
-            <Dot tone="working" />
-            {!online ? `Waiting for ${computer}` : chosen && agentState(chosen).tone === "ready" ? `${chosen.name} reads this` : `${chosen?.name ?? "The agent"} starts`}
-          </p>
+          {chosen && <Works agentId={chosen.id} waitsFor={online ? null : computer} now={{ icon: "list", words: agentState(chosen).tone === "ready" ? "Reading this" : "Starting", exact: null }} />}
         </div>
       ) : (
-        <div className="d-scroll d-first">{away ? <Away /> : <Now key={space?.id ?? "none"} name={space?.name ?? null} id={space?.id ?? ""} />}</div>
+        <div className="d-scroll d-first">{away ? <Away /> : !loaded ? <Cato program="brand" size={64} /> : <Now key={space?.id ?? "none"} name={space?.name ?? null} id={space?.id ?? ""} />}</div>
       )}
       {chosen ? (
         <MessageBox place="new" agent={chosen} session={null} label="Message for a new thread" placeholder={fits(chosen.name) ? `Ask ${chosen.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} above={<AgentChoice />} />
@@ -110,38 +108,34 @@ function Now({ name, id }: { name: string | null; id: string }) {
   const works = threadsOf(threads, "working").filter((thread) => !waiting.some((each) => each.sessionId === thread.sessionId));
   const recent = [...threadsOf(threads, "merge"), ...threadsOf(threads, "idle")].sort((a, b) => b.lastActiveAt - a.lastActiveAt).slice(0, RECENT_SHOWN);
   const quiet = waiting.length + others.length + works.length + recent.length === 0;
-  const part = (words: string, tone: Tone | null, rows: ReactNode[], all?: ReactNode) =>
+  const part = (words: string, rows: ReactNode[]) =>
     rows.length > 0 && (
       <section>
-        <Heading mark={tone && <Dot tone={tone} />}>
-          {words}
-          {all}
-        </Heading>
+        <Heading>{words}</Heading>
         {rows}
       </section>
     );
-  const row = (thread: PhoneThread, detail?: ReactNode) => <ThreadRow key={chatKey(thread.agentId, thread.sessionId)} thread={thread} agent quiet={detail === undefined} detail={detail ?? thread.agentName} />;
+  const row = (thread: PhoneThread, detail?: ReactNode) => <ThreadRow key={chatKey(thread.agentId, thread.sessionId)} thread={thread} agent quiet detail={detail} />;
   return (
     <div className="d-now" data-quiet={quiet || undefined}>
       <div className="d-hello">
-        {quiet && <LogoMark size={52} />}
+        {quiet ? <LogoMark size={52} /> : <Cato program="brand" size={38} />}
         <h1>{greeting(name)}</h1>
       </div>
-      {part("Waiting on you", "waiting", [
+      {part("Waiting on you", [
         ...waiting.map((each) => (
           <Row
             key={each.key}
             title={titleOf(each.agent.id, each.sessionId)}
-            before={<AgentCato id={each.agent.id} />}
-            detail={each.permission ? `Asks to run: ${each.permission.tool}` : (each.question?.questions[0]?.question ?? "Asks you something")}
-            after={ago(each.askedAt, Date.now())}
+            detail={each.permission ? `Asks to run: ${shortCommand(each.permission.tool)}` : (each.question?.questions[0]?.question ?? "Asks you something")}
+            after={<Dot tone="waiting" />}
             onPress={() => (each.sessionId ? push({ at: "thread", agent: each.agent.id, session: each.sessionId }) : open({ at: "waiting" }))}
           />
         )),
         ...others.map((thread) => row(thread, thread.state.settled ? undefined : (thread.state.detail ?? thread.agentName))),
       ])}
-      {part("Working", "working", works.slice(0, WORKS_SHOWN).map((thread) => row(thread)))}
-      {part("Recent", null, recent.map((thread) => row(thread)))}
+      {part("Working", works.slice(0, WORKS_SHOWN).map((thread) => row(thread)))}
+      {part("Recent", recent.map((thread) => row(thread)))}
     </div>
   );
 }
@@ -251,7 +245,8 @@ function Marked({ text, words }: { text: string; words: string }) {
   const at = text.toLowerCase().indexOf(words.toLowerCase());
   if (at === -1) return <>{text}</>;
   // The words stay in sight in a line that is cut at its end.
-  const from = at > 24 ? at - 18 : 0;
+  // It begins with a whole word.
+  const from = at > 24 ? at - 18 + Math.max(0, text.slice(at - 18, at).search(/(?<=\s)\S/)) : 0;
   return (
     <>
       {from > 0 && "…"}

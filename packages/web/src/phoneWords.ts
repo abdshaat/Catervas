@@ -178,17 +178,28 @@ export const didNotWork = (tool: ToolItem): boolean => tool.status === "failed" 
 export function stepsWords(tools: readonly ToolItem[]): string {
   const counts = new Map<keyof typeof RUNS, number>();
   const others: string[] = [];
+  let looked = false;
+  let pages = 0;
+  let web = false;
   for (const tool of tools) {
     if (tool.asked) continue;
-    const run = connectorTool(tool.name) === null && tool.toolKind in RUNS ? (tool.toolKind as keyof typeof RUNS) : null;
+    const own = connectorTool(tool.name) === null;
+    const run = own && tool.toolKind in RUNS ? (tool.toolKind as keyof typeof RUNS) : null;
     if (run) counts.set(run, (counts.get(run) ?? 0) + 1);
+    // Its name is the command that searched, which says little to a person.
+    else if (own && tool.toolKind === "search") looked = true;
+    else if (own && tool.toolKind === "fetch" && /^fetch\s/i.test(tool.name)) pages += 1;
+    else if (own && tool.toolKind === "fetch" && /search/i.test(tool.name)) web = true;
     else others.push(stepWords(tool));
   }
   const parts = [...counts].map(([run, count]) => `${RUNS[run][0]} ${several(count, RUNS[run][1])}`);
+  if (looked) parts.push("Searched files");
+  if (web) parts.push("Searched the web");
+  if (pages > 0) parts.push(`Read ${several(pages, "web page")}`);
   if (others.length === 1) parts.push(others[0]!);
   else if (others.length > 1) parts.push(`${others.length} ${parts.length > 0 ? "other " : ""}steps`);
   const failed = tools.filter(didNotWork).length;
-  if (failed > 0) parts.push(`${failed} did not work`);
+  if (failed > 0) parts.push(`${failed} failed`);
   for (const asked of ["waits", "refused"] as const) {
     const those = tools.filter((tool) => tool.asked === asked);
     if (those.length === 0) continue;

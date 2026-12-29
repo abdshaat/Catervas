@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { WorkspaceColour } from "@catervas/core";
 import { programOf } from "../cato";
 import { SYMBOLS, type SymbolName } from "../phoneSymbols";
@@ -83,6 +83,9 @@ export const Count = ({ children }: { children: number }) => <span className="d-
 /** A small round mark of a state. It always stands beside its word. */
 export const Dot = ({ tone }: { tone: Tone }) => <span aria-hidden className="d-dot" data-tone={tone} />;
 
+/** Says that a thread holds something that the person did not see yet. */
+export const News = () => <span className="d-dot" data-tone="news" role="img" aria-label="Something new" />;
+
 export function StateMark({ words, tone, dot = true }: { words: string; tone: Tone; dot?: boolean }) {
   return (
     <span className="d-state" data-tone={tone}>
@@ -101,11 +104,11 @@ export function Tile({ name, colour, size = 26 }: { name: string; colour: string
 }
 
 /** An agent's own Cato: the body shows its program and the tuft its workspace. */
-export function AgentCato({ id, size = 28 }: { id: string; size?: number }) {
+export function AgentCato({ id, size = 28, alive = false }: { id: string; size?: number; /** It breathes and blinks while its agent works. */ alive?: boolean }) {
   const desk = useDeskOf();
   const agent = useDesk(desk, (state) => state.agents.find((each) => each.id === id));
   const colour = useDesk(desk, (state) => state.groups.find((each) => each.id === agent?.groupId)?.colour);
-  return <Cato program={programOf(agent?.program ?? "")} {...(colour && { workspaceColour: colour as WorkspaceColour })} size={size} />;
+  return <Cato program={programOf(agent?.program ?? "")} {...(colour && { workspaceColour: colour as WorkspaceColour })} size={size} alive={alive} />;
 }
 
 /** The heading of a part of a list, with the mark of a state before it. */
@@ -133,9 +136,14 @@ export function Row({ title, before, detail, after, label, onPress }: { title: s
 }
 
 /** What the person answered, in the place where the question was. */
-export function Done({ children, no }: { children: ReactNode; no?: boolean }) {
+export function Done({ children, no, fresh }: { children: ReactNode; no?: boolean; /** The person gave the answer just now, so the page goes to it. An old answer in a thread must not move the page. */ fresh?: boolean }) {
+  const line = useRef<HTMLDivElement>(null);
+  // A fresh one is much lower than the card that it stands for. It stays in sight, so that the next card shows from its beginning.
+  useLayoutEffect(() => {
+    if (fresh) line.current!.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <div role="status" className="d-done" data-no={no || undefined}>
+    <div ref={line} role="status" className="d-done" data-no={no || undefined}>
       <Icon name={no ? "no" : "ok"} />
       <span>{children}</span>
     </div>

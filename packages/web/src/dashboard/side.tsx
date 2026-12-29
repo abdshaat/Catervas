@@ -2,11 +2,12 @@ import { memo, type ReactNode } from "react";
 import type { PhoneAgent } from "@catervas/remote";
 import { RECENT, recentThreads, threadsOfAgent, type Space } from "../phonePlaces";
 import type { SymbolName } from "../phoneSymbols";
-import { agentState, threadState, type PhoneThread, type Tone } from "../phoneWords";
+import { agentState, threadState, type PhoneThread } from "../phoneWords";
 import { useAgentsOf, useDeskOf, useShared, useSpaces } from "./context";
 import { isNews, useDesk } from "./desk";
 import { useMenu } from "./menu";
-import { AgentCato, Count, Dot, Icon, IconButton, Spinner, Tile } from "./parts";
+import { AgentCato, Count, Dot, Icon, IconButton, News, Spinner, Tile } from "./parts";
+import { LOUD } from "./rows";
 import { hideSide, open, usePlace, type Route } from "./route";
 import { LogoMark } from "../ui";
 
@@ -25,7 +26,7 @@ export const Sidebar = memo(function Sidebar() {
   const line = (icon: SymbolName, words: string, at: "search" | "waiting" | "settled" | "artifacts" | "schedule", end?: ReactNode) => (
     <button type="button" className="d-line" aria-current={route.at === at ? "page" : undefined} onClick={() => open({ at })}>
       <Icon name={icon} />
-      <span>{words}</span>
+      <span className="d-line-words">{words}</span>
       {end}
     </button>
   );
@@ -101,8 +102,6 @@ function SpaceMenu({ space, spaces, waiting }: { space: Space | null; spaces: Sp
   );
 }
 
-const LOUD: Tone[] = ["waiting", "working", "merge"];
-
 /** An agent and its newest threads. Its name and View more lead to all of them. */
 function Agent({ agent, threads, route }: { agent: PhoneAgent; threads: PhoneThread[]; route: Route }) {
   const desk = useDeskOf();
@@ -114,7 +113,7 @@ function Agent({ agent, threads, route }: { agent: PhoneAgent; threads: PhoneThr
     <section className="d-agent" aria-label={agent.name}>
       <button type="button" className="d-line" aria-label={`${agent.name}, all threads`} aria-current={route.at === "agent" && route.agent === agent.id ? "page" : undefined} onClick={all}>
         <AgentCato id={agent.id} size={27} />
-        <span>{agent.name}</span>
+        <span className="d-line-words">{agent.name}</span>
         {online && state.tone === "problem" && <small data-tone="problem">{state.words}</small>}
       </button>
       {recentThreads(threads, agent.id).map((thread) => {
@@ -123,8 +122,8 @@ function Agent({ agent, threads, route }: { agent: PhoneAgent; threads: PhoneThr
         const loud = LOUD.includes(tone);
         return (
           <button key={thread.sessionId} type="button" className="d-line d-thread-line" aria-label={loud ? `${title}, ${words}` : title} aria-current={route.at === "thread" && route.session === thread.sessionId ? "page" : undefined} onClick={() => open({ at: "thread", agent: thread.agentId, session: thread.sessionId })}>
-            <span>{title}</span>
-            {loud ? <Dot tone={tone} /> : isNews(thread, seen) && <span className="d-news" role="img" aria-label="Something new" />}
+            <span className="d-line-words">{title}</span>
+            {loud ? <Dot tone={tone} /> : isNews(thread, seen) && <News />}
           </button>
         );
       })}
@@ -146,7 +145,7 @@ function Foot({ on }: { on: boolean }) {
     <footer className="d-side-foot">
       <button type="button" className="d-line" aria-label={`${computer}, ${words}. Devices and account`} aria-current={on ? "page" : undefined} onClick={() => open({ at: "devices" })}>
         <Icon name="laptop" />
-        <span className="d-foot-words">
+        <span className="d-line-words d-foot-words">
           <span>{computer}</span>
           <small>
             <Dot tone={link === "online" ? "ready" : link === "connecting" ? "working" : "quiet"} />

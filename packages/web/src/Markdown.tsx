@@ -125,7 +125,7 @@ function block(node: Block, key: number, small: boolean, onFile?: OpenFile): Rea
             <thead>
               <tr>
                 {node.header.map((cell, index) => (
-                  <th key={index} className="border-b border-line-strong px-2 py-1.5 text-left font-semibold">
+                  <th key={index} className="border-b border-line-strong px-2 py-1.5 text-left font-semibold" style={{ textAlign: node.align[index] ?? undefined }}>
                     {inline(cell, onFile)}
                   </th>
                 ))}
@@ -135,7 +135,7 @@ function block(node: Block, key: number, small: boolean, onFile?: OpenFile): Rea
               {node.rows.map((row, rowIndex) => (
                 <tr key={rowIndex}>
                   {row.map((cell, index) => (
-                    <td key={index} className="border-b border-line px-2 py-1.5 align-top">
+                    <td key={index} className="whitespace-pre-line border-b border-line px-2 py-1.5 align-top" style={{ textAlign: node.align[index] ?? undefined }}>
                       {inline(cell, onFile)}
                     </td>
                   ))}

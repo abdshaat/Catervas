@@ -1,6 +1,7 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
+import { LEFT, queueOf } from "../../packages/web/src/phoneQueue";
 import { phone } from "../src/app";
 import { Approval, AskCard, Questions } from "../src/Asked";
 import { AgentCato } from "../src/AgentCato";
@@ -13,7 +14,7 @@ import { useSpaces } from "../src/space";
 import { useColours } from "../src/theme";
 import { ThreadRow } from "../src/ThreadRow";
 import { Calm, Count, Done, Dot, Heading, Row, Tile, Words } from "../src/ui";
-import { ago, needsYou, threadsOf, waitingOf, type Tone } from "../src/words";
+import { ago, needsYou, threadsOf, waitingOf, type Tone, type Waiting } from "../src/words";
 
 /** The most threads of the last group that show here. All of them are with their agent. */
 const IDLE_SHOWN = 5;
@@ -28,12 +29,24 @@ export default function WaitingOnYou() {
   const { push } = useNav();
   // What the person answered shows where the question was, until they leave this place.
   const [said, setSaid] = useState<{ key: string; thread: string; words: string; no: boolean }[]>([]);
-  useFocusEffect(useCallback(() => () => setSaid([]), []));
+  const had = useRef<{ space: string; list: Waiting[] }>({ space: "", list: [] });
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        had.current.list = [];
+        setSaid([]);
+      },
+      [],
+    ),
+  );
 
   const agents = everybody.filter((agent) => (agent.groupId ?? LOOSE) === space?.id);
   const all = threads[space?.id ?? ""] ?? [];
   const elsewhere = spaces.filter((each) => each.id !== space?.id && (counts[each.id] ?? 0) > 0);
   const waiting = waitingOf(agents).filter((each) => !said.some(({ key }) => key === each.key));
+  // Another workspace is another list.
+  const cards = queueOf(had.current.space === (space?.id ?? "") ? had.current.list : [], waitingOf(agents));
+  had.current = { space: space?.id ?? "", list: cards.map((each) => each.card) };
   // The list of threads follows an answer about a second later, so a thread that was answered is not named meanwhile.
   const others = needsYou(all, waitingOf(agents)).filter((thread) => !said.some((each) => each.thread === thread.sessionId));
   const threadOf = (agentId: string, sessionId: string | null) => all.find((each) => each.agentId === agentId && each.sessionId === sessionId);
@@ -57,12 +70,15 @@ export default function WaitingOnYou() {
   return (
     <Place title="Waiting on you" below={space?.name}>
       {!loaded && <ActivityIndicator accessibilityLabel="Loading" style={{ marginTop: 32 }} />}
-      {said.map((each) => (
-        <Done key={each.key} no={each.no}>
-          {each.words}
-        </Done>
-      ))}
-      {waiting.map((each) => {
+      {cards.map(({ card: each, waits }) => {
+        const answer = said.find(({ key }) => key === each.key);
+        // One that does not wait any more was answered somewhere else, or the agent took it back.
+        if (answer || !waits)
+          return (
+            <Done key={each.key} no={answer?.no ?? true}>
+              {answer?.words ?? LEFT}
+            </Done>
+          );
         const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: each.sessionId ?? "", words, no }]);
         const openThread = () => each.sessionId && push(`/thread/${each.agent.id}/${each.sessionId}`);
         const title = threadOf(each.agent.id, each.sessionId)?.title?.trim() || "New thread";
