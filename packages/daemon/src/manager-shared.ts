@@ -70,6 +70,8 @@ export interface PendingPermission {
   options: PermissionOption[];
   /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";
+  /** Set while Catervas answers it itself, which takes a moment: the person is not asked. */
+  auto?: true;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */
   askedAt?: number;
 }

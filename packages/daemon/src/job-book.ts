@@ -89,9 +89,10 @@ export const RUN_RESULT_WORDS: Record<RunResult, string> = {
   "not-run": "Not run yet",
 };
 
-function resultOf(state: JobRunState): RunResult {
+function resultOf(state: JobRunState, asks?: string): RunResult {
   if (state === "done") return "done";
-  if (state === "asking") return "waiting-for-you";
+  // The run itself goes on, but its agent waits for the person's Yes to a step of the work.
+  if (state === "asking" || asks !== undefined) return "waiting-for-you";
   if (state === "waiting" || state === "running") return "running";
   return "failed";
 }
@@ -117,10 +118,12 @@ export interface JobSummary {
   lastRun: { result: RunResult; words: string; at: number | null; runId: string | null };
   /** Its last runs, at most 10, oldest first, for the bars of the Schedule list (20 December 2026). */
   recentRuns: JobRunBrief[];
-  /** The id of the question its run asks the person now, or null. */
+  /** The id of the question its run asks the person now, one of the job's own or one its agent's program asked, or null. */
   questionId: string | null;
   /** How many steps it has, notes left out. */
   stepCount: number;
+  /** Set when every step is code, so that no agent works in its runs and nothing asks the person. */
+  codeOnly?: true;
   effort: string;
   /** Its own model, or null when its runs use the agent's. */
   model: string | null;
@@ -323,7 +326,7 @@ export class JobBook {
     const next = job.enabled && problems.length === 0 && wake?.schedule ? nextWake(wake.schedule, new Date(this.now())) : null;
     let lastRun: JobSummary["lastRun"];
     if (going) {
-      const result = resultOf(going.state);
+      const result = resultOf(going.state, going.asks);
       lastRun = { result, words: RUN_RESULT_WORDS[result], at: going.startedAt ?? going.createdAt, runId: going.id };
     } else if (last) {
       const result = resultOf(last.state);
@@ -331,6 +334,7 @@ export class JobBook {
     } else {
       lastRun = { result: "not-run", words: RUN_RESULT_WORDS["not-run"], at: null, runId: null };
     }
+    const steps = orderedSteps(job.workflow).filter((step) => step.kind !== "note" && step.kind !== "end" && step.kind !== "wake");
     return {
       id: job.id,
       groupId: job.groupId,
@@ -356,8 +360,9 @@ export class JobBook {
           return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" || entry.result === "running" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId, chatDeleted: entry.chatDeleted, ...(record.progress.noReport && { noReport: true as const }) };
         })
         .reverse(),
-      questionId: (going?.state === "asking" && records.find((record) => record.id === going.id)?.progress.questionId) || null,
-      stepCount: orderedSteps(job.workflow).filter((step) => step.kind !== "note" && step.kind !== "end" && step.kind !== "wake").length,
+      questionId: going?.asks ?? ((going?.state === "asking" && records.find((record) => record.id === going.id)?.progress.questionId) || null),
+      stepCount: steps.length,
+      ...(steps.length > 0 && steps.every((step) => step.kind === "code") && { codeOnly: true as const }),
       effort: job.effort,
       model: job.extras.model,
       skills: job.extras.skills,
@@ -388,11 +393,11 @@ export class JobBook {
   }
 
   private runEntry(record: JobRunRecord): JobRunEntry {
-    const result = resultOf(record.state);
+    const view = this.runner.view(record);
+    const result = resultOf(record.state, view.asks);
     const ordered = orderedSteps(record.workflow);
     const stepId = record.endedAt === null ? record.progress.stepId : (record.progress.reports.at(-1)?.stepId ?? record.progress.stepId);
     const index = stepId === null ? -1 : ordered.findIndex((step) => step.id === stepId);
-    const view = this.runner.view(record);
     return {
       ...view,
       result,

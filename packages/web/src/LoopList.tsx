@@ -1,6 +1,7 @@
 import { ArrowUp, ChevronRight, Copy, LayoutTemplate, MessageSquare, MoreHorizontal, Pencil, Play, Plus, Repeat, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView, LoopRunView, LoopTemplateView, LoopView } from "@catervas/daemon";
+import { AsksFirstLine } from "./AsksFirstLine";
 import { keepChatDraft, readChatDraft } from "./chatDrafts";
 import { Shelf } from "./Directory";
 import { isJobQuestion, jobQuestionParts } from "./jobAnswers";
@@ -9,6 +10,7 @@ import { loopWordsKey } from "./loopDrafts";
 import { limitPart, loopOrder, loopRunLine, loopStateWords, roundLinks } from "./loops";
 import { LoopTemplates } from "./LoopTemplates";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
+import { StepQuestion } from "./StepQuestion";
 import { store } from "./store";
 import { Button, EmptyNote, SymbolTile } from "./ui";
 
@@ -118,12 +120,14 @@ export function LoopList({
             </Button>
           )}
         </div>
+        {/* While a loop goes, no other can start, and that loop shows its own question. */}
+        {!holds && <AsksFirstLine agents={[agent]} what="loop" />}
         {!some && loops !== null && <Describe agent={agent} onScratch={onScratch} />}
       </div>
       {problem && <EmptyNote>The loops could not be read: {problem}</EmptyNote>}
       {!problem && loops === null && <p className="text-[13px] text-ink-3">Reading the loops.</p>}
       {going.length > 0 && (
-        <Shelf title={holds!.state === "asking" ? "Waiting for you" : "Running now"}>
+        <Shelf title={holds!.state === "asking" || holds!.run?.asks ? "Waiting for you" : "Running now"}>
           <ul className="panel divide-y divide-line border-line-mid">{going.map(row)}</ul>
         </Shelf>
       )}
@@ -281,6 +285,8 @@ function LoopRow({
   const goes = loop.state !== "stopped";
   // The question a loop asks at its limit, or after a round it could not do, is answered here as well as in Waiting on you.
   const question = loop.state === "asking" ? agent.pendingPermissions.find((each) => isJobQuestion(each.id) && jobQuestionParts(each.tool).loop) : undefined;
+  // A step of the round that waits for the person's Yes, such as a command.
+  const step = loop.run?.asks ? agent.pendingPermissions.find((each) => each.id === loop.run!.asks) : undefined;
   return (
     <li className="px-3.5 py-3" onFocus={onHold}>
       <div className="flex flex-wrap items-start gap-3">
@@ -348,6 +354,11 @@ function LoopRow({
       {question && (
         <div className="mt-2 rounded-lg border border-line bg-sunken/40 p-3 sm:ml-12">
           <JobQuestion agent={agent} question={question} />
+        </div>
+      )}
+      {step && (
+        <div className="mt-2 rounded-lg border border-line bg-sunken/40 p-3 sm:ml-12">
+          <StepQuestion agent={agent} permission={step} />
         </div>
       )}
       <Rounds agent={agent} run={run} />

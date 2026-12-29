@@ -71,7 +71,8 @@ export const BAR_WORDS: Record<Bar, string> = {
 
 export function barOf(run: JobRunBrief): Bar {
   if (run.state === "done") return "done";
-  if (run.state === "asking") return "asks";
+  // Also while the run goes on but its agent waits for the person's Yes to a step of the work.
+  if (run.state === "asking" || run.result === "waiting-for-you") return "asks";
   if (run.state === "running" || run.state === "waiting") return "running";
   if (run.state === "missed" || run.state === "skipped") return "missed";
   if (run.state === "stopped") return "stopped";

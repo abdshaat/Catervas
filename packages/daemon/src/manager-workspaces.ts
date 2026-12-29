@@ -56,6 +56,8 @@ export interface WorkspaceAgents {
   busy(agentId: string): string[];
   /** Whether this question of the agent's is still waiting for an answer. */
   hasQuestion(agentId: string, id: string): boolean;
+  /** The id of the oldest question the agent's program asked in a conversation that waits for the person, or null. */
+  waitsForYes(agentId: string, sessionId: string): string | null;
   newSession(agentId: string, choices?: SessionChoices): Promise<{ id: string }>;
   /** The models the agent's program offers, as its last conversation said, or null while none has said. */
   modelChoices(agentId: string): { value: string; label: string }[] | null;
@@ -208,6 +210,7 @@ export class WorkspaceManager {
         ask: (agentId, sessionId, id, question, options) =>
           agents.append(agentId, sessionId, { type: "permission.request", id, tool: question, toolKind: "other", options }),
         asking: (agentId, id) => agents.hasQuestion(agentId, id),
+        waitsForYes: (agentId, sessionId) => agents.waitsForYes(agentId, sessionId),
         closeQuestion: (agentId, sessionId, id, choice) => {
           if (agents.hasQuestion(agentId, id)) agents.append(agentId, sessionId, { type: "permission.resolved", id, choice });
         },

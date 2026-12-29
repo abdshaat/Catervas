@@ -51,6 +51,7 @@ import {
   type EditKind,
 } from "./jobEdit";
 import { JobExtrasSettings, modelChoices } from "./JobExtras";
+import { AsksFirstLine } from "./AsksFirstLine";
 import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { NewJobChat } from "./NewJobChat";
 import { ScheduleList } from "./ScheduleList";
@@ -366,7 +367,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       )}
     </section>
   );
-  const runsPanel = jobId === null ? null : <EarlierRuns jobId={jobId} stamp={`${detail?.run?.id ?? ""}/${detail?.run?.state ?? ""}/${detail?.lastRun.runId ?? ""}`} />;
+  const runsPanel = jobId === null ? null : <EarlierRuns jobId={jobId} stamp={`${detail?.run?.id ?? ""}/${detail?.run?.state ?? ""}/${detail?.run?.asks ?? ""}/${detail?.lastRun.runId ?? ""}`} />;
 
   return (
     <div className="space-y-4">
@@ -374,6 +375,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       {jobId === null && (
         <p className="rounded-md border border-line bg-sunken px-3.5 py-2.5 text-[13px] text-ink-2">A new job starts switched off. Run now tries it once.</p>
       )}
+      {!codeOnlyDraft(draft) && <AsksFirstLine agents={agents.filter((agent) => agent.id === (owner.kind === "agent" ? owner.id : draft.runner))} what="job" />}
       <div role="tablist" aria-label="Parts of the job" className="flex gap-1 border-b border-line pb-2 md:hidden">
         {(["steps", "settings", ...(runsPanel ? ["runs"] : [])] as const).map((each) => (
           <button

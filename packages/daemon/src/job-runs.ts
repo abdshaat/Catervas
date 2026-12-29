@@ -190,6 +190,8 @@ export interface JobHost {
   say(agentId: string, sessionId: string | null, message: string): void;
   /** Put a question to the person: it shows in the chat, the Inbox, Discord and Slack like an approval request. */
   ask(agentId: string, sessionId: string | null, id: string, question: string, options: PermissionOption[]): void;
+  /** The id of the oldest question the agent's program asked in this conversation that waits for the person, or null. */
+  waitsForYes?(agentId: string, sessionId: string): string | null;
   /** Whether that question is still shown as waiting. */
   asking(agentId: string, id: string): boolean;
   closeQuestion(agentId: string, sessionId: string | null, id: string, choice: string | null): void;
@@ -231,6 +233,8 @@ export interface JobRunView {
   pass: number;
   /** The step it is on, while it is going. */
   step: { id: string; label: string } | null;
+  /** While its agent waits for the person's Yes to a step of its work: the id of that question. Left out otherwise. */
+  asks?: string;
   /** The conversations it opened, one for each pass, oldest first. */
   sessionIds: string[];
   /** What its steps reported. Left empty in what open dashboards are told at each change; see `JobRunner.news`. */
@@ -957,6 +961,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   view(run: ShortRun): JobRunView {
     const chats = this.chatsOf(run);
     const step = ACTIVE.has(run.state) ? run.workflow.steps.find((each) => each.id === run.progress.stepId) : undefined;
+    const asks = this.waitsForYes(run);
     return {
       id: run.id,
       state: run.state,
@@ -969,6 +974,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       agentId: run.agentId,
       pass: run.progress.pass,
       step: step ? { id: step.id, label: stepLabel(step) } : null,
+      ...(asks !== null && { asks }),
       sessionIds: chats,
       // What the agent said in a deleted conversation goes with it. What code printed was never said in one.
       reports:
@@ -1094,8 +1100,13 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** Every event of every agent passes through here. */
   onEvent(agentId: string, stored: StoredEvent): void {
     const { event, sessionId } = stored;
-    if (event.type !== "turn.end" && event.type !== "turn.start" && event.type !== "permission.request" && event.type !== "error") return;
+    if (event.type !== "turn.end" && event.type !== "turn.start" && event.type !== "permission.request" && event.type !== "permission.resolved" && event.type !== "error") return;
     const run = this.current(agentId);
+    if (event.type === "permission.resolved" || (event.type === "permission.request" && event.auto !== true)) {
+      // The Schedule list and the Loops tab say that a run waits for the person, from the question to its answer.
+      if (run && sessionId !== null && sessionId === run.progress.sessionId) this.changed();
+      if (event.type === "permission.resolved") return;
+    }
     if (event.type === "error") {
       // Kept for the reply's end, which tells a refused model call from a reply that was cut short.
       if (run && run.state === "running" && sessionId !== null && sessionId === run.progress.sessionId && this.memory(run).turnOpen) {
@@ -1130,15 +1141,28 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       }
       return;
     }
-    // The agent's harness asks before it uses finish_step. Catervas answers yes
-    // itself, or every step would wait in the Inbox, and so for the one tool of
-    // its own judge's and evaluator's runs. Any other tool is left to the
-    // agent's own approval setting.
-    if (run.state !== "running" || sessionId === null || sessionId !== run.progress.sessionId) return;
-    const called = event.toolCallId ? this.host.toolName(agentId, event.toolCallId) : null;
-    if (!isFinishStep(event.toolName, event.tool, called)) return;
-    const allow = event.options.find((option) => option.kind === "allow_once") ?? event.options.find((option) => option.kind === "allow_always");
+    const allow = this.answerToFinishStep(agentId, sessionId, event);
     if (allow) void this.host.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+  }
+
+  /**
+   * The answer to a question about finish_step in a run, or null for any other question. The agent's harness asks
+   * before it uses finish_step. Catervas answers yes itself, or every step would wait in the Inbox. Any other tool is
+   * left to the agent's own approval setting, or to `runMayUse` (run-tools.ts).
+   */
+  answerToFinishStep(agentId: string, sessionId: string | null, event: Extract<StoredEvent["event"], { type: "permission.request" }>): PermissionOption | null {
+    const run = this.current(agentId);
+    if (!run || run.state !== "running" || sessionId === null || sessionId !== run.progress.sessionId) return null;
+    const called = event.toolCallId ? this.host.toolName(agentId, event.toolCallId) : null;
+    if (!isFinishStep(event.toolName, event.tool, called)) return null;
+    return event.options.find((option) => option.kind === "allow_once") ?? event.options.find((option) => option.kind === "allow_always") ?? null;
+  }
+
+  /** The id of the question that a run's agent waits with for the person's Yes, or null. */
+  waitsForYes(run: ShortRun): string | null {
+    const sessionId = run.progress.sessionIds.at(-1);
+    if (run.state !== "running" || run.agentId === null || sessionId === undefined) return null;
+    return this.host.waitsForYes?.(run.agentId, sessionId) ?? null;
   }
 
   /** The agent has just started. A run that lost its reply when the agent went down goes on now. */

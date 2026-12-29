@@ -113,6 +113,8 @@ export interface LoopRunView {
   stopAfterRound: boolean;
   /** Why it waits for the person, while it does. */
   waitingFor: "limit" | "failed" | null;
+  /** While its agent waits for the person's Yes to a step of the round: the id of that question. Left out otherwise. */
+  asks?: string;
   /**
    * Where it stops and asks: the last round, and the work in all, that it may reach. After the person says to go on,
    * both lie further on.
@@ -239,6 +241,7 @@ export class LoopBook {
     const records = this.runner.records(job.id, 4);
     const going = records.find((record) => record.endedAt === null) ?? null;
     const last = records.find((record) => record.endedAt !== null && record.startedAt !== null) ?? null;
+    const asks = going === null ? null : this.runner.waitsForYes(going);
     const state: LoopState = going === null ? "stopped" : going.state === "asking" ? "asking" : going.state === "waiting" ? "waiting" : "running";
     return {
       id: job.id,
@@ -253,7 +256,7 @@ export class LoopBook {
       effort: job.effort,
       efforts: this.host.efforts(job.loop!.agentId),
       state,
-      run: going ? { ...runView(going, this.runner.chatsOf(going)), workedMs: this.runner.workedMs(going) } : null,
+      run: going ? { ...runView(going, this.runner.chatsOf(going)), workedMs: this.runner.workedMs(going), ...(asks !== null && { asks }) } : null,
       last: last ? runView(last, this.runner.chatsOf(last)) : null,
       updatedAt: job.updatedAt,
       version: job.version,

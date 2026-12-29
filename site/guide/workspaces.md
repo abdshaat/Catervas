@@ -266,7 +266,7 @@ At the top of **Schedule**, the **Today** strip shows the day as a line from 00:
 
 Under the strip, the jobs stand in four groups:
 
-- **Needs you**: a job whose run asks you a question, a job whose last run failed or ended without a report from the agent, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
+- **Needs you**: a job whose run asks you a question or waits for your yes to a step, a job whose last run failed or ended without a report from the agent, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
 - **Running now**: a job with a run that goes on, with the step it is on, **Watch** to open the run's conversation, and **Stop this run**.
 - **Scheduled**: the other switched-on jobs, the soonest wake-up first.
 - **Switched off**: the jobs that are off. This group is folded until you open it.
@@ -276,6 +276,12 @@ Each row shows the job's name, when it wakes up and the agent that runs it. Smal
 **Every run**, at the top, lists the newest runs of every job together, newest first. Press a run to open its conversation.
 
 If the agent's model refuses a step, the run ends at once as **Failed**. The model can refuse because the workspace has no model key, or because the key was refused. The run's reason says why and what to do. If something only interrupted the agent, for example a restart, the run sends the step again, a few times at most.
+
+### When a run waits for your yes
+
+An agent that asks before some steps also asks in a job. The job then waits until you answer, also at night. If the agent of a job works in such a mode, a line at the top of **Schedule** and of the job says so. **Change when it asks** opens the agent's [Approvals](/guide/chat-and-approvals#approvals). A job made only of code steps asks nothing.
+
+While a run waits, its job stands under **Needs you** with the words **Asks you**, the step and its answer buttons. **Open the run** opens its conversation, and **Stop this run** ends it. [Approvals in a job or a loop](/guide/chat-and-approvals#approvals-in-a-job-or-a-loop) lists what the agent can do in a run without a question.
 
 ### Changing a job
 

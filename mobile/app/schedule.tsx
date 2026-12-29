@@ -41,7 +41,7 @@ function Job({ job, group }: { job: PhoneJob; group: string }) {
   const [wanted, setWanted] = useState<boolean | null>(null);
   const on = wanted ?? job.on;
   const last = jobRunState(job.lastRun.result);
-  const runs = job.lastRun.result === "running";
+  const runs = job.lastRun.result === "running" || job.lastRun.result === "waiting-for-you";
   return (
     <View style={{ marginHorizontal: 16, marginBottom: 12, padding: 16, paddingBottom: 8, borderRadius: 16, borderCurve: "continuous", borderWidth: 1, borderColor: colours.line, backgroundColor: colours.raised }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
