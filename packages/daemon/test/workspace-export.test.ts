@@ -110,10 +110,10 @@ beforeAll(async () => {
     name: "Checkout flow",
     content: { nodes: [{ id: "cart", type: "service", label: "Cart" }, { id: "db", type: "database", label: "Orders" }], edges: [{ id: "save", from: "cart", to: "db", label: "Save order" }] },
   });
-  await client.call("POST", `/api/groups/${group.id}/sheets`, {
-    name: "Prices",
-    content: { columns: [{ id: "item", name: "Item", type: "text" }, { id: "cost", name: "Cost", type: "number" }], rows: [{ id: "one", cells: { item: "Cardboard box", cost: 4 } }] },
-  });
+  client.daemon.manager.items.createSheet(group.id, "Prices", {
+    columns: [{ id: "item", name: "Item", type: "text" }, { id: "cost", name: "Cost", type: "number" }],
+    rows: [{ id: "one", cells: { item: "Cardboard box", cost: 4 } }],
+  }, null);
   const design = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/design-systems`, { name: "Shop look" });
   const entry = (section: string, name: string, data: Record<string, unknown>) => client.call("POST", `/api/groups/${group.id}/design-systems/${design.id}/entries`, { section, name, data });
   await entry("colours", "Brand blue", { light: "#1144aa", usage: "For the main button" });
@@ -316,7 +316,7 @@ it("gives a page no name that leads to another folder", async () => {
 });
 
 it("gives the client's copy the sheets and the design systems too, without those in the Deleted list", async () => {
-  const gone = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/sheets`, { name: "Old prices", content: { columns: [], rows: [] } });
+  const gone = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/sheets`, { name: "Old prices" });
   await client.call("DELETE", `/api/items/${gone.id}`);
   const { body } = await client.daemon.manager.workspaces.exports.forClient(group.id);
   const zip = Buffer.from(await new Response(body).arrayBuffer()).toString("latin1");
