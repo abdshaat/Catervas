@@ -93,6 +93,9 @@ const OWN_TOOL_WORDS: Record<string, string> = {
   comment_on_design_system: "Commented on a design system",
   list_page_versions: "Looked at the versions of a page",
   finish_step: "Finished a step of the job",
+  read_agents: "Looked at the agents of the workspace",
+  find_agent_parts: "Looked up what an agent can be made of",
+  save_agent: "Made or changed an agent",
 };
 
 /** The first word of what a tool did, as it asks to do it: "Made a page" is "make a page". */
@@ -107,6 +110,7 @@ const ASKS_TO: Record<string, string> = {
   update_job: "change a job that exists already",
   delete_job: "delete a job",
   delete_artifact: "delete or bring back something in the workspace",
+  save_agent: "make or change an agent",
 };
 
 /** What a tool of Catervas asks to do, such as "make a page", or null for one that this table does not know. */
@@ -118,7 +122,7 @@ function ownToDo(tool: string): string | null {
 }
 
 /** The connectors of Catervas itself. Another one can have a name that begins the same. */
-const OWN = new Set(["catervas-workspace", "catervas-jobs"]);
+const OWN = new Set(["catervas-workspace", "catervas-jobs", "catervas-agents"]);
 
 /** The name of a tool of Catervas, from the name that the program gives or shows, or null for any other step. */
 export function ownTool(name: string): string | null {

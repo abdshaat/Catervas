@@ -21,6 +21,11 @@ describe("what an agent asks to do", () => {
     expect(askedWords({ tool: "mail: send_email", toolKind: "other" })).toEqual({ does: "use the service", exact: "Mail: send email" });
   });
 
+  it("knows the tools with which an agent makes other agents", () => {
+    expect(askedWords({ tool: "catervas-agents: save_agent", toolKind: "other" })).toEqual({ does: "make or change an agent", exact: null });
+    expect(stepWords({ name: "mcp__catervas-agents__read_agents", toolKind: "other" })).toBe("Looked at the agents of the workspace");
+  });
+
   it("holds the whole command and the whole path", () => {
     const command = `cd /tmp && ${"echo one && ".repeat(100)}rm -rf notes`;
     expect(askedWords({ tool: command, toolKind: "execute" })).toEqual({ does: "run this command", exact: command });
