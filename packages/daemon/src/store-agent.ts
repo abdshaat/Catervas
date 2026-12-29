@@ -1225,6 +1225,12 @@ export class AgentData {
     return said("NOT LIKE", "LIMIT 1").length > 0 || said("LIKE", "").some((each) => !isCommandText(each.text));
   }
 
+  /** Whether a message that the person wrote reached the agent, in any thread that is still kept. */
+  hasHeardPerson(agentId: string): boolean {
+    const threads = this.db.prepare(`SELECT session_id AS id FROM thread_marks WHERE agent_id = ? AND person_at > 0 ORDER BY person_at`).all(agentId) as { id: string }[];
+    return threads.some(({ id }) => this.hasUserMessage(agentId, id));
+  }
+
   /** The commands that the agent's program last listed, or none when it never listed any. */
   lastCommands(agentId: string): SlashCommand[] {
     const event = this.recentEventsOfType(agentId, "commands.update", 1)[0]?.event;

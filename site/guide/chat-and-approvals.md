@@ -220,7 +220,7 @@ The mark after the title is about work that the agent sent to a repository on Gi
 | A purple symbol | Somebody merged the pull request, so the changes are now part of the repository. |
 | A red symbol | Somebody closed the pull request without a merge. |
 
-Press a pull request's mark to open it on GitHub. If the conversation opened several pull requests, the mark shows the state that most needs you. Point at any mark to read what it means.
+Press a pull request's mark to open it on GitHub. To read what it changes without GitHub, see [See what a pull request changes](/guide/github#see-what-a-pull-request-changes). If the conversation opened several pull requests, the mark shows the state that most needs you. Point at any mark to read what it means.
 
 Catervas notices a push or a pull request when it reads the commands that the agent runs. Then it asks GitHub for the state of the pull request, with the GitHub account that you gave the agent. As a result, a pull request that you merge on GitHub turns purple here the next time the list loads. An agent with no GitHub account in Catervas still gets the mark. But the mark stays as it was when the agent opened the pull request.
 
@@ -327,7 +327,9 @@ When an agent waits for a result, its conversation shows the turning circle in t
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
-- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](/guide/threads#requests) explains the marks.
+- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](/guide/threads#requests) explains the marks. If you wrote your last message as a list and the agent recorded fewer requests than your list has points, the points stay below the requests. Then you can compare them with the reply.
+- **Steps of the code work** shows for a thread that changes code. It says which of these steps Catervas saw: a recorded request, a branch of its own, a run of the tests, a pull request and the merge. A run of the tests does not mean that every test passed. Only a run that did not succeed has the mark for a failure. Catervas never takes these steps from the words of the agent.
+- **Work for other agents** lists the work that this thread gave to other agents of the workspace, with its state and its result. Click a row to open the other agent's thread.
 - **Subagents** lists each helper agent that the agent started in this conversation, when it started one. The list has two groups. **Working** comes first and holds the helpers that work now, in the order they started. **Finished** comes next and holds the helpers that are done, failed or stopped, the newest first. While a helper still works, **Finished** is folded: press it to open it. When the last helper ends, **Finished** opens by itself. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
@@ -342,9 +344,25 @@ Outputs and Used cover the whole conversation, also the earlier parts that you d
 
 To make the panel wider or narrower, drag its left edge. You can also press Tab until the edge is chosen, then use the left and right arrow keys. To go back to the first width, double-click the edge. Your browser remembers the width. The panel cannot grow so wide that the chat beside it becomes narrower than 420 pixels.
 
+### When a reply does not agree with its steps
+
+An agent can write that work is done when it is not. Catervas knows which steps the agent took. When the reply claims more than its steps show, an amber line stands below the reply. For example:
+
+- The agent used no tool in the reply, but it says that it made a file, or it answers a command that you asked it to run.
+- The agent only read files, but it says that it changed one.
+- The agent says that something is in **Artifacts**, but the reply made or changed no artifact.
+- The agent says that another agent of the workspace checked the work, but that agent got no work from the thread.
+- A subagent did not finish its work.
+
+Catervas reads the words of the reply for this, so it does not find each false claim. A line can also stand below a reply that is correct. The line itself says only what Catervas knows of the steps.
+
+### Use an answer in another thread
+
+When the workspace has another agent that you can talk to, the button **Use in another thread** stands below the last reply. It lists the open threads of the other agents, and a new thread with each of them. Choose one, and Catervas opens it with the answer in the message box. Nothing goes to the agent before you press Send.
+
 ### Subagents
 
-Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. Catervas shows each subagent in these places:
+Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. A subagent is not one of the other agents of your workspace, and it does not have their instructions. Catervas shows each subagent in these places:
 
 - In the panel beside the chat, in the part **Subagents**. This part is where you follow the subagents' work. When a subagent starts, the panel opens by itself on a wide screen. In a narrower window, the **Progress** button above the chat shows how many subagents work.
 - In the chat, where the agent started it, as one line with the subagent's letter, its task and its state.
@@ -372,7 +390,7 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 - on the **Home** page
 - under **Waiting on you** in the sidebar on the left
 
-**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The question shows all of the step, and a long one scrolls. The lines of a file that change show in the conversation. For the tool of a service, the question also shows what goes to the service, such as the address and the text of an email. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The question shows all of the step, and a long one scrolls. The lines of a file that change show in the conversation. For the tool of a service, the question also shows what goes to the service, such as the address and the text of an email. For a command, the question shows the reason that the agent wrote for it, when there is one. That reason is a claim of the agent, so read the command too. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
 When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different. Catervas does not read a file outside the project folder of the agent. For such a file, the request says that you do not see what the file holds now.
 

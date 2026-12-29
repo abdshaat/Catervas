@@ -1,0 +1,95 @@
+import { CatervasError } from "./errors.js";
+import { stateFrom, type PullRequestState } from "./remote.js";
+
+/**
+ * What a pull request of a thread changes, read from GitHub when the person opens it beside the thread. It is only for
+ * reading: the person merges on GitHub, or tells the agent to.
+ */
+
+/** One file that a pull request changes. */
+export interface ChangedFile {
+  path: string;
+  /** Its earlier name, when the pull request gives it a new one. */
+  from?: string;
+  status: "added" | "removed" | "changed" | "renamed";
+  added: number;
+  removed: number;
+  /** The changed lines as GitHub gives them, or null when it gives none, as for a picture or a very large change. */
+  patch: string | null;
+}
+
+/** What a pull request changes, for a person who reads it beside the thread. */
+export interface PullRequestChanges {
+  url: string;
+  repo: string;
+  number: number;
+  title: string;
+  state: PullRequestState;
+  /** The branch with the change, and the branch that it goes into. */
+  branch: string;
+  into: string;
+  added: number;
+  removed: number;
+  /** How many files it changes. More than `files` holds when there are very many. */
+  fileCount: number;
+  files: ChangedFile[];
+}
+
+const PAGE = 100;
+/** The most pages of files that are read. GitHub itself gives at most 3,000 files. */
+const PAGES = 3;
+/** The most characters of one file's lines, and of all files together, that go to the screen. */
+const FILE_CHARACTERS = 200_000;
+const ALL_CHARACTERS = 1_500_000;
+
+type Get = (route: string) => Promise<{ status: number | null; body: any }>;
+
+/** Ask GitHub what a pull request changes. */
+export async function readPullRequestChanges(get: Get, { url, repo, number }: { url: string; repo: string; number: number }): Promise<PullRequestChanges> {
+  const route = `/repos/${repo}/pulls/${number}`;
+  const pull = answered(await get(route));
+  const files: ChangedFile[] = [];
+  let left = ALL_CHARACTERS;
+  for (let page = 1; page <= PAGES; page++) {
+    const listed = answered(await get(`${route}/files?per_page=${PAGE}&page=${page}`));
+    if (!Array.isArray(listed)) throw unclear();
+    for (const found of listed) {
+      const file = changedFile(found);
+      if (file.patch !== null && (file.patch.length > FILE_CHARACTERS || file.patch.length > left)) file.patch = null;
+      left -= file.patch?.length ?? 0;
+      files.push(file);
+    }
+    if (listed.length < PAGE) break;
+  }
+  return {
+    url, repo, number, title: text(pull.title), state: stateFrom(pull), branch: text(pull.head?.ref), into: text(pull.base?.ref),
+    added: count(pull.additions), removed: count(pull.deletions), fileCount: Math.max(count(pull.changed_files), files.length), files,
+  };
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const count = (value: unknown) => (typeof value === "number" ? value : 0);
+const STATUS: Record<string, ChangedFile["status"]> = { added: "added", copied: "added", removed: "removed", renamed: "renamed" };
+
+function changedFile(found: any): ChangedFile {
+  const status = STATUS[text(found?.status)] ?? "changed";
+  return {
+    path: text(found?.filename),
+    ...(status === "renamed" && typeof found.previous_filename === "string" && { from: found.previous_filename }),
+    status,
+    added: count(found?.additions),
+    removed: count(found?.deletions),
+    patch: typeof found?.patch === "string" ? found.patch : null,
+  };
+}
+
+const unclear = () => new CatervasError(502, "GitHub did not answer as expected. Try again in a moment.");
+
+function answered({ status, body }: { status: number | null; body: any }): any {
+  if (status === 200 && body !== null && typeof body === "object") return body;
+  if (status === null) throw new CatervasError(502, "Catervas cannot reach GitHub now. Look at the internet connection of this computer, and try again.");
+  if (status === 404) throw new CatervasError(404, "GitHub does not show this pull request. It may not exist any more, or the GitHub account has no access to it.");
+  if (status === 401) throw new CatervasError(409, "GitHub does not accept the sign-in any more. Connect the GitHub account again.");
+  if (status === 403 || status === 429) throw new CatervasError(502, "GitHub refuses the question now, which often means too many questions in a short time. Try again later.");
+  throw unclear();
+}
