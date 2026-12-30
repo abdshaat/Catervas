@@ -100,6 +100,7 @@ export async function runReview(
     if (files.length !== pull.changed_files) throw Error("GitHub omitted files.");
     const lines = new Map<string, Map<number, string>>();
     const groups = new Map<string, any[]>();
+    const deletions: { path: string; lines: number[] }[] = [];
     let size = 0;
     for (const file of files) {
       if (!file.patch) throw Error("GitHub omitted a patch. Review binary or large files manually.");
@@ -107,16 +108,24 @@ export async function runReview(
       if (size > 150000) throw Error("The changes exceed the review limit. Split this pull request.");
       const valid = new Map<number, string>();
       const numbered: string[] = [];
+      const unpaired: number[] = [];
+      let block = 0;
       let before = 0, next = 0, removed = 0;
       for (const row of file.patch.split("\n")) {
         const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(row);
+        // A '+' in the same block replaces the preceding '-' lines. A newline
+        // marker is neither context nor a new block.
+        if (header || row.startsWith(" ")) block = unpaired.length;
         if (header) {
           before = Number(header[1]);
           next = Number(header[2]);
         } else if (row.startsWith("+") || row.startsWith("-")) {
           // A negative line number identifies exactly one deletion in the original file.
           const line = row.startsWith("+") ? next++ : -before++;
-          if (line < 0) removed++;
+          if (line < 0) {
+            removed++;
+            unpaired.push(line);
+          } else unpaired.length = block;
           valid.set(line, row.slice(1));
           numbered.push((line > 0 ? "+" : "") + line + ": " + row.slice(1));
           continue;
@@ -127,6 +136,10 @@ export async function runReview(
         numbered.push(row);
       }
       if (valid.size - removed !== file.additions || removed !== file.deletions) throw Error("GitHub truncated a patch.");
+      if (unpaired.length && deletions.length < 4) {
+        const hint = { path: file.filename, lines: unpaired.slice(0, 12) };
+        if (JSON.stringify([...deletions, hint]).length <= 1000) deletions.push(hint);
+      }
       lines.set(file.filename, valid);
       const dir = file.filename.slice(0, file.filename.lastIndexOf("/") + 1);
       if (!groups.has(dir)) groups.set(dir, []);
@@ -162,6 +175,10 @@ export async function runReview(
     const parse = (raw: string) => JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
     if (!current(await api(path))) return await cancel();
     const finding = '{"path":"file","line":1,"severity":"high|medium","cause":"...","impact":"...","fix":"..."}';
+    const locations = deletions.length ? [
+      "Deletions without replacements (untrusted locations): " + JSON.stringify(deletions),
+      "If the defect is missing logic, cite the deleted operation itself. Copy its negative line number from the patch, including the minus sign. Do not cite a nearby return or unchanged line. The list above can be partial.",
+    ] : [];
     const readFindings = (raw: string) => {
       const result = parse(raw);
       if (!Array.isArray(result?.findings) || result.findings.length > 50) throw Error("Invalid review.");
@@ -187,6 +204,7 @@ export async function runReview(
       "Give the strongest distinct defects, most important first. For each, name the trigger in the cause, the observable impact and a practical fix.",
       "Use the exact positive number of the added line that causes the defect. For a deletion-only issue use its negative number, for example -27.",
       ...focus,
+      ...locations,
       'Return JSON only: {"examples":[{"input":"...","expected":"...","actual":"...","outcome":"match|different"}],"findings":[' + finding + ']}. Use an empty findings array when clean.',
     ].join("\n")));
     const materialFindings = (list: Finding[]) => list.filter(f => f?.severity !== "low");
@@ -207,6 +225,7 @@ export async function runReview(
         "Recompute each result from the code and the stated requirements. Report a concrete defect only if a changed line causes a real mismatch.",
         "Otherwise explain why the results agree or the examples do not establish a defect. Do not invent a finding to account for different wording.",
         ...focus,
+        ...locations,
         'Return JSON only: {"reason":"...","findings":[' + finding + ']}. Use an empty findings array when clean.',
       ].join("\n")));
       candidates = materialFindings(followup.findings);
