@@ -134,7 +134,7 @@ import { AGENTS_CONNECTOR, isAgentsCall, type AgentsCaller } from "./agents-mcp.
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, saysUsageLimit, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
-import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
+import { MARKER, skillDescription, skillName, syncSkills, syncSkillsLive, type Library, type SkillInfo } from "./library.js";
 import type { HandedOver } from "./thread-tools.js";
 import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents, type SkillFolder } from "./skill-files.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemSection, hasEcosystemLines, withEcosystemLines, type Ecosystem } from "./ecosystems.js";
@@ -453,6 +453,8 @@ const CONNECTORS_LEFT_KEY = "connectors-left";
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 /** Where Catervas keeps that the person has written to an agent. */
 const heardPersonKey = (agentId: string) => `heard-person/${agentId}`;
+/** Where Catervas keeps that a changed skill waits for the end of a running agent's work, or of its start. */
+const skillsLaterKey = (agentId: string) => `skills-later/${agentId}`;
 /** Where Catervas keeps what an agent's run began without: a RestartNote. */
 const restartWaitingKey = (agentId: string) => `restart-waiting/${agentId}`;
 
@@ -462,7 +464,7 @@ interface RestartNote {
   epoch: number;
   /** The choices that this run began with, as `takenAtStart` writes them. Set at the first change of one of them. */
   began?: string;
-  /** Something else changed too, such as a skill, which Catervas cannot compare with what the run began with. */
+  /** Something else changed too, such as a permission taken away, which Catervas cannot compare with what the run began with. */
   other?: true;
   /** The person closed the notice, and nothing changed since. */
   closed?: true;
@@ -761,7 +763,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
         record: (agentId) => this.record(agentId),
         writeGitIdentity: (spec) => this.writeGitIdentity(spec),
-        waitForRestart: (agentId) => this.waitForRestart(agentId),
+        skillsChanged: (agentId) => this.skillsChanged(agentId),
         attachSkillTo: (holder, name) => this.attachSkillTo(holder, name),
         detachSkillFrom: (holder, name) => this.detachSkillFrom(holder, name),
         views: this.views,
@@ -1895,7 +1897,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       skillsDir: agentPaths(spec.id, this.catervasHome).skills,
       save: (patch) => {
         this.store.updateSpec({ ...this.record(spec.id).spec, ...patch });
-        if (patch.skills) this.waitForRestart(spec.id);
+        if (patch.skills) this.skillsChanged(spec.id);
         this.changed(spec.id);
       },
     };
@@ -2390,7 +2392,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const own = this.homeSkillDirs(agentId).get(name);
     if (own && !this.record(agentId).spec.skills.includes(name)) {
       removeAgentPlace(agentPaths(agentId, this.catervasHome).home, own.entry);
-      this.waitForRestart(agentId);
+      // Its workspace possibly gives one of the same name, which comes in its place now.
+      this.skillsChanged(agentId);
+      this.changed(agentId);
       return this.get(agentId);
     }
     this.detachSkillFrom(this.own(agentId), name);
@@ -2420,7 +2424,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       holder.save({ skills: [...holder.skills, name] });
     }
     const instructions = this.addEcosystemInstructions(agentId, ecosystem);
-    if (instructions === "written") this.waitForRestart(agentId);
+    // A new thread reads the lines by itself where the program reads new skills while it runs.
+    if (instructions === "written" && !getAdapter(this.record(agentId).spec.harness.id)?.readsNewSkills) this.waitForRestart(agentId);
     // Kept with the agent, so that the Agents page can say which ecosystems each agent was given.
     const given = this.record(agentId).spec;
     if (!(given.ecosystems ?? []).includes(ecosystem.id)) this.store.updateSpec({ ...given, ecosystems: [...(given.ecosystems ?? []), ecosystem.id] });
@@ -4824,7 +4829,40 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store.setModeChosenAt(id, Date.now());
   }
 
-  /** A change of a running agent that it takes only at its next start, such as a skill. Kept until then, so that every page can say so. */
+  /** The running agents, by id, with a changed skill that waits: the memory of `skillsLaterKey`, which is read at each event. */
+  private readonly skillsLater = new Set<string>();
+
+  private setSkillsLater(id: string, later: boolean): void {
+    if (later) this.skillsLater.add(id);
+    else this.skillsLater.delete(id);
+    if ((this.store.hostSetting(skillsLaterKey(id)) === "yes") !== later) this.store.setHostSetting(skillsLaterKey(id), later ? "yes" : "");
+  }
+
+  /**
+   * The skills that an agent can use changed. A stopped agent gets them at its next start. A running one gets them now,
+   * where its program reads them while it runs, and otherwise the change waits for a restart, as it does when the copying fails.
+   */
+  private skillsChanged(id: string): void {
+    const record = this.store.getAgent(id);
+    if (!record) return;
+    const adapter = getAdapter(record.spec.harness.id);
+    if (!adapter?.skillsDir || !adapter.readsNewSkills) return this.waitForRestart(id);
+    // This start possibly copied the skills before the change, so they are looked at again when it ends.
+    if (record.state === "starting") return this.setSkillsLater(id, true);
+    if (record.state !== "running") return;
+    const paths = agentPaths(id, this.catervasHome);
+    try {
+      const came = syncSkillsLive(this.uses(record.spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"), !this.isQuiet(id));
+      this.setSkillsLater(id, came === "later");
+      if (came === "refused") this.waitForRestart(id);
+    } catch (error) {
+      console.error(`Could not give ${record.spec.name} a changed skill while it runs: ${(error as Error).message}`);
+      this.setSkillsLater(id, false);
+      this.waitForRestart(id);
+    }
+  }
+
+  /** A change of a running agent that it takes only at its next start. Kept until then, so that every page can say so. */
   waitForRestart(id: string): void {
     const record = this.store.getAgent(id);
     if (!record) return;
@@ -5277,6 +5315,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             target: { ...view, bin: adapter.docker?.bin ?? detected.path },
           }),
         });
+        this.setSkillsLater(id, false);
         if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"));
         this.writeGitIdentity(spec);
         keepAttachmentsOutOfGit(paths.workspace);
@@ -5344,6 +5383,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         }
         this.store.setStoppedBy(id, null);
         this.setState(id, "running");
+        if (this.skillsLater.has(id)) this.skillsChanged(id);
         this.carryOn(id);
         this.jobs.onStarted(id);
         this.notices.onStarted(id);
@@ -5431,7 +5471,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   takeWaitingMessageBack(agentId: string, sessionId: string, id: string): ReturnType<WaitingMessages["takeBack"]> {
     this.waitingThread(agentId, sessionId);
     const back = this.waitingMessages.takeBack(agentId, sessionId, id);
-    this.restartIfQuiet(agentId);
+    this.whenQuiet(agentId);
     return back;
   }
 
@@ -5681,8 +5721,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return ![...this.delivering.keys()].some((key) => key.startsWith(`${id}/`));
   }
 
-  /** The restart that waited for the end of the agent's work, once nothing goes on in it any more. */
-  private restartIfQuiet(id: string): void {
+  /** The changed skills and the restart that waited for the end of the agent's work, once nothing goes on in it any more. */
+  private whenQuiet(id: string): void {
+    if (this.skillsLater.has(id) && !this.detaching && this.isQuiet(id)) this.skillsChanged(id);
     const waiting = this.restartWhenIdle.get(id);
     if (waiting && !this.detaching && this.isQuiet(id)) void this.restartToConnect(id, waiting).catch(() => undefined);
   }
@@ -5736,7 +5777,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
-      for (const key of [accountRestartKey(id), restartWaitingKey(id), heardPersonKey(id)]) if (this.store.hostSetting(key)) this.store.setHostSetting(key, "");
+      this.skillsLater.delete(id);
+      for (const key of [accountRestartKey(id), restartWaitingKey(id), skillsLaterKey(id), heardPersonKey(id)]) if (this.store.hostSetting(key)) this.store.setHostSetting(key, "");
       this.chatgptConnectors.forget(id);
       // The account ids that an agent from before 28 December 2026 kept of a ChatGPT plan it lost.
       if (this.store.hostSetting(`model-center-reopen/${id}`) !== null) this.store.setHostSetting(`model-center-reopen/${id}`, "[]");
@@ -5871,6 +5913,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
           // without any would send the person to a page for connectors that is gone, because it was told of it.
           if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
+          // A skill that was to leave after the work, or that came during a start.
+          if (this.store.hostSetting(skillsLaterKey(spec.id))) this.skillsChanged(spec.id);
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
           // A text is from an older Catervas.
           if (owed) this.restartForAccount(spec.id, owed.startsWith("[") ? (JSON.parse(owed) as string[]) : owed);
@@ -6356,7 +6400,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (left > 0) this.delivering.set(key, left);
       else {
         this.delivering.delete(key);
-        this.restartIfQuiet(message[0]);
+        this.whenQuiet(message[0]);
       }
     }
   }
@@ -7663,7 +7707,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (news) this.notices.onEvent(agentId, news);
     this.allowCatervasTool(agentId, stored);
     // A restart that was waiting for the agent's task to end can happen now.
-    this.restartIfQuiet(agentId);
+    this.whenQuiet(agentId);
   }
 
   /**

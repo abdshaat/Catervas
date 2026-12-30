@@ -464,7 +464,8 @@ A workspace can also hold artifacts that you and its agents share: pages, sheets
 
 - When you change the GitHub account of a workspace, the change works at once for every agent in the workspace. This includes the agents that run now.
 - When an agent connects a service itself, the new tools are there in its next thread.
-- When you add or remove a skill, the change takes effect the next time each agent starts. The page offers **Restart now** for the agents that run.
+- When you add a skill, each agent in the workspace gets it at once. This includes the agents that run now.
+- When you remove a skill, it leaves at once too. If an agent works at that moment, the skill leaves that agent when the work ends.
 
 ## What the workspace's agents did
 

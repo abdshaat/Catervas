@@ -214,7 +214,7 @@ export function SkillsPage({
           note={
             held.length === 0
               ? "Nothing yet."
-              : `Changes apply on the next start.${
+              : `Changes reach ${agent.name} at once. A skill that you take away while ${agent.name} works leaves when the work ends.${
                   fromWorkspace > 0 && agent.group ? ` The ones from “${agent.group.name}” are switched off on the workspace's screen.` : ""
                 }`
           }

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { getAdapter } from "@catervas/adapters";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentView, GroupView } from "../src/index.js";
 import { phoneAgent } from "../src/phones/phone-views.js";
@@ -12,12 +13,16 @@ import { Client, boot, reply, sleep, tempHome } from "./helpers.js";
  */
 let home: string;
 let client: Client;
+/** A program that reads its skills only at its start: there a skill waits. With the others it does not (skills-live.test.ts). */
+const fake = getAdapter("fake")!;
+const live = fake.readsNewSkills;
 
 beforeEach(async () => {
   home = tempHome();
   client = await boot(home);
 });
 afterEach(async () => {
+  fake.readsNewSkills = live;
   await client.destroyAll();
   await client.daemon.close();
   fs.rmSync(home, { recursive: true, force: true });
@@ -62,6 +67,7 @@ describe("changes that wait for a restart of a running agent", () => {
   });
 
   it("still wait when a skill was added too, although the choice is back", async () => {
+    fake.readsNewSkills = undefined;
     await skill("house-style");
     const agent = await client.createAgent();
     await client.call("POST", `/api/agents/${agent.id}/skills`, { name: "house-style" });
@@ -104,6 +110,7 @@ describe("changes that wait for a restart of a running agent", () => {
   });
 
   it("come from skills too, for the agent itself and for each agent of a workspace", async () => {
+    fake.readsNewSkills = undefined;
     await skill("house-style");
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Harbour Bakery" });
     const first = await client.createAgent({ groupId: group.id });

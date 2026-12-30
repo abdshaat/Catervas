@@ -83,8 +83,7 @@ export function Groups({
   alwaysBack?: boolean;
 }) {
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0];
-  // Running agents with a change that waits until the person restarts them, such as a
-  // skill that was just added to their group.
+  // Running agents with a change that waits until the person restarts them.
   const waiting = agents.filter((agent) => agent.state === "running" && agent.restartWaiting?.itself === false);
   if (group && !alwaysBack) {
     return (
@@ -447,7 +446,7 @@ function Workspace({
             <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
               <GitHubSection agent={group} github={github} />
             </Section>
-            <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes apply on the next start.">
+            <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes reach the agents at once.">
               <Skills agent={group} library={skills} catalog={skillCatalog} />
             </Section>
             <Section title="Export" icon={<Archive size={15} aria-hidden />} hint="A full copy, on a schedule, into your company's own storage.">
@@ -638,7 +637,7 @@ function Group({
       <Section
         title="Skills"
         icon={<SkillsSymbol size={17} />}
-        hint="Changes apply on the next start."
+        hint="Changes reach the agents at once."
       >
         <Skills agent={group} library={skills} catalog={skillCatalog} />
       </Section>
