@@ -87,12 +87,11 @@ Catervas can read a pull request only when GitHub shows it to the GitHub account
 - The workspace has no GitHub account.
 - The account has no access to the repository.
 
-Catervas then does not know if the pull request is merged. So the thread does not wait for the merge. It goes to **Not settled yet**, with words such as "Catervas cannot see PR 12. Settle the thread when it is merged or closed."
+Catervas then does not know if the pull request is merged. So the thread does not wait for the merge, and it settles without a press from you. The request still shows "not visible to Catervas" beside the pull request.
 
-To solve this, do one of these steps:
+To let Catervas follow the pull request, choose its repository for the workspace. The thread then waits for the merge again, and Catervas learns of the merge by itself.
 
-- To let Catervas follow the pull request, choose its repository for the workspace. Catervas then learns of the merge by itself.
-- If the pull request is merged or closed, press **Settle**. The result then says that Catervas could not see the merge.
+You can also keep such a thread open until you settle it. Switch that on under **Settings**, [**Questions**](/guide/settings#questions). The thread then goes to **Not settled yet**, with words such as "Catervas cannot see PR 12. Settle the thread when it is merged or closed." When you press **Settle**, the result says that Catervas could not see the merge.
 
 When GitHub does not answer for a short time, nothing changes. Catervas keeps what it knew last and asks again.
 
@@ -109,7 +108,7 @@ Catervas sends "Continue" at most three times in a row while nothing moves forwa
 - **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge, a thread that a restart stopped, and a thread whose last reply ended with a problem that you did not look at yet.
 - **Working**: the agent works on the thread now.
 - **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
-- **Not settled yet**: nothing happens in the thread. For example, the agent finished and recorded no request, a request is still open, or Catervas cannot see its pull request. The thread that waited longest is at the top.
+- **Not settled yet**: nothing happens in the thread. For example, the agent finished and recorded no request, or a request is still open. The thread that waited longest is at the top.
 
 ### What the pink number counts
 
@@ -137,7 +136,7 @@ These words do not show on a thread that you stopped yourself. They also do not 
 
 ## Closing a request
 
-If you no longer want something that you asked for, press **Close** beside the open request. Catervas asks you first. Work that runs at that moment goes on, so press **Stop** in the chat if you also want to stop it. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent must not close a request by its own choice. If the agent closed it, the request shows "Closed by the agent", so that you see it. An open pull request of such a request still waits on **Waiting on you**, until it is merged or closed on GitHub. A closed request no longer keeps its thread unsettled.
+If you no longer want something that you asked for, press **Close** beside the open request. One press closes it. If you want a question first, switch it on under **Settings**, [**Questions**](/guide/settings#questions). Work that runs at that moment goes on, so press **Stop** in the chat if you also want to stop it. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent must not close a request by its own choice. If the agent closed it, the request shows "Closed by the agent", so that you see it. An open pull request of such a request still waits on **Waiting on you**, until it is merged or closed on GitHub. A closed request no longer keeps its thread unsettled.
 
 ## Settling a thread by hand
 

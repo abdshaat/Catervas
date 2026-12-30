@@ -27,6 +27,7 @@ import {
   GitPullRequest,
   Archive,
   ChartNoAxesColumn,
+  CircleQuestionMark,
   Stethoscope,
   MessagesSquare,
   X,
@@ -854,6 +855,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
 const GLOBAL_PARTS: { id: GlobalSection; label: string; icon: ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden /> },
   { id: "notices", label: "Notices", icon: <Bell size={15} aria-hidden /> },
+  { id: "questions", label: "Questions", icon: <CircleQuestionMark size={15} aria-hidden /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden /> },
   { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden /> },
   { id: "code-review", label: "Code review", icon: <GitPullRequest size={15} aria-hidden className="max-sm:hidden" /> },

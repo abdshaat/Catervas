@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { ThreadRequest } from "@catervas/core";
 import type { WorkspaceThread } from "@catervas/daemon";
 import { PullRequestSymbol } from "./PullRequestSymbol";
-import { store } from "./store";
+import { store, useCatervas } from "./store";
 import { PULL_WORDS, pullRequestWords, pullState, requestMark, requestOutcome, stoppedThreads, threadTitle } from "./threadsLogic";
 import { Button, ConfirmButton } from "./ui";
 
@@ -36,6 +36,7 @@ const MARK_TONE: Record<ThreadRequest["state"], string> = {
  * says what came of it.
  */
 export function RequestRow({ request, outcome = false }: { request: ThreadRequest; outcome?: boolean }) {
+  const { questions } = useCatervas();
   const mark = requestMark(request);
   const pulls = request.state === "merge" || request.state === "open" ? pullRequestWords(request) : null;
   const result = outcome && (request.state === "settled" || request.state === "closed") ? requestOutcome(request) : null;
@@ -54,6 +55,7 @@ export function RequestRow({ request, outcome = false }: { request: ThreadReques
         <span className="-my-0.5 max-w-full">
           <ConfirmButton
             dense
+            ask={questions.closeRequest}
             title="Close this request: you no longer want it"
             aria-label={`Close the request “${request.words}”`}
             question="You no longer want it. Work that runs now goes on."

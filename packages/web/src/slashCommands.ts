@@ -41,7 +41,7 @@ const OWN: { name: OwnCommand; description: string; hint: string | null; when: (
   { name: "resume", description: "Go back to an earlier thread", hint: "[thread]", when: () => true },
   { name: "model", description: "Choose the model", hint: "[model]", when: (reach) => reach.model },
   { name: "effort", description: "Choose how hard it thinks", hint: "[level]", when: (reach) => reach.effort },
-  { name: "permissions", description: "Choose what the agent may do in this thread without asking", hint: "[mode]", when: (reach) => reach.mode },
+  { name: "permissions", description: "Choose what the agent may do without asking", hint: "[mode]", when: (reach) => reach.mode },
   { name: "plan", description: "Plan first and change nothing in this thread", hint: "[what to plan]", when: (reach) => reach.plan },
   { name: "status", description: "Show the model, the mode and the account", hint: null, when: (reach) => reach.thread },
   { name: "help", description: "Show the keys and the commands of Catervas", hint: null, when: () => true },

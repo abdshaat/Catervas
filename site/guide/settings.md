@@ -41,6 +41,35 @@ Catervas sends notices from an open tab. So keep one Catervas tab open. Work tha
 
 If your browser blocks notices, the section says so. To allow them, open the site settings beside the address, allow **Notifications**, then load the page again. The Catervas app for Windows and Mac does not show notices yet, so open Catervas in your browser for them. Each browser keeps its own choice.
 
+## Questions
+
+Your agents ask you what their mode tells them to ask. Catervas can ask more, and each such question is one more step for you. So these questions are off at first, except the one before a merge. Switch on the ones that you want.
+
+**Jobs and loops** sets when a run stops and waits for your yes:
+
+- **Never**: the run does each step by itself, also a dangerous one. This is the first choice.
+- **Only before a dangerous step**: the run stops only before a step for which Catervas [knows a danger](/guide/chat-and-approvals#warnings-on-a-dangerous-step).
+- **Each time the agent's mode asks**: the run stops at the same steps as a chat.
+
+::: warning
+With **Never**, a run can delete files or change work on GitHub while you are not there. If your jobs or loops work on something that you cannot replace, choose **Only before a dangerous step**.
+:::
+
+A job that starts from a comment on a pull request always asks, because other people write the comments. A step of a job that you marked for your approval waits too.
+
+**Your own work** has a switch for each other question:
+
+| Switch | When it is off | When it is on |
+| --- | --- | --- |
+| **Ask again each time a dangerous step comes** | You can answer **Yes, and don't ask again** also at a dangerous step | A yes to a dangerous step counts one time |
+| **Choose the mode again in each new thread** | A new thread opens in the mode that you chose last | A mode counts only for the thread where you chose it |
+| **Ask before a restart in the middle of work** | **Restart** starts the agent again at once | Catervas first names the threads whose work stops |
+| **Ask before a request is closed** | **Close** closes the request at once | Catervas asks first |
+| **Ask before a merge** | **Merge** merges the pull request at once | Catervas first names the branch and the GitHub account |
+| **Keep a thread open for a pull request that Catervas cannot see** | The thread settles by itself | The thread waits until you press **Settle** |
+
+These choices are for the whole of Catervas, on each of your devices.
+
 ## Accounts
 
 These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).

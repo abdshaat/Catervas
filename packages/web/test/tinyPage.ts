@@ -80,8 +80,8 @@ export class TinyNode {
   }
   /** What a press does: the element's own handler, as React keeps it on the element. */
   press() {
-    const props = Object.entries(this).find(([name]) => name.startsWith("__reactProps"))?.[1] as { onClick?: () => void } | undefined;
-    props?.onClick?.();
+    const props = Object.entries(this).find(([name]) => name.startsWith("__reactProps"))?.[1] as { onClick?: (event: { detail: number }) => void } | undefined;
+    props?.onClick?.({ detail: 1 });
   }
   addEventListener(name: string, hear: (event: unknown) => void) {
     this.heard.set(name, (this.heard.get(name) ?? new Set()).add(hear));

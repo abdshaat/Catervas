@@ -190,6 +190,9 @@ describe("threads", () => {
     const session = await client.newSession(agent.id);
     const id = idOf(await tool(session.id, "add_request", { words: "Fix the footer", code: true }));
     await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Built it.", pull_requests: ["https://github.com/elsewhere/site/pull/2"] });
+    expect((await thread(session.id)).state).toEqual({ settled: true });
+    // The person can choose in Settings that such a thread waits until they settle it.
+    await client.call("PUT", "/api/question-settings", { unseenPullRequests: true });
     const row = await thread(session.id);
     expect(row.state).toEqual({ settled: false, reason: "idle", detail: "Catervas cannot see PR 2. Settle the thread when it is merged or closed." });
     expect(row.requests[0]?.pullRequests).toMatchObject([{ unseen: true }]);
@@ -200,6 +203,7 @@ describe("threads", () => {
     expect(views.some((each) => each.id === session.id)).toBe(true);
     const settled = await client.call<ThreadRow>("POST", `/api/agents/${agent.id}/sessions/${session.id}/settle`, {});
     expect(settled.requests[0]?.result).toBe("Built it.\nSettled by the person. Catervas could not see whether PR 2 was merged.");
+    await client.call("PUT", "/api/question-settings", { unseenPullRequests: false });
   });
 
   it("records the same request one time, also when the agent records it again", async () => {

@@ -56,6 +56,8 @@ You can merge the pull request at the end of the same view, without a visit to G
 2. Select **Merge**. Catervas asks one time, and names the branch and the GitHub account.
 3. Select **Yes, merge**. If you change your mind, select **Cancel**.
 
+To merge with one press, switch off **Ask before a merge** under **Settings**, [**Questions**](/guide/settings#questions).
+
 The thread then shows the pull request as merged, and the request that waited for it settles.
 
 Catervas merges only the version that you saw. If the agent or a person changes the pull request in the meantime, Catervas merges nothing and shows the new changes. A failed check does not stop the merge, unless the rules of your repository need that check. The button is then red and says **Merge all the same**.

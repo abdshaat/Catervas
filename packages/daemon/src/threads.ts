@@ -40,6 +40,8 @@ export interface ThreadsHost {
   sessionPullRequests?(agentId: string, sessionId: string): PullRequestMark[];
   /** Whether Catervas can read a pull request on GitHub. Left out where Catervas does not ask GitHub, and then it can. */
   canSee?(agentId: string, repo: string, number: number): boolean;
+  /** Whether a thread waits for the person to settle it while Catervas cannot see its pull request. Left out, it does not. */
+  waitForUnseen?(): boolean;
   /** The branch that a conversation pushed last, while it has no pull request, or null. */
   pushedBranch?(agentId: string, sessionId: string): string | null;
   /** A thread's requests or marks changed. */
@@ -127,6 +129,7 @@ export class Threads {
       waitingPullRequests: unlinked(requests, pulls)
         .filter((pull) => pull.confirmed && (pull.state === "open" || pull.state === "draft"))
         .map((pull) => this.seenPull(agentId, pull)),
+      waitForUnseen: this.host.waitForUnseen?.() ?? false,
       pushedBranch: this.host.pushedBranch?.(agentId, sessionId) ?? null,
     });
   }

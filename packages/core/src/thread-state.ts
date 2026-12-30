@@ -92,6 +92,8 @@ export interface ThreadFacts {
   settledByPerson?: boolean;
   /** Pull requests that the thread opened, that no request holds, and that GitHub says are not merged or closed yet. */
   waitingPullRequests?: readonly { number: number; unseen?: true }[];
+  /** The person wants to settle a thread by hand while Catervas cannot see its pull request (QuestionSettings). */
+  waitForUnseen?: boolean;
   /** The branch that the agent pushed last, while it has no pull request. */
   pushedBranch?: string | null;
 }
@@ -167,18 +169,21 @@ export function threadState(facts: ThreadFacts): ThreadState {
     ...((facts.stalled || facts.lastEnd === "error" || facts.lastEnd === "limit") && { failed: true as const }),
   });
   if (facts.requests.length === 0 && facts.beforeThreads && !facts.unhandledMessage) return { settled: true };
+  // No news of the merge of an unseen pull request can come. The thread waits for it only if the person wants to settle
+  // it by hand. If Catervas can read the pull request again later, the thread waits for its merge again.
+  const waitsFor = (pull: { unseen?: true }): boolean => !pull.unseen || facts.waitForUnseen === true;
   // A thread can open a pull request that no request holds: after the merge of an earlier one settled its request, or
   // when the agent recorded no request at all. Requests that the person closed leave nothing to wait for. After a close
   // by the agent the thread still waits, because only GitHub says that a pull request is done with (29 December 2026).
-  const later = facts.requests.length === 0 || facts.requests.some((request) => request.state !== "closed" || closedByAgent(request)) ? (facts.waitingPullRequests ?? []) : [];
-  const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter(isOpenPull);
+  const later = facts.requests.length === 0 || facts.requests.some((request) => request.state !== "closed" || closedByAgent(request)) ? (facts.waitingPullRequests ?? []).filter(waitsFor) : [];
+  const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => isOpenPull(pull) && waitsFor(pull));
   // Several requests can hold the same pull request, which has one merge.
   const waits = [...new Map(linked.map((pull) => [pull.url.toLowerCase(), pull])).values(), ...later];
   const names = waits.filter((pull) => !pull.unseen).map((pull) => `PR ${pull.number}`);
   // One that Catervas cannot see is not waited for: the news of its merge would never come, and only the person knows it.
   const unseen = waits.filter((pull) => pull.unseen);
   const cannotSee = unseen.length > 0 ? `Catervas cannot see ${pullRequestNames(unseen)}. Settle the thread when ${unseen.length === 1 ? "it is" : "they are"} merged or closed.` : null;
-  const merges = later.length > 0 || facts.requests.some((request) => request.state === "merge");
+  const merges = later.length > 0 || facts.requests.some((request) => request.state === "merge" && (facts.waitForUnseen === true || !cannotSeeMerge(request)));
   const open = facts.requests.filter((request) => request.state === "open");
   const unopened = facts.pushedBranch ? `Branch ${facts.pushedBranch} has no pull request yet.` : null;
   if (open.length > 0 && !facts.unhandledMessage) {

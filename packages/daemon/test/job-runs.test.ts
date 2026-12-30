@@ -479,6 +479,8 @@ describe("an agent reporting its steps", () => {
   });
 
   it("allows finish_step itself for an agent set to ask, and nothing that only shares its name", async () => {
+    // At first a run asks nothing (question-settings.test.ts).
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "ask-first"), task("two", "ask-other")], { create: { approvals: "ask" } });
     await wakeUp(job);
     // The first step's request is answered by Catervas, so the run reaches the second. The first one also waits for a
@@ -508,6 +510,7 @@ describe("an agent reporting its steps", () => {
 
   // F134: Schedule said "Running now" while the run waited for the person's Yes.
   it("says on the Schedule list that a run waits for the person's Yes, until they answer", async () => {
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
     await wakeUp(job);
     const waiting = await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
@@ -518,6 +521,7 @@ describe("an agent reporting its steps", () => {
     await answer(job.agent, "allow");
     expect((await waitRun(job, ended)).state).toBe("done");
     expect(await listed(job)).toMatchObject({ questionId: null, lastRun: { result: "done" } });
+    await client.call("PUT", "/api/question-settings", { runs: "never" });
   });
 
   it("records nothing for finish_step outside a run, and keeps the connector's name for itself", async () => {
@@ -1011,6 +1015,8 @@ describe("limits on a run", () => {
   it("keeps a run that waits for the person's Yes, for as long as they need and over a restart of Catervas", async () => {
     await client.daemon.close();
     client = await boot({ tickMs: 200 });
+    // The choice of the person stays over the restart too.
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
     await wakeUp(job);
     await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
@@ -1024,8 +1030,10 @@ describe("limits on a run", () => {
     client = await boot({ tickMs: 200 });
     await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
     await kept();
+    expect(await client.call("GET", "/api/question-settings")).toMatchObject({ runs: "always" });
     await answer(job.agent, "allow");
     expect(await waitRun(job, ended)).toMatchObject({ state: "done" });
+    await client.call("PUT", "/api/question-settings", { runs: "never" });
   });
 
   it("skips a run whose agent stays busy for as long as the run can wait", async () => {

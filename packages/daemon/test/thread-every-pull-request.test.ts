@@ -186,6 +186,8 @@ const quiet: ThreadLiveFacts = { asking: false, busy: false, waitsOnStarted: fal
 
 /** A workspace with one agent, its conversations in memory, and a GitHub that lists its pull requests as the real one does. */
 class World {
+  /** The person chose in Settings that a thread waits for them while Catervas cannot see its pull request. */
+  waitForUnseen = false;
   now = START;
   down = false;
   /** How GitHub refuses a question, by a part of its address. */
@@ -246,6 +248,7 @@ class World {
         sessionPullRequest: (_agent, id) => this.sessions.get(id)?.remote?.pullRequest ?? null,
         sessionPullRequests: (_agent, id) => pullsOf(this.sessions.get(id)?.remote),
         canSee: (agent, repo, number) => this.watch.canSee(agent, "launch", repo, number),
+        waitForUnseen: () => this.waitForUnseen,
         changed: () => undefined,
         fault: (_agent, _id, key) => void this.faults.push(key),
       },
@@ -1045,6 +1048,7 @@ describe("a pull request that Catervas cannot read", () => {
   }
   beforeEach(() => {
     world = new World();
+    world.waitForUnseen = true;
     s = world.session("ses_aaaaaaaaaa");
   });
 
@@ -1057,6 +1061,18 @@ describe("a pull request that Catervas cannot read", () => {
     expect(view().requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 2, unseen: true }] });
     // Nothing of it is kept: once the person chooses the repository, GitHub's answer counts.
     expect(world.requests.get(view().requests[0]!.id)?.pullRequests[0]).not.toHaveProperty("unseen");
+  });
+
+  it("keeps no thread open unless the person wants that, and is waited for again once Catervas can read it", async () => {
+    world.waitForUnseen = false;
+    world.open(1, "fix");
+    linked(1);
+    world.refuses.set("/catervas/site/", 404);
+    await world.look();
+    expect(view()).toMatchObject({ state: { settled: true }, requests: [{ state: "merge", result: null, pullRequests: [{ unseen: true }] }] });
+    world.refuses.clear();
+    await world.look();
+    expect(view().state).toMatchObject({ reason: "merge", detail: "Waiting for the merge of PR 1." });
   });
 
   it("is not called open while the workspace has no GitHub sign-in", async () => {

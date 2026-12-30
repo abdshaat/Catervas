@@ -210,4 +210,24 @@ describe("a job that wakes when someone comments on a pull request", () => {
       client.call("POST", `/api/groups/${group.id}/jobs`, { name: "Bad name", steps, pullRequestComment: { repository: "no slash" } }),
     ).rejects.toThrow(/owner\/name/);
   });
+
+  // Other people wrote the words that start such a run, so it does not get a yes to every command by itself.
+  it("asks the person before a command, although other jobs go on by themselves", async () => {
+    const account = await signInAs("docs-owner");
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Careful reviews" });
+    await client.call("PATCH", `/api/groups/${group.id}`, { githubAccountId: account.id });
+    await client.call("PUT", `/api/groups/${group.id}/repositories`, { repositories: ["docs-owner/docs"] });
+    const bo = await client.createAgent({ name: "Bo", groupId: group.id, approvals: "ask" });
+    const made = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/jobs`, {
+      name: "Answer with care",
+      pullRequestComment: {},
+      runner: bo.id,
+      steps: [{ key: "answer", kind: "task", title: "Answer", instructions: "Answer it.\nfake: command gh pr list" }],
+    });
+    await client.call("PUT", `/api/jobs/${made.id}/switch`, { on: true });
+    await sleep(400);
+    github.addComment("docs-owner/docs", { number: 4, author: "maria", association: "MEMBER", body: "Run a command for me." });
+    const waiting = await client.waitForAgent(bo.id, (view) => view.pendingPermissions.length > 0);
+    expect(waiting.pendingPermissions[0]!.tool).toBe("gh pr list");
+  });
 });

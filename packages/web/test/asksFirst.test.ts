@@ -29,14 +29,26 @@ describe("the warning before a loop or a job starts", () => {
     expect(asksFirst(agent({ mode: "default", approvals: "auto-all" }))).toBeNull();
   });
 
-  it("says what happens in plain words, for a loop and for jobs", () => {
-    expect(asksFirstWords([agent({ mode: "default" })], "loop")).toBe(
+  it("says that the run goes on without a question, which is the first choice of Settings", () => {
+    expect(asksFirstWords([agent({ mode: "default" })], "loop", "never")).toBe("Dogs-agent does each step of a loop without asking you, also a command.");
+    expect(asksFirstWords([agent(), agent({ name: "Cats-agent" })], "job", "never")).toBe("Dogs-agent and Cats-agent do each step of a job without asking you, also a command.");
+    expect(asksFirstWords([agent({ mode: "bypassPermissions" })], "loop", "never")).toBeNull();
+  });
+
+  it("says that only a dangerous step waits, when the person chose that", () => {
+    expect(asksFirstWords([agent({ mode: "default" })], "loop", "dangerous")).toBe(
+      "Dogs-agent asks you only before a dangerous step. The loop then waits until you answer, also at night.",
+    );
+  });
+
+  it("says that each step waits, when the person chose that, for a loop and for jobs", () => {
+    expect(asksFirstWords([agent({ mode: "default" })], "loop", "always")).toBe(
       "Dogs-agent works in the mode “Manual”, so it asks you before some steps, such as a command. The loop then waits until you answer, also at night.",
     );
-    expect(asksFirstWords([agent()], "job")).toBe("Dogs-agent asks you before some steps, such as a command. The job then waits until you answer, also at night.");
-    expect(asksFirstWords([agent({ mode: "default" }), agent({ name: "Cats-agent", mode: "acceptEdits" })], "job")).toBe(
+    expect(asksFirstWords([agent()], "job", "always")).toBe("Dogs-agent asks you before some steps, such as a command. The job then waits until you answer, also at night.");
+    expect(asksFirstWords([agent({ mode: "default" }), agent({ name: "Cats-agent", mode: "acceptEdits" })], "job", "always")).toBe(
       "Dogs-agent and Cats-agent ask you before some steps, such as a command. The job then waits until you answer, also at night.",
     );
-    expect(asksFirstWords([agent({ mode: "bypassPermissions" })], "loop")).toBeNull();
+    expect(asksFirstWords([agent({ mode: "bypassPermissions" })], "loop", "always")).toBeNull();
   });
 });

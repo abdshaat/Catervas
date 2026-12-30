@@ -126,6 +126,7 @@ import { askedJob, type AskedNewJob } from "./workspace-jobs.js";
 import type { JobsCaller } from "./jobs-mcp.js";
 import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
+import { Questions } from "./question-settings.js";
 import { AgentMaker, type AgentMakerHost } from "./agent-maker.js";
 import { ProfileProblem } from "./agent-profile.js";
 import { AGENTS_CONNECTOR, isAgentsCall, type AgentsCaller } from "./agents-mcp.js";
@@ -589,6 +590,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Each agent's keys and subscriptions, and the order it uses them in. See ModelCenter. */
   readonly codeReview: CodeReview;
   readonly modelCenter: ModelCenter;
+  /** What Catervas asks the person beside the questions of an agent's own mode. */
+  readonly questions: Questions;
   /** The connectors of the person's own Claude account that each agent may use. See ClaudeConnectors. */
   readonly claudeConnectors: ClaudeConnectors;
   private readonly messageSearch: MessageSearch;
@@ -639,6 +642,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.questions = new Questions(this.store);
+    let waitedForUnseen = this.questions.view().unseenPullRequests;
+    this.questions.on("changed", ({ unseenPullRequests }) => {
+      if (waitedForUnseen === unseenPullRequests) return;
+      waitedForUnseen = unseenPullRequests;
+      this.tellUnseenThreads();
+    });
     this.messageSearch = new MessageSearch(this.store);
     this.claudeConnectors = new ClaudeConnectors({
       hostSetting: (key) => this.store.hostSetting(key),
@@ -830,6 +840,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       sessionPullRequests: (agentId, sessionId) => pullsOf(this.store.getSession(agentId, sessionId)?.remote),
       canSee: (agentId, repo, number) => this.canSeePull(agentId, repo, number),
+      waitForUnseen: () => this.questions.view().unseenPullRequests,
       pushedBranch: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.branch?.name ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
@@ -5016,7 +5027,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
       throw new CatervasError(400, "That choice is not a mode, a model or an effort this agent's program offers.");
     }
-    if (isModeOption(option)) return this.setThreadMode(agentId, sessionId, option, value);
+    if (isModeOption(option)) {
+      const view = await this.setThreadMode(agentId, sessionId, option, value);
+      // New threads open in it too, so that nobody chooses it again in each one. A plan is for one piece of work. The
+      // threads that are there already keep theirs.
+      const again = value !== "plan" && !this.questions.view().modePerThread && this.record(agentId).options.some((each) => each.id === optionId && each.choices.some((choice) => choice.value === value));
+      if (again) await this.setOption(agentId, optionId, value);
+      return view;
+    }
     this.refuseWhileWriting(record, sessionId);
     if (this.checkingModel.has(sessionId)) throw new CatervasError(412, "Wait for the model check to finish.");
     const model = isModelOption(option);
@@ -6928,6 +6946,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.reportHandedThread(agentId, sessionId);
   }
 
+  /** Each thread with a pull request that Catervas cannot see has another state now. */
+  private tellUnseenThreads(): void {
+    for (const { spec } of this.store.listAgents()) {
+      for (const { id } of this.store.listSessions(spec.id)) {
+        const { requests, otherPullRequests } = this.threads.view(spec.id, id);
+        if ([...requests.flatMap((request) => request.pullRequests), ...otherPullRequests].some((pull) => pull.unseen)) this.tellThreads(spec.id, id);
+      }
+    }
+  }
+
   /** The most threads opened with hand_to_agent that may be unsettled in one workspace at the same time. */
   static readonly MAX_HANDED_OPEN = 5;
 
@@ -7392,19 +7420,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return event.type === "permission.request" && event.review !== undefined;
   }
 
-  /** A question as the person reads it: in plain words, with a warning for each danger that Catervas knows in its step. */
-  private forPerson(spec: AgentSpec, { warnings: _said, inWords: _told, ...asked }: Extract<AgentEvent, { type: "permission.request" }>): AgentEvent {
-    if (asked.auto) return asked;
+  /** The places of an agent that decide whether a step is dangerous. */
+  private askedPlaces(spec: AgentSpec): { folder: string; home: string; also: string[]; contained: boolean } {
     const { workspace: folder, home } = this.runtime(spec).view(spec);
     const contained = spec.runtime.type === "docker";
     // A program names a file by the place that a link leads to, when the folder of Catervas is a link.
     const also = contained ? [] : [folder, home].flatMap((each) => (fs.existsSync(each) ? [fs.realpathSync(each)] : []));
-    const warnings = dangersOf(asked, { folder, home, also, contained });
+    return { folder, home, also, contained };
+  }
+
+  /** A question as the person reads it: in plain words, with a warning for each danger that Catervas knows in its step. */
+  private forPerson(spec: AgentSpec, { warnings: _said, inWords: _told, ...asked }: Extract<AgentEvent, { type: "permission.request" }>): AgentEvent {
+    if (asked.auto) return asked;
+    const places = this.askedPlaces(spec);
+    const { folder, also } = places;
+    const warnings = dangersOf(asked, places);
     const job = asked.toolKind === "execute" || !spec.group ? null : askedJob(asked.toolName ?? asked.tool, asked.input, spec.group.groupId, this.jobBook);
     const options = plainAnswers(asked.options, asked);
     const plain = { ...asked, tool: placeInProject(asked, [folder, ...also.slice(0, 1)]), options, ...(job !== null && { inWords: job }) };
     if (warnings.length === 0) return plain;
-    // A yes for the next times also covers steps that nobody reads, so a dangerous step takes a yes for itself only.
+    if (!this.questions.view().dangers) return { ...plain, warnings };
+    // The person wants to read each dangerous step, so a yes counts for this one only.
     const once = options.some((option) => option.kind === "allow_once");
     return { ...plain, warnings, options: once ? options.filter((option) => option.kind !== "allow_always") : options };
   }
@@ -7556,7 +7592,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Once only: an answer that holds for good is the person's to give.
     const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
     const spec = this.store.getAgent(agentId)?.spec;
-    if (!spec?.group) return null;
+    if (!spec) return null;
+    if (allow && this.runNeedsNoYes(spec, sessionId, event)) return allow;
+    if (!spec.group) return null;
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
@@ -7587,6 +7625,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!toolCallId) return undefined;
     const call = this.store.recentEventsOfType(agentId, "tool.call", 50).find((stored) => stored.event.type === "tool.call" && stored.event.id === toolCallId);
     return call?.event.type === "tool.call" ? call.event.input : undefined;
+  }
+
+  /**
+   * Whether a run of a job or a loop goes on without the person's yes to this step, as Settings say (owner, 29 December
+   * 2026). A question with several answers that allow is a real choice, and the person's to make.
+   */
+  private runNeedsNoYes(spec: AgentSpec, sessionId: string | null, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
+    const { runs } = this.questions.view();
+    if (runs === "always" || sessionId === null || this.onlyFromCatervas(event)) return false;
+    if (event.options.filter((option) => option.kind === "allow_once").length !== 1) return false;
+    if (!this.jobs.goesOnAlone(spec.id, sessionId)) return false;
+    return runs === "never" || dangersOf({ ...event, tool: withMarksShown(event.tool) }, this.askedPlaces(spec)).length === 0;
   }
 
   /** Whether a question comes from a run of a job or a loop, about a tool of the workspace a run uses alone (run-tools.ts). */

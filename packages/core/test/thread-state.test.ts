@@ -130,23 +130,33 @@ describe("a pull request that Catervas cannot see", () => {
   const unseen = (number: number) => ({ ...pull(number, "open"), unseen: true as const });
   const waits = (...pullRequests: LinkedPullRequest[]) => request({ code: true, state: "merge", pullRequests });
 
-  it("is not waited for: the thread says what Catervas cannot see, and lets the person settle it", () => {
-    expect(threadState({ ...quiet, requests: [waits(unseen(2))] })).toEqual({ settled: false, reason: "idle", detail: "Catervas cannot see PR 2. Settle the thread when it is merged or closed." });
-    expect(threadState({ ...quiet, requests: [waits(unseen(2), unseen(3)), waits(unseen(5))] })).toMatchObject({
+  // The owner on 29 December 2026: no change may give the person one more step, unless they switch it on.
+  it("keeps no thread unsettled at first, because nobody can learn of its merge", () => {
+    expect(threadState({ ...quiet, requests: [waits(unseen(2))] })).toEqual({ settled: true });
+    expect(threadState({ ...quiet, requests: [request({ state: "settled" })], waitingPullRequests: [{ number: 4, unseen: true }] })).toEqual({ settled: true });
+    expect(threadState({ ...quiet, requests: [waits(pull(1, "open"), unseen(2))] })).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 1." });
+    expect(threadState({ ...quiet, requests: [waits(unseen(2)), request()] })).toEqual({ settled: false, reason: "idle", detail: null });
+    // Trouble with the last reply still needs a look.
+    expect(threadState({ ...quiet, requests: [waits(unseen(2))], lastEnd: "error" })).toMatchObject({ settled: true });
+  });
+
+  it("can wait for the person, when they want that: the thread says what Catervas cannot see, and lets the person settle it", () => {
+    expect(threadState({ ...quiet, waitForUnseen: true, requests: [waits(unseen(2))] })).toEqual({ settled: false, reason: "idle", detail: "Catervas cannot see PR 2. Settle the thread when it is merged or closed." });
+    expect(threadState({ ...quiet, waitForUnseen: true, requests: [waits(unseen(2), unseen(3)), waits(unseen(5))] })).toMatchObject({
       reason: "idle",
       detail: "Catervas cannot see PR 2, PR 3 and PR 5. Settle the thread when they are merged or closed.",
     });
-    expect(threadState({ ...quiet, requests: [request({ state: "settled" })], waitingPullRequests: [{ number: 4, unseen: true }] })).toMatchObject({ reason: "idle", detail: expect.stringContaining("cannot see PR 4") });
+    expect(threadState({ ...quiet, waitForUnseen: true, requests: [request({ state: "settled" })], waitingPullRequests: [{ number: 4, unseen: true }] })).toMatchObject({ reason: "idle", detail: expect.stringContaining("cannot see PR 4") });
   });
 
   it("stands beside one that Catervas can see, and beside open work", () => {
-    expect(threadState({ ...quiet, requests: [waits(pull(1, "open"), unseen(2))] })).toEqual({
+    expect(threadState({ ...quiet, waitForUnseen: true, requests: [waits(pull(1, "open"), unseen(2))] })).toEqual({
       settled: false,
       reason: "merge",
       detail: "Waiting for the merge of PR 1. Catervas cannot see PR 2. Settle the thread when it is merged or closed.",
     });
-    expect(threadState({ ...quiet, requests: [waits(unseen(2))], unhandledMessage: true })).toMatchObject({ reason: "idle", detail: expect.stringMatching(/cannot see PR 2.*A message has no request yet\.$/) });
-    expect(threadState({ ...quiet, requests: [waits(unseen(2)), request()] })).toMatchObject({ reason: "idle", detail: expect.stringContaining("cannot see PR 2") });
+    expect(threadState({ ...quiet, waitForUnseen: true, requests: [waits(unseen(2))], unhandledMessage: true })).toMatchObject({ reason: "idle", detail: expect.stringMatching(/cannot see PR 2.*A message has no request yet\.$/) });
+    expect(threadState({ ...quiet, waitForUnseen: true, requests: [waits(unseen(2)), request()] })).toMatchObject({ reason: "idle", detail: expect.stringContaining("cannot see PR 2") });
   });
 
   it("makes its request one whose merge Catervas cannot see, only when no other one waits", () => {

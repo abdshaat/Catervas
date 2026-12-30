@@ -84,6 +84,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Where>> = {
   "DELETE /api/backups/progress": "machine",
   "GET /api/loop-settings": "machine",
   "PUT /api/loop-settings": "machine",
+  "GET /api/question-settings": "machine",
+  "PUT /api/question-settings": "machine",
   "POST /api/backups": "machine",
   "GET /api/discord": "machine",
   "PUT /api/discord": "machine",
