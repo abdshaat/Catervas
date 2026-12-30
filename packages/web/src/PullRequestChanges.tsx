@@ -192,7 +192,7 @@ export function MergeBar({ changes, busy, merging, problem, onMerge }: { changes
               variant="primary"
               confirmVariant={failed ? "danger" : "primary"}
               aria-label={`Merge pull request ${number}`}
-              question={`Merge #${number} into ${into}${merge.method === "squash" ? " as one commit" : ""}, as ${merge.as} on GitHub?`}
+              question={`Merge into ${into}${merge.method === "squash" ? " as one commit," : ""} as ${merge.as}?`}
               confirmLabel={failed ? "Merge all the same" : "Yes, merge"}
               onConfirm={onMerge}
             >

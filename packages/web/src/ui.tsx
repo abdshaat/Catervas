@@ -415,24 +415,30 @@ export function ConfirmButton({
       aria-label={confirmLabel}
       className="pop-in inline-flex flex-wrap items-center gap-1.5"
       onKeyDown={(event) => {
-        if (event.key === "Escape") back();
+        if (event.key !== "Escape") return;
+        // Escape ends only the question, not the view that it stands in.
+        event.preventDefault();
+        back();
       }}
     >
       {question && <span className="text-[12px] text-ink-2">{question}</span>}
-      <Button variant="quiet" dense={dense} onClick={back}>
-        Cancel
-      </Button>
-      <Button
-        ref={yes}
-        variant={confirmVariant}
-        dense={dense}
-        onClick={() => {
-          setAsking(false);
-          onConfirm();
-        }}
-      >
-        {confirmLabel}
-      </Button>
+      {/* On a narrow place the two buttons go under the question together. */}
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <Button variant="quiet" dense={dense} onClick={back}>
+          Cancel
+        </Button>
+        <Button
+          ref={yes}
+          variant={confirmVariant}
+          dense={dense}
+          onClick={() => {
+            setAsking(false);
+            onConfirm();
+          }}
+        >
+          {confirmLabel}
+        </Button>
+      </span>
     </span>
   );
 }
