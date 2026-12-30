@@ -35,6 +35,7 @@ import type { DiscordLink } from "./discord-bridge.js";
 import { registerOutsideChat, type OutsideChat } from "./outside-chat.js";
 import type { SlackLinks } from "./slack-bridge.js";
 import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
+import type { QuestionSettings } from "@catervas/core";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
 import { Autostart } from "./autostart.js";
 import { runChecks } from "./doctor.js";
@@ -796,6 +797,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The limits every loop has unless it has its own, in Settings.
   routes.get("/api/loop-settings", async () => manager.loops.settings());
   routes.put("/api/loop-settings", async (request) => manager.loops.setSettings(parseLoopSettings(request.body)));
+
+  // What Catervas asks the person beside the questions of an agent's own mode (Settings, Questions).
+  routes.get("/api/question-settings", async () => manager.questions.view());
+  routes.put("/api/question-settings", async (request) => manager.questions.change(request.body));
 
   // The goal of each workspace, which the person sets by changing the workspace itself, with PATCH
   // /api/groups/:id, and hands to the workspace's agent here.
@@ -1593,6 +1598,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.notices.on("goal", onGoal);
     const onFirstUse = (firstUse: FirstUseView) => send({ type: "first-use", firstUse });
     options.firstUse.on("changed", onFirstUse);
+    const onQuestions = (questions: QuestionSettings) => send({ type: "questions", questions });
+    manager.questions.on("changed", onQuestions);
     // A phone or a browser came to this computer for the first time. A phone's own stream leaves this out.
     const onDevice = (device: DeviceNews) => send({ type: "new-device", device });
     const devices = options.phones();
@@ -1602,6 +1609,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
+      manager.questions.off("changed", onQuestions);
       devices.off("device", onDevice);
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);

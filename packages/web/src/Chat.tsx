@@ -1015,7 +1015,8 @@ export function Permission({
  * harness's own choices, so each harness offers its own modes (Claude Code has
  * Manual, Accept edits, Plan and more; Codex has Read-only, Full access and
  * more), and a harness that offers none of them shows nothing here. In an open
- * thread, each applies to that thread alone (owner, 19 and 29 December 2026). In
+ * thread, each applies to that thread alone (owner, 19 and 29 December 2026), and
+ * a mode is also the one of new threads, unless the person switched that off. In
  * a new chat, the mode is for the thread that the first message opens, and the
  * model and the effort are what new threads open with.
  */

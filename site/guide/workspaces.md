@@ -283,7 +283,7 @@ If the agent's model refuses a step, the run ends at once as **Failed**. The mod
 
 ### When a run waits for your yes
 
-An agent that asks before some steps also asks in a job. The job then waits until you answer, also at night. If the agent of a job works in such a mode, a line at the top of **Schedule** and of the job says so. **Change when it asks** opens the agent's [Approvals](/guide/chat-and-approvals#approvals). A job made only of code steps asks nothing.
+At first a job does not wait for your yes to a step, also when the agent's mode asks in a chat. A line at the top of **Schedule** and of the job says so. **Change when it asks** opens **Settings**, [**Questions**](/guide/settings#questions). There you can choose that a job stops only before a dangerous step, or each time the agent's mode asks. The job then waits until you answer, also at night. A job that starts from a comment on a pull request always asks. A job made only of code steps asks nothing.
 
 While a run waits, its job stands under **Needs you** with the words **Asks you**, the step and its answer buttons. **Open the run** opens its conversation, and **Stop this run** ends it. [Approvals in a job or a loop](/guide/chat-and-approvals#approvals-in-a-job-or-a-loop) lists what the agent can do in a run without a question.
 

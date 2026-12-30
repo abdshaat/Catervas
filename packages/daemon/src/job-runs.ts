@@ -1145,6 +1145,15 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return [...this.runs.values()].some((run) => run.agentId === agentId && run.progress.sessionIds.includes(sessionId));
   }
 
+  /**
+   * Whether a conversation belongs to a run that can do its steps without a yes of the person. A run that a comment on a
+   * pull request started cannot: other people wrote the words that started it.
+   */
+  goesOnAlone(agentId: string, sessionId: string): boolean {
+    const run = this.current(agentId);
+    return run?.state === "running" && run.trigger !== "pull-request-comment" && run.progress.sessionIds.includes(sessionId);
+  }
+
   // ---- what the rest of Catervas tells the runs -------------------------
 
   /** Every event of every agent passes through here. */

@@ -4,7 +4,7 @@ import type { ChangedFile, PullRequestChanges, SessionView } from "@catervas/dae
 import { Line } from "./FileChanges";
 import { checksWords, patchLines } from "./pullRequestChangesLogic";
 import { PullRequestSymbol } from "./PullRequestSymbol";
-import { store } from "./store";
+import { store, useCatervas } from "./store";
 import { pullState } from "./threadsLogic";
 import { Button, ConfirmButton } from "./ui";
 
@@ -159,9 +159,10 @@ export function PullRequestView({ agentId, sessionId, url, busy, onClose }: { ag
   );
 }
 
-/** The end of the view: what speaks for or against the merge, and the button, which asks one time before it merges. */
+/** The end of the view: what speaks for or against the merge, and the button, which asks one time before it merges unless the person switched that off. */
 export function MergeBar({ changes, busy, merging, problem, onMerge }: { changes: PullRequestChanges; busy: boolean; merging: boolean; problem: string | null; onMerge: () => void }) {
   const { merge, into, number, state } = changes;
+  const { questions } = useCatervas();
   if (!merge && state !== "merged") return null;
   const failed = (merge?.checks?.failed.length ?? 0) > 0;
   return (
@@ -189,14 +190,15 @@ export function MergeBar({ changes, busy, merging, problem, onMerge }: { changes
             </Button>
           ) : (
             <ConfirmButton
-              variant="primary"
+              ask={questions.merge}
+              variant={failed && !questions.merge ? "danger" : "primary"}
               confirmVariant={failed ? "danger" : "primary"}
               aria-label={`Merge pull request ${number}`}
               question={`Merge into ${into}${merge.method === "squash" ? " as one commit," : ""} as ${merge.as}?`}
               confirmLabel={failed ? "Merge all the same" : "Yes, merge"}
               onConfirm={onMerge}
             >
-              Merge
+              {failed && !questions.merge ? "Merge all the same" : "Merge"}
             </ConfirmButton>
           )
         )}

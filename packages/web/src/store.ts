@@ -9,7 +9,7 @@ import { restartQuestion, type RestartQuestion } from "./restartWords";
 import { homeAfterDeleting, LOOSE_SPACE, placeOf as railPlaceOf, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
-import { listMark, type ActivityPage, type ConversationOverview, type ChatAnswer, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { listMark, QUESTIONS_AT_FIRST, type QuestionSettings, type ActivityPage, type ConversationOverview, type ChatAnswer, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
@@ -150,6 +150,8 @@ export interface State {
   voice: VoiceStatus | null;
   /** The answer to the first-use question and how far its checklist has come, or null when it could not be read. */
   firstUse: FirstUseView | null;
+  /** What Catervas asks the person beside the questions of an agent's own mode (Settings, Questions). */
+  questions: QuestionSettings;
   /** True while the first-use question is shown again because the person asked for it. */
   askingFirstUse: boolean;
   /** True while the start page waits for a sign-in, over the chat of the agent that it made. */
@@ -462,6 +464,7 @@ class Store {
     discord: { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null },
     voice: null,
     firstUse: null,
+    questions: QUESTIONS_AT_FIRST,
     askingFirstUse: false,
     agentUnderStart: false,
     page: "agents",
@@ -813,6 +816,10 @@ class Store {
     void extra("voice", "/api/voice", null);
     void extra("jobStatuses", "/api/jobs", []);
     void extra("firstUse", "/api/first-use", null);
+    // An older Catervas has no such settings, which is no part that is missing.
+    void read<QuestionSettings>("/api/question-settings").then((answer) => {
+      if (answer.ok && startup === this.startup) this.set({ questions: answer.value });
+    });
     void read<string[]>("/api/runtimes").then(answer => {
       if (startup !== this.startup || this.state.phase !== "ready") return;
       if (answer.ok) this.set({ containers: answer.value.includes("docker") });
@@ -1130,6 +1137,8 @@ class Store {
       this.set({ groups });
     } else if (message.type === "first-use") {
       this.set({ firstUse: message.firstUse as FirstUseView });
+    } else if (message.type === "questions") {
+      this.set({ questions: message.questions as QuestionSettings });
     } else if (message.type === "new-device") {
       // It stays for a minute, because it can be a stranger's.
       this.tell(newDeviceWords(message.device as DeviceNews), undefined, { ms: 60_000 });
@@ -1457,13 +1466,13 @@ class Store {
   }
 
   /**
-   * The person asks for a restart of one or more agents. One that does nothing restarts at once. For the others, the
-   * person first reads what stops.
+   * The person asks for a restart of one or more agents. Each restarts at once, unless the person wants to read first
+   * what stops (Settings, Questions). One that does nothing never asks.
    */
   askRestart(...agentIds: string[]): void {
     const asked = agentIds.flatMap((agentId) => {
       const agent = this.state.agents.find((each) => each.id === agentId);
-      const question = agent ? restartQuestion(agent, this.state.sessions[agentId]) : null;
+      const question = agent && this.state.questions.restart ? restartQuestion(agent, this.state.sessions[agentId]) : null;
       if (agent && !question) void this.lifecycle(agentId, "restart");
       return agent && question ? [{ agentId, name: agent.name, ...question }] : [];
     });
@@ -1479,7 +1488,7 @@ class Store {
   /** The changes of a thread's mode that are on their way, by chat. A message waits for them, and does not go when one fails. */
   private readonly modeChanges = new Map<string, Promise<boolean>>();
 
-  /** Change the mode, the model or the effort of one thread alone. True when the change was made. */
+  /** Change the mode, the model or the effort of one thread. True when the change was made. */
   async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<boolean> {
     const view = await this.edit("options:" + sessionId, state => ({
       sessions: { ...state.sessions, [agentId]: (state.sessions[agentId] ?? []).map(row =>
@@ -2518,6 +2527,12 @@ class Store {
 
   deleteLoopTemplate(agentId: string, templateId: string): Promise<void> {
     return call<void>("DELETE", `/api/agents/${agentId}/loop-templates/${templateId}`);
+  }
+
+  /** Change what Catervas asks. The switch moves at once, and goes back when the change is refused. */
+  async changeQuestions(change: Partial<QuestionSettings>): Promise<void> {
+    const questions = await this.edit("questions", (state) => ({ questions: { ...state.questions, ...change } }), () => call<QuestionSettings>("PUT", "/api/question-settings", change));
+    if (questions) this.set({ questions });
   }
 
   /** The limits every loop has unless it has its own. */

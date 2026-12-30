@@ -79,7 +79,7 @@ export interface SlashMenu {
 
 /** The "/" menu of a message box, with the commands that Catervas runs itself. The rules are in slashCommands.ts. */
 export function useSlashMenu({ agent, session, sessionId, items, place, on, text, setText, box, send }: SlashBox): SlashMenu {
-  const { sessions, harnesses } = useCatervas();
+  const { sessions, harnesses, questions } = useCatervas();
   const id = useId();
   const key = `${agent.id} ${sessionId ?? ""} ${place}`;
   // Each holds for the words or the thread it was made for, so nothing has to be cleared when those change.
@@ -180,7 +180,8 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
     const result = await store.makeChoice(agent.id, opening && !choice.route.atOnce ? null : sessionId, choice.route, value.value);
     // A change that was refused is said by the page's own notice of a problem.
     if (result === "failed") return false;
-    const where = sessionId !== null ? "in this thread" : result === "next" ? `for your next thread with ${agent.name}` : `for new threads of ${agent.name}`;
+    const onward = what === "Mode" && value.value !== "plan" && !questions.modePerThread;
+    const where = sessionId !== null ? (onward ? "in this thread and in new threads" : "in this thread") : result === "next" ? `for your next thread with ${agent.name}` : `for new threads of ${agent.name}`;
     say({
       kind: "words",
       text: result === "held" ? `${what}: ${value.name}. It changes when this reply has ended.` : `${what}: ${value.name}, ${where}.`,

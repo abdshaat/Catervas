@@ -299,7 +299,7 @@ A few commands belong to the window of a terminal. Catervas does their work in t
 | `/new`, `/clear` | Open a new thread. The old thread stays in the list |
 | `/resume` | Go back to an earlier thread |
 | `/model`, `/effort` | Change the model or the effort of this thread. On Home, the change is for new threads |
-| `/permissions` | Choose what the agent can do without a question to you. The choice is for this thread only |
+| `/permissions` | Choose what the agent can do without a question to you. The choice is also for [new threads](#modes) |
 | `/plan` | Make the agent plan first and change nothing. The choice is for this thread only. Words after the command go to the agent as your message |
 | `/status` | Show the model, the mode and the GitHub account |
 | `/copy` | Copy the last reply. `/copy 2` copies the reply before it |
@@ -426,12 +426,12 @@ The same setting counts for the services that the agent connected, because the a
 
 ### Approvals in a job or a loop
 
-A run of a [job](/guide/workspaces#when-a-run-waits-for-your-yes) or a [loop](/guide/loops#when-a-step-waits-for-your-yes) can start when you are not there. So the agent uses these tools of Catervas in a run without a question:
+A run of a [job](/guide/workspaces#when-a-run-waits-for-your-yes) or a [loop](/guide/loops#when-a-step-waits-for-your-yes) can start when you are not there. So at first a run does each step without a question, also a shell command or a dangerous step. Catervas gives the yes itself, and the conversation of the run shows each step. A job that starts from a comment on a pull request still asks, because other people write the comments.
+
+You can change this under **Settings**, [**Questions**](/guide/settings#questions). A run then stops only before a dangerous step, or each time the agent's mode asks. Even then, the agent uses these tools of Catervas in a run without a question:
 
 - It reads what the workspace holds, such as documents, sheets, guides and jobs.
 - It makes, changes, renames and moves documents and sheets. Each change keeps the earlier version.
-
-Everything else in a run follows the agent's setting and mode, as in a chat. A shell command, a change of a file and the use of a service wait for your yes. So do a deletion, a new job, work for another agent and a change of a guide, because every agent follows the guides.
 
 ### Warnings on a dangerous step
 
@@ -492,7 +492,7 @@ Until you answer, **Waiting on you** also shows the same questions on the card o
 
 ## Modes
 
-Each agent program also has its own modes. A mode decides when the agent stops to ask you and how freely it works. The modes are different for each program, so Catervas shows the modes that the agent's program offers. Choose a mode from **Mode**, under the message box in the chat, next to the model. **Mode** shows the mode of the open thread, and a change applies to that thread only. It applies at once, also in the middle of a reply. The other threads of the agent keep their modes.
+Each agent program also has its own modes. A mode decides when the agent stops to ask you and how freely it works. The modes are different for each program, so Catervas shows the modes that the agent's program offers. Choose a mode from **Mode**, under the message box in the chat, next to the model. **Mode** shows the mode of the open thread. A change applies at once, also in the middle of a reply. New threads of the agent then open in this mode too, so you do not choose it again. The other threads that are there already keep their modes. **Plan** is for the open thread only. If you want each choice to stay in its own thread, switch that on under **Settings**, [**Questions**](/guide/settings#questions).
 
 In a new chat, the mode that you choose is for the thread that your first message opens. When you choose nothing, a new thread opens in the mode of the agent. To change that one, open the agent's **Customize** tab, then **Safety**, and use **Mode of new threads**. Threads that are open keep their own mode.
 
@@ -520,7 +520,7 @@ In plan mode, the agent examines the project, writes a plan and then asks to lea
 
 A button that begins with **Yes, forget the conversation so far** also removes the conversation from the memory of the agent. The agent then has only the plan.
 
-To change the plan, press **No, and say why** and write what is different. This request always waits for you, even for an agent set to **Allow everything**, because an approval that nobody sees skips the plan. The same rule applies when Claude Code asks to enter plan mode by itself.
+To change the plan, press **No, and say why** and write what is different. In a chat, this request always waits for you, even for an agent set to **Allow everything**, because an approval that nobody sees skips the plan. The same rule applies when Claude Code asks to enter plan mode by itself.
 
 The chat shows the plan. Waiting on you, Discord and Slack show only the buttons, so open the chat to read the plan.
 
@@ -532,7 +532,7 @@ Agents do not need Catervas to stay up. A task in progress continues while Cater
 
 ## If your computer restarts, or you restart an agent
 
-A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. Catervas first asks you, and names the threads whose work stops. When the agent is back, Catervas tells it to continue.
+A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. Catervas can first ask you and name the threads whose work stops, if you switch that on under **Settings**, [**Questions**](/guide/settings#questions). When the agent is back, Catervas tells it to continue.
 
 Some changes wait until the agent starts again, for example a new skill or a changed approvals setting. A line above every page of the agent says so, with the button **Restart now**. The line stays until the agent starts again, also after a reload of the page. The phone shows it too, without the button.
 

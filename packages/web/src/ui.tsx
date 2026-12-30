@@ -360,6 +360,7 @@ export function useHarnessName(): (id: string) => string {
  */
 export function ConfirmButton({
   children,
+  ask = true,
   confirmLabel,
   question,
   onConfirm,
@@ -370,6 +371,8 @@ export function ConfirmButton({
   title,
 }: {
   children: ReactNode;
+  /** False does it on the first press, for an action whose question the person can switch off in Settings. */
+  ask?: boolean;
   /** The words on the button that does it, such as "Remove notion". */
   confirmLabel: string;
   /** A short sentence saying what will be lost. */
@@ -395,7 +398,7 @@ export function ConfirmButton({
     // Wait for the first button to be drawn again before giving it the keyboard.
     requestAnimationFrame(() => opener.current?.focus());
   };
-  if (!asking) {
+  if (!asking || !ask) {
     return (
       <Button
         ref={opener}
@@ -403,7 +406,7 @@ export function ConfirmButton({
         dense={dense}
         aria-label={ariaLabel}
         title={title}
-        onClick={() => setAsking(true)}
+        onClick={ask ? () => setAsking(true) : onSinglePress(onConfirm)}
       >
         {children}
       </Button>

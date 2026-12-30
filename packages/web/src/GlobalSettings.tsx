@@ -6,6 +6,7 @@ import {
   Archive,
   ArrowRight,
   ChartNoAxesColumn,
+  CircleQuestionMark,
   Check,
   Copy,
   Info,
@@ -42,6 +43,7 @@ import {
   type GlobalSection,
 } from "./globalSettingsLogic";
 import { NoticesSettings } from "./NoticesSettings";
+import { QuestionSettings } from "./QuestionSettings";
 import { Section } from "./Settings";
 import { StorageSection } from "./StorageSection";
 import { Usage } from "./Usage";
@@ -55,6 +57,7 @@ import { CopyButton } from "./CopyButton";
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "notices", label: "Notices", icon: <Bell size={15} aria-hidden className="max-sm:hidden" /> },
+  { id: "questions", label: "Questions", icon: <CircleQuestionMark size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "code-review", label: "Code review", icon: <GitPullRequest size={15} aria-hidden className="max-sm:hidden" /> },
@@ -150,6 +153,7 @@ export function GlobalSettings({
               </>
             )}
             {section === "notices" && <NoticesSettings />}
+            {section === "questions" && <QuestionSettings />}
             {section === "accounts" && (
               <Accounts agents={agents} groups={groups} github={github} />
             )}

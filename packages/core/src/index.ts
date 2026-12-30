@@ -44,3 +44,4 @@ export * from "./step-words.js";
 export * from "./whiteboard.js";
 export * from "./whiteboard-routes.js";
 export * from "./whiteboard-svg.js";
+export * from "./question-settings.js";

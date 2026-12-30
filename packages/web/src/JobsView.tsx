@@ -377,7 +377,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       {jobId === null && (
         <p className="rounded-md border border-line bg-sunken px-3.5 py-2.5 text-[13px] text-ink-2">{saveWords(true)} It starts switched off. Then Run now tries it once.</p>
       )}
-      {!codeOnlyDraft(draft) && <AsksFirstLine agents={agents.filter((agent) => agent.id === (owner.kind === "agent" ? owner.id : draft.runner))} what="job" />}
+      {!codeOnlyDraft(draft) && <AsksFirstLine agents={agents.filter((agent) => agent.id === (owner.kind === "agent" ? owner.id : draft.runner))} what="job" onComment={draft.pullRequestComment != null} />}
       <div role="tablist" aria-label="Parts of the job" className="flex gap-1 border-b border-line pb-2 md:hidden">
         {(["steps", "settings", ...(runsPanel ? ["runs"] : [])] as const).map((each) => (
           <button
