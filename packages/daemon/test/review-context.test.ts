@@ -477,6 +477,10 @@ const secondCheck = { ...verdict, rule: "Drafts also need an item." };
 
 it.each([
   { name: "an explicit requirement", decision: secondCheck, result: "failure" },
+  { name: "an allowed example", decision: { ...secondCheck, outcome: "rule" }, result: "failure" },
+  { name: "a trigger outside the input contract", decision: { ...secondCheck, outcome: "unknown" }, result: "success" },
+  { name: "a result that meets the contract", decision: { ...secondCheck, outcome: "match" }, result: "success" },
+  { name: "an invalid dispute outcome", decision: { ...secondCheck, outcome: "different" }, result: "action_required" },
   { name: "a second rejection", decision: rejection, result: "success" },
   { name: "an invented rule", decision: { ...secondCheck, rule: "Each draft needs two customers." }, result: "success" },
   { name: "a matching outcome", decision: { ...secondCheck, after: "reject" }, result: "success" },
@@ -502,6 +506,7 @@ it.each([
   expect(local.prompts[2]).toContain("if (alreadyEmpty)");
   expect(local.prompts[2]).toContain(strictRule.body);
   expect(local.prompts[2]).not.toContain(rejection.fact);
+  expect(local.prompts[2]).toContain('"outcome":"match|unknown|rule"');
   expect(actions.prompts).toEqual(local.prompts);
   expect(actions.posts).toEqual(local.posts);
   expect(local.posts.at(-1)!.body.conclusion).toBe(result);
