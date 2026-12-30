@@ -5,7 +5,7 @@ description: How a workspace keeps the GitHub account, skills, files and history
 
 # Workspaces
 
-A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its skills, its agents, its files and its history. Nothing crosses from one workspace to another. The agents of a workspace use everything that the workspace holds. You sign in to GitHub once, on the workspace, and then its agents are signed in. Each agent keeps its own connections to other services, such as Notion.
+A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its skills, its agents, its files and its history. Catervas does not share these between workspaces. An agent that runs outside Docker can still read other files of your user account. The agents of a workspace use everything that the workspace holds. You sign in to GitHub once, on the workspace, and then its agents are signed in. Each agent keeps its own connections to other services, such as Notion.
 
 ## Several agents in one workspace
 

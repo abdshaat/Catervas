@@ -1,5 +1,5 @@
 ---
-title: "Give agents a Claude, ChatGPT or Gemini plan or key"
+title: "Give agents a Claude plan, a ChatGPT plan or an API key"
 description: How to add your own Claude plan, ChatGPT plan or API key to one agent, how the Model center keeps it apart, and what happens at a limit.
 ---
 

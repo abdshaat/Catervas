@@ -111,7 +111,7 @@ function writeAgentFiles(srcDir: string, outDir: string): void {
   const index: string[] = [
     "# Catervas docs",
     "",
-    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files, and nothing from one project reaches another. An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Gemini needs a Gemini API key and runs outside Docker. Catervas provides no AI model: people bring their own key or plan, keep it in the agent's own Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. The agents keep each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
+    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files. These workspaces are not a sandbox: an agent that runs outside Docker can read other files of the person's user account. An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Gemini needs a Gemini API key and runs outside Docker. Catervas provides no AI model: people bring their own key or plan, keep it in the agent's own Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. The agents keep each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
     "",
     `Every page below is Markdown. The same pages as web pages are at the same addresses without .md. All pages in one file: ${site}/llms-full.txt. The product and the company: https://catervas.com/llms.txt. Source code: ${repo}.`,
     "",
@@ -146,7 +146,7 @@ export default defineConfig({
   title: "Catervas",
   titleTemplate: ":title · Catervas",
   description:
-    "Catervas gives every project you work on its own workspace, with its own AI agent. Nothing from one project reaches another.",
+    "Catervas gives every project you work on its own workspace, with its own AI agent, GitHub account, skills and files.",
   lang: "en",
   cleanUrls: true,
   // site/README.md is for people working on the site, not a page of it.
@@ -180,7 +180,7 @@ export default defineConfig({
       {
         property: "og:description",
         content:
-          "Catervas gives every project you work on its own workspace, with its own AI agent. Nothing from one project reaches another. Catervas provides no AI model: you bring your own account or key.",
+          "Catervas gives every project you work on its own workspace, with its own AI agent, GitHub account, skills and files. Catervas provides no AI model: you bring your own account or key.",
       },
     ],
   ],
