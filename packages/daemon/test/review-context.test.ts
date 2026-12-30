@@ -638,6 +638,41 @@ it.each([
   expect(local.posts.some(p => p.path.endsWith("/reviews"))).toBe(result !== "action_required");
 });
 
+it.each([
+  { name: "an unknown cause", outcome: "unknown", valid: true },
+  { name: "a permitted result", outcome: "match", valid: true },
+  { name: "a rejection without a reason", outcome: "unknown", reason: " ", valid: false },
+  { name: "a confirmation without a fact", outcome: "rule", valid: false },
+  { name: "a missing outcome", outcome: undefined, valid: false },
+])("keeps an independent confirmed claim only after a complete decision for $name", async ({ outcome, reason, valid }) => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const other = { ...draft, line: 1203, cause: "The draft is saved twice." };
+    const decision = { ...rejection, id: 2, outcome, fact: "", confirmed: outcome === "rule",
+      evidence: outcome === "rule" ? "save(draft);" : "", rule: strictRule.body,
+      counterevidence: reason ?? "The code calls save once." };
+    const replies = [{ findings: [draft, other] }, { decisions: [{ ...secondCheck, outcome: "rule" }, decision] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (valid) await run;
+  else await expect(run).rejects.toThrow("Invalid verification");
+  expect(await runHosted(actions)).toBe(valid ? 0 : 1);
+  expect(actions.posts).toEqual(local.posts);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(local.prompts).toHaveLength(2);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(valid ? "failure" : "action_required");
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))?.body;
+  if (valid) expect(review.comments.map((c: { line: number }) => c.line)).toEqual([603]);
+  else expect(review).toBeUndefined();
+});
+
 it("keeps the same order for equal severity when the verifier changes its order", async () => {
   const other = { ...draft, line: 1203, cause: "The save call uses the wrong object." };
   const later = { ...verdict, evidence: "save(draft);" }, earlier = { ...verdict, id: 2 };
