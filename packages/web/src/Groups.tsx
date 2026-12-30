@@ -18,6 +18,7 @@ import { Panel, PanelEmpty, SharedAccess, StateBar, usePeek } from "./Dashboard"
 import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageMark";
+import { RestartNoticeOfAll } from "./RestartNotice";
 import { ArtifactsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, type RecentEntry } from "./overview";
 import { NewAgent, WorkspaceMenu } from "./Rail";
@@ -121,20 +122,7 @@ export function Groups({
           alwaysBack={alwaysBack}
         />
         <div className="space-y-4 px-4 pb-10 md:px-6">
-          {waiting.length > 0 && (
-            <div role="status" className="notice flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
-              <span className="min-w-0 flex-1">
-                Changes are waiting. They take effect when{" "}
-                {waiting.length === 1 ? `${waiting[0]!.name} restarts` : `these ${waiting.length} agents restart`}.
-              </span>
-              <Button
-                variant="primary"
-                onClick={() => store.askRestart(...waiting.map((agent) => agent.id))}
-              >
-                Restart now
-              </Button>
-            </div>
-          )}
+          <RestartNoticeOfAll agents={waiting} />
           {alwaysBack && groups.length > 1 && (
             <ul aria-label="Workspaces" className="flex flex-wrap gap-1">
               {groups.map((each) => (
@@ -294,20 +282,7 @@ function Workspace({
         </div>
       </header>
       <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className={`space-y-4 px-4 pt-4 pb-10 md:px-6 ${SETTINGS_TABS.includes(tab) ? `mx-auto w-full md:pt-6 ${tab === "context" ? "max-w-[72rem]" : "max-w-[52rem]"}` : ""}`}>
-        {waiting.length > 0 && (
-          <div role="status" className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
-            <span className="min-w-0 flex-1">
-              Changes are waiting. They take effect when{" "}
-              {waiting.length === 1 ? `${waiting[0]!.name} restarts` : `these ${waiting.length} agents restart`}.
-            </span>
-            <Button
-              variant="primary"
-              onClick={() => store.askRestart(...waiting.map((agent) => agent.id))}
-            >
-              Restart now
-            </Button>
-          </div>
-        )}
+        <RestartNoticeOfAll agents={waiting} />
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
         {tab === "settled" && <SettledView group={group} />}
         {tab === "activity" && <ActivityView group={group} />}

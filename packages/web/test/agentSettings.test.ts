@@ -21,6 +21,9 @@ describe("changes that wait for a restart", () => {
     const html = renderToStaticMarkup(createElement(RestartNotice, { agent: agent({ restartWaiting: { itself: false } }) }));
     expect(html).toContain("They take effect when Baker restarts.");
     expect(html).toContain("Restart now");
+    expect(html).toContain('aria-label="Close"');
+    // This one goes away by itself, when Catervas has done the restart.
+    expect(renderToStaticMarkup(createElement(RestartNotice, { agent: agent({ restartWaiting: { itself: true }, activity: "busy" }) }))).not.toContain('aria-label="Close"');
     expect(renderToStaticMarkup(createElement(RestartNotice, { agent: agent() }))).toBe("");
     // Above all tabs, so that no tab needs one of its own.
     const page = source("App.tsx");

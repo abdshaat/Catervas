@@ -452,8 +452,27 @@ const CONNECTORS_LEFT_KEY = "connectors-left";
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 /** Where Catervas keeps that the person has written to an agent. */
 const heardPersonKey = (agentId: string) => `heard-person/${agentId}`;
-/** Where Catervas keeps the run of an agent, by its number, that began before a change which it takes only at a start. */
+/** Where Catervas keeps what an agent's run began without: a RestartNote. */
 const restartWaitingKey = (agentId: string) => `restart-waiting/${agentId}`;
+
+/** What waits for the next start of a run. An older Catervas kept only the number of the run, for any change. */
+interface RestartNote {
+  /** The run, by its number. A note of an earlier run says nothing. */
+  epoch: number;
+  /** The choices that this run began with, as `takenAtStart` writes them. Set at the first change of one of them. */
+  began?: string;
+  /** Something else changed too, such as a skill, which Catervas cannot compare with what the run began with. */
+  other?: true;
+  /** The person closed the notice, and nothing changed since. */
+  closed?: true;
+}
+
+/** The choices that an agent is given only at a start. */
+const takenAtStart = ({ approvals, toolchains, runtime, prTemplate, makesAgents }: AgentSpec) =>
+  JSON.stringify([approvals, toolchains, runtime, prTemplate, makesAgents]);
+
+/** Set once every agent that a person made was let make agents, which was off for each agent until 30 December 2026. */
+const AGENTS_MAKE_AGENTS_KEY = "agents-make-agents";
 const PORT_BLOCK = 20;
 /** How long an agent on this computer waits for the ports that Docker holds. A well Docker answers in some 20 ms. */
 const DOCKER_PORTS_MS = 2_000;
@@ -1536,7 +1555,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       prTemplate: null,
       jobsOnly: input.jobsOnly ?? false,
       access: {},
-      makesAgents: false,
+      // An agent that another agent made does not make more, unless the person switches that on.
+      makesAgents: !options.made,
       made: options.made ?? null,
     };
     const runtime = this.runtime(spec);
@@ -1811,6 +1831,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       skills: spec.skills,
       github: spec.github,
       prTemplate: spec.prTemplate,
+      makesAgents: spec.makesAgents,
     });
     // An agent in no workspace has jobs of its own, and the copy gets a copy of each, switched off. A copy in a
     // workspace already sees the workspace's jobs.
@@ -4526,7 +4547,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
       ],
     };
-    // Only an agent that the person let make agents is given the tools for it, so that they cost no other agent a token.
+    // An agent that the person does not let make agents is not given the tools for it, so that they cost it no token.
     const agents: McpServerSpec[] =
       spec.group && spec.makesAgents
         ? [{ ...workspace[0]!, name: AGENTS_CONNECTOR, url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/agents` } as McpServerSpec]
@@ -4729,9 +4750,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const modes = record.options.filter(isModeOption);
     if (modes.some((option) => spec.settings[option.id] !== record.spec.settings[option.id])) this.modeChosen(record);
     this.store.updateSpec(spec);
-    // What the agent is given only at a start.
-    const atStart = ({ approvals, toolchains, runtime, prTemplate, makesAgents }: AgentSpec) => JSON.stringify([approvals, toolchains, runtime, prTemplate, makesAgents === true]);
-    if (atStart(spec) !== atStart(record.spec)) this.waitForRestart(id);
+    if (takenAtStart(spec) !== takenAtStart(record.spec)) this.noteForRestart(record, { began: takenAtStart(record.spec) });
     // The name on its commits follows the account, or, with no account, the agent's own name.
     if (input.githubAccountId !== undefined || spec.name !== record.spec.name) this.writeGitIdentity(spec);
     // The workspace's page names the agent the goal is handed to.
@@ -4782,20 +4801,64 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store.setModeChosenAt(id, Date.now());
   }
 
-  /** A change of a running agent that it takes only at its next start. Kept until then, so that every page can say so. */
+  /** A change of a running agent that it takes only at its next start, such as a skill. Kept until then, so that every page can say so. */
   waitForRestart(id: string): void {
     const record = this.store.getAgent(id);
-    if (record?.state !== "running" && record?.state !== "starting") return;
-    this.store.setHostSetting(restartWaitingKey(id), String(record.epoch));
+    if (!record) return;
+    this.noteForRestart(record, { other: true });
     this.changed(id);
   }
 
+  /** Note a change that a run takes only at the next start. `began` counts only at the first change of a choice in this run. */
+  private noteForRestart(record: AgentRecord, change: Pick<RestartNote, "began" | "other" | "closed">): void {
+    if (record.state !== "running" && record.state !== "starting") return;
+    const { closed: _closed, ...before } = this.restartNote(record) ?? { epoch: record.epoch };
+    this.store.setHostSetting(restartWaitingKey(record.spec.id), JSON.stringify({ ...change, ...before } satisfies RestartNote));
+  }
+
+  /** What waits for the next start of the agent's current run. */
+  private restartNote({ spec, epoch }: AgentRecord): RestartNote | null {
+    const kept = JSON.parse(this.store.hostSetting(restartWaitingKey(spec.id)) || "null") as RestartNote | number | null;
+    const note = typeof kept === "number" ? { epoch: kept, other: true as const } : kept;
+    return note?.epoch === epoch ? note : null;
+  }
+
+  /** The person closes the notice that changes wait. The changes stay, and the next one that waits says so again. */
+  closeRestartNotice(id: string): AgentView {
+    const note = this.restartNote(this.record(id));
+    if (!note) return this.get(id);
+    const { other: _other, ...rest } = note;
+    this.store.setHostSetting(restartWaitingKey(id), JSON.stringify({ ...rest, closed: true } satisfies RestartNote));
+    return this.changed(id);
+  }
+
   /** Whether a running agent has a change that waits for its next start, and whether Catervas starts it again itself. */
-  restartWaiting({ spec, state, epoch }: AgentRecord, idle: boolean): { itself: boolean } | undefined {
+  restartWaiting(record: AgentRecord, idle: boolean): { itself: boolean } | undefined {
+    const { spec, state } = record;
     if (state !== "running") return undefined;
     // A quiet agent is started again a moment later, which nobody has to read about.
     if (this.restartWhenIdle.has(spec.id) || (!idle && this.accountRestarts.has(spec.id))) return { itself: true };
-    return this.store.hostSetting(restartWaitingKey(spec.id)) === String(epoch) ? { itself: false } : undefined;
+    const note = this.restartNote(record);
+    if (!note || note.closed) return undefined;
+    // A choice that is back to what the run began with waits for nothing.
+    return note.other || (note.began !== undefined && note.began !== takenAtStart(spec)) ? { itself: false } : undefined;
+  }
+
+  /**
+   * Every agent that a person made can make agents, unless the person switches that off (owner, 30 December 2026). It was
+   * off for each agent before, so it is switched on once. An agent that another agent made stays without it. One that
+   * runs now gets the tools at its next start, and no notice asks for a restart that the person did not cause.
+   */
+  private letAgentsMakeAgents(): void {
+    if (this.store.hostSetting(AGENTS_MAKE_AGENTS_KEY)) return;
+    for (const record of this.store.listAgents()) {
+      const { spec } = record;
+      if (spec.made || spec.makesAgents) continue;
+      const waits = this.restartNote(record);
+      this.noteForRestart(record, { began: takenAtStart(spec), ...(!waits && { closed: true }) });
+      this.store.updateSpec({ ...spec, makesAgents: true });
+    }
+    this.store.setHostSetting(AGENTS_MAKE_AGENTS_KEY, "1");
   }
 
   /**
@@ -5695,6 +5758,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async boot(waitMs: number | null = null): Promise<boolean> {
     this.uploads.start();
     this.splitWorkspaceModelCenters();
+    this.letAgentsMakeAgents();
     this.moveOwnModelAccess();
     // Jobs that belonged to Visibility, which left Catervas, go to their workspace's first agent, switched off, with a note.
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
