@@ -336,7 +336,7 @@ describe("a pull request that Catervas cannot see", () => {
   });
 });
 
-it("asks before it closes a request, and says what goes on", () => {
+it("can ask before it closes a request, and then says what goes on", () => {
   const html = renderToStaticMarkup(createElement(RequestRow, { request: request("a") }));
   expect(html).toContain("Close the request “Request a”");
   const source = readFileSync(new URL("../src/Threads.tsx", import.meta.url), "utf8");

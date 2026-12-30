@@ -508,6 +508,7 @@ describe("an agent reporting its steps", () => {
 
   // F134: Schedule said "Running now" while the run waited for the person's Yes.
   it("says on the Schedule list that a run waits for the person's Yes, until they answer", async () => {
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
     await wakeUp(job);
     const waiting = await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
@@ -518,6 +519,7 @@ describe("an agent reporting its steps", () => {
     await answer(job.agent, "allow");
     expect((await waitRun(job, ended)).state).toBe("done");
     expect(await listed(job)).toMatchObject({ questionId: null, lastRun: { result: "done" } });
+    await client.call("PUT", "/api/question-settings", { runs: "never" });
   });
 
   it("records nothing for finish_step outside a run, and keeps the connector's name for itself", async () => {

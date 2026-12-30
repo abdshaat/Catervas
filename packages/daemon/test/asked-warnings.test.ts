@@ -17,6 +17,8 @@ let agent: AgentView;
 beforeAll(async () => {
   home = tempHome();
   client = new Client(await startDaemon({ home, port: 0 }));
+  // Off at first (question-settings.test.ts). Here the person wants a question each time.
+  await client.call("PUT", "/api/question-settings", { dangers: true });
   agent = await client.createAgent({ name: "alice" });
 });
 

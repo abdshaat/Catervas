@@ -491,6 +491,10 @@ describe("loops", () => {
 
   // User test of 29 December 2026 (F112): a loop of an agent set to ask stopped at every use of a page tool, even to read.
   describe("of an agent that asks before its steps", () => {
+    // At first a run asks nothing (question-settings.test.ts). Here the person wants a question before each step.
+    beforeAll(() => client.call("PUT", "/api/question-settings", { runs: "always" }));
+    afterAll(() => client.call("PUT", "/api/question-settings", { runs: "never" }));
+
     const asking = async () => {
       const group = await client.call<GroupView>("POST", "/api/groups", { name: `Asks ${++counter} ${Date.now()}` });
       return { group, agent: await client.createAgent({ approvals: "ask", groupId: group.id }) };

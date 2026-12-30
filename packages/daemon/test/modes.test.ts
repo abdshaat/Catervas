@@ -24,6 +24,8 @@ const setOption = (agentId: string, option: string, value: string) =>
 beforeAll(async () => {
   home = tempHome();
   client = await boot(home);
+  // At first the last chosen mode is also the one of new threads (question-settings.test.ts).
+  await client.call("PUT", "/api/question-settings", { modePerThread: true });
 });
 
 afterAll(async () => {
