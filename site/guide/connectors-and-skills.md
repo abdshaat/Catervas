@@ -1,3 +1,8 @@
+---
+title: "Connectors and skills for your agents"
+description: How to ask an agent to connect a service such as Notion or Vercel with its own account, and how to give an agent skills from the library.
+---
+
 # Connectors and skills
 
 A **connector** gives an agent an outside service to use, such as Notion, Vercel or a database. The agent program, for example Claude Code or Codex, makes the connection and keeps its sign-in. Catervas has no connectors of its own.

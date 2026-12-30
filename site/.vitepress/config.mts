@@ -10,6 +10,9 @@ import { icon } from "./icons";
 const repo = "https://github.com/abdshaat/Catervas";
 const site = "https://docs.catervas.com";
 
+/** Pages that only point to their new place. Old links still open them. */
+const MOVED = ["guide/pages"];
+
 // The sidebar, grouped by what a reader wants to do, as Linear's docs are. It also gives the order of
 // llms.txt and llms-full.txt, which buildEnd writes below.
 const SIDEBAR = [
@@ -114,6 +117,14 @@ function writeAgentFiles(srcDir: string, outDir: string): void {
     "",
   ];
   const full: string[] = [`# Catervas docs: every page\n\nSource: ${site}. Index: ${site}/llms.txt.\n`];
+  // Search engines and AI assistants tell the pages apart by their descriptions, so each page needs one of its own.
+  const seen = new Map<string, string>();
+  for (const name of fs.readdirSync(path.join(srcDir, "guide")).filter((each) => each.endsWith(".md")).sort()) {
+    const written = fs.readFileSync(path.join(srcDir, "guide", name), "utf8").match(/^---\n([\s\S]*?)\n---\n/)?.[1].match(/^description:\s*(.+)$/m)?.[1].trim();
+    if (!written) throw new Error(`site/guide/${name} has no description at its top`);
+    if (seen.has(written)) throw new Error(`site/guide/${name} has the same description as ${seen.get(written)}`);
+    seen.set(written, name);
+  }
   for (const group of SIDEBAR) {
     index.push(`## ${group.text}`, "");
     for (const item of group.items) {
@@ -144,7 +155,8 @@ export default defineConfig({
   // Light or dark follows the visitor's computer, as the dashboard's "Match my
   // computer" does; the switch in the top bar still changes it.
   appearance: true,
-  sitemap: { hostname: site },
+  // A page that only says where its subject went stays out of the list for search engines.
+  sitemap: { hostname: site, transformItems: (items) => items.filter((item) => !MOVED.includes(item.url)) },
   buildEnd: (config) => writeAgentFiles(config.srcDir, config.outDir),
   // Each page names its one address, without .html, as cleanUrls serves it, so that search engines and
   // AI assistants count /guide/threads and /guide/threads.html as one page.
@@ -152,6 +164,7 @@ export default defineConfig({
     const address = `${site}/${pageData.relativePath}`.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
     pageData.frontmatter.head ??= [];
     pageData.frontmatter.head.push(["link", { rel: "canonical", href: address }]);
+    if (MOVED.includes(pageData.relativePath.replace(/\.md$/, ""))) pageData.frontmatter.head.push(["meta", { name: "robots", content: "noindex" }]);
   },
 
   head: [

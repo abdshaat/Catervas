@@ -1,3 +1,8 @@
+---
+title: "Artifacts: pages, sheets, whiteboards and design systems"
+description: How to make, find, share, export and restore the pages, sheets, whiteboards and design systems that you and your agents work on in a workspace.
+---
+
 # Artifacts
 
 An artifact is something that you or an agent makes in a workspace. Catervas has four kinds of artifact.

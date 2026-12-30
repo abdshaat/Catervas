@@ -1,3 +1,8 @@
+---
+title: "Workspaces, jobs and goals"
+description: How a workspace keeps the GitHub account, skills, files and history of one project apart, and how to add agents, jobs and a goal to it.
+---
+
 # Workspaces
 
 A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its skills, its agents, its files and its history. Nothing crosses from one workspace to another. The agents of a workspace use everything that the workspace holds. You sign in to GitHub once, on the workspace, and then its agents are signed in. Each agent keeps its own connections to other services, such as Notion.

@@ -1,3 +1,7 @@
+---
+description: The settings for the whole of Catervas, such as appearance, notices, questions, accounts, usage, code review, loops, backups and the setup check.
+---
+
 # Settings for all of Catervas
 
 **Settings** is at the foot of the sidebar. It opens the workspace's Settings, and the sidebar then lists their parts. Under the heading **Catervas** are the parts for the whole of Catervas, not for one workspace or one agent. Each agent has its own settings in a different place: the **⋯** menu beside its name.
