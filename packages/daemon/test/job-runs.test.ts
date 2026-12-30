@@ -479,6 +479,8 @@ describe("an agent reporting its steps", () => {
   });
 
   it("allows finish_step itself for an agent set to ask, and nothing that only shares its name", async () => {
+    // At first a run asks nothing (question-settings.test.ts).
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "ask-first"), task("two", "ask-other")], { create: { approvals: "ask" } });
     await wakeUp(job);
     // The first step's request is answered by Catervas, so the run reaches the second. The first one also waits for a
@@ -1013,6 +1015,8 @@ describe("limits on a run", () => {
   it("keeps a run that waits for the person's Yes, for as long as they need and over a restart of Catervas", async () => {
     await client.daemon.close();
     client = await boot({ tickMs: 200 });
+    // The choice of the person stays over the restart too.
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
     await wakeUp(job);
     await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
@@ -1026,8 +1030,10 @@ describe("limits on a run", () => {
     client = await boot({ tickMs: 200 });
     await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
     await kept();
+    expect(await client.call("GET", "/api/question-settings")).toMatchObject({ runs: "always" });
     await answer(job.agent, "allow");
     expect(await waitRun(job, ended)).toMatchObject({ state: "done" });
+    await client.call("PUT", "/api/question-settings", { runs: "never" });
   });
 
   it("skips a run whose agent stays busy for as long as the run can wait", async () => {

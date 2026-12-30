@@ -30,9 +30,10 @@ describe("the commands on offer", () => {
     expect(new Set(names(offered)).size).toBe(offered.length);
   });
 
-  it("says that a mode is for this thread only", () => {
+  it("says that a plan is for this thread only, and not so of a mode, which new threads get too", () => {
     const offered = menuCommands(claude, everything);
-    for (const name of ["permissions", "plan"]) expect(one(offered, name).description, name).toMatch(/in this thread/);
+    expect(one(offered, "plan").description).toMatch(/in this thread/);
+    expect(one(offered, "permissions").description).not.toMatch(/thread/);
   });
 
   it("leaves /status and /plan to Codex, which lists them", () => {

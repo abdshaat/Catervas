@@ -46,14 +46,14 @@ const buttons = () => place.all((node) => node.nodeName === "BUTTON");
 const press = (words: string) => act(async () => buttons().find((node) => node.textContent.trim() === words)!.press());
 
 describe("Close beside a request", () => {
-  const row = createElement(RequestRow, { request: { id: "r1", agentId: "ag_1", sessionId: "s1", words: "Add the tax", state: "open", pullRequests: [], result: null } as unknown as ThreadRequest });
+  const row = () => createElement(RequestRow, { request: { id: "r1", agentId: "ag_1", sessionId: "s1", words: "Add the tax", state: "open", pullRequests: [], result: null } as unknown as ThreadRequest });
 
   it("closes with one press at first, and asks when the person wants that", async () => {
     const closed = vi.spyOn(store, "closeRequest").mockResolvedValue(undefined as never);
-    await show(row);
+    await show(row());
     await press("Close");
     expect(closed).toHaveBeenCalledTimes(1);
-    await show(row, { closeRequest: true });
+    await show(row(), { closeRequest: true });
     await press("Close");
     expect(closed).toHaveBeenCalledTimes(1);
     await press("Close the request");

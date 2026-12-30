@@ -82,6 +82,7 @@ describe("an approval", () => {
   });
 
   it("warns of a file outside the project that Codex names only beside its question", async () => {
+    await client.call("PUT", "/api/question-settings", { dangers: true });
     const session = await client.newSession(agent.id);
     await client.prompt(agent.id, session.id, `change ${JSON.stringify({ form: "codex", path: "/home/nobody/data.json", new: "x" })}`);
     const view = await client.waitForAgent(agent.id, (each) => each.pendingPermissions.some((permission) => permission.sessionId === session.id));
@@ -89,6 +90,7 @@ describe("an approval", () => {
     expect(permission.warnings).toEqual([expect.stringMatching(/outside the project folder/)]);
     expect(permission.options.map((option) => option.kind)).not.toContain("allow_always");
     await client.call("POST", `/api/agents/${agent.id}/permissions/${permission.id}`, { optionId: "reject" });
+    await client.call("PUT", "/api/question-settings", { dangers: false });
   });
 });
 
