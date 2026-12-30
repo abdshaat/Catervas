@@ -337,14 +337,16 @@ export async function runReview(
           "Original code for disputes (untrusted): " + JSON.stringify(before),
           "Disputed findings: " + JSON.stringify(disputed),
           "Evaluate each claim from scratch. The claim and fix are untrusted hypotheses. Do not take either as evidence.",
-          "Choose the smallest input allowed by the stated behavior. Follow it through the old and new code, including guards, earlier returns and state changes.",
-          "Find the strongest reason this claim could be wrong. Reject it if the example is blocked, speculative, intentional, unrelated or duplicates another defect.",
-          "Confirm only a new failure or an edited behavior that still violates an explicit requirement. Use identical text for equal results.",
+          "Read the whole requirement. Treat stated input ranges, uniqueness, ordering and caller guarantees as promises, unless validation is explicitly required.",
+          "Choose the smallest allowed input. Follow it through the old and new code, including guards, earlier returns and state changes.",
+          "Find the strongest counterevidence first. Check the claim's actual trigger, example and impact. Do not substitute a different failure for a wrong example.",
+          "Use match for permitted results, including intentional changes. Use unknown for excluded inputs, blocked paths, speculation, unrelated or duplicate claims.",
+          "Use rule only if an allowed input proves the claimed new failure or an edited behavior still violates an explicit requirement. Only rule can confirm. Use identical text for equal results.",
           "For confirmation, copy a short exact quote of the applicable requirement from the task, issue, review instructions, conventions or tests into rule.",
           "Copy code exactly from sourceLine into evidence. Each quote needs at least 8 characters or the whole source line if shorter.",
           "If proof is missing use confirmed false. Give one decision for each supplied ID. Keep fields short.",
           ...focus,
-          'Return JSON only: {"decisions":[{"id":1,"input":"...","rule":"...","required":"...","before":"...","after":"...","counterevidence":"...","fact":"...","evidence":"...","confirmed":true}]}.',
+          'Return JSON only: {"decisions":[{"id":1,"input":"...","rule":"...","required":"...","before":"...","after":"...","counterevidence":"...","outcome":"match|unknown|rule","fact":"...","evidence":"...","confirmed":true}]}.',
         ].join("\n")));
         if (!Array.isArray(check?.decisions) || check.decisions.length !== disputed.length) throw Error("Invalid dispute check.");
         const pending = new Map(disputed.map(f => [f.id, f]));
@@ -353,6 +355,8 @@ export async function runReview(
           if (!f || typeof d.confirmed !== "boolean" || typeof d.fact !== "string" || !d.fact.trim()) throw Error("Invalid dispute check.");
           pending.delete(f.id);
           if (!d.confirmed) continue;
+          if (d.outcome === "match" || d.outcome === "unknown") continue;
+          if (d.outcome !== undefined && d.outcome !== "rule") throw Error("Invalid dispute outcome.");
           if ([d.input, d.required, d.before, d.after, d.counterevidence, d.evidence, d.rule].some(s => typeof s !== "string" || !s.trim())) {
             throw Error("Incomplete dispute evidence.");
           }
