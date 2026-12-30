@@ -1,21 +1,36 @@
-import { useState, type ReactNode } from "react";
-import { Pressable, TextInput, View } from "react-native";
-import type { ChatAnswer } from "@catervas/core";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Pressable, TextInput, View, type LayoutChangeEvent } from "react-native";
+import { askedWords, type ChatAnswer, type ToolKind } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { plainPageNames } from "../../packages/web/src/markdownLogic";
+import { makeRests, OPENS_MS, rests } from "../../packages/web/src/phoneRest";
+import { Icon } from "./drawings";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
-import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "./words";
+import { answered, answeredWords, fieldsOf, isPlan, mayChoose, orderedOptions, saidWords } from "./words";
+
+/** The rests of the card that the answers are in, after a move of that card. The other cards take answers meanwhile. */
+const OwnRests = createContext(rests);
 
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, children }: { head?: ReactNode; children: ReactNode }) {
   const colours = useColours();
+  const [ownRests] = useState(makeRests);
+  const place = useRef<{ y: number; drawnAt: number } | null>(null);
+  // In a list, what leaves above the card moves it under a finger. In a thread it stands at the end.
+  const placed = ({ nativeEvent }: LayoutChangeEvent) => {
+    const { y } = nativeEvent.layout;
+    if (head && place.current && Math.abs(y - place.current.y) > 4 && Date.now() - place.current.drawnAt > OPENS_MS) ownRests.begin();
+    place.current = { y, drawnAt: place.current?.drawnAt ?? Date.now() };
+  };
   return (
-    <View style={{ marginHorizontal: 16, marginBottom: 12, paddingTop: head ? 6 : 16, paddingBottom: 16, borderRadius: 12, borderWidth: 1, borderColor: colours.line, backgroundColor: colours.raised }}>
+    <View onLayout={placed} style={{ marginHorizontal: 16, marginBottom: 12, paddingTop: head ? 6 : 16, paddingBottom: 16, borderRadius: 12, borderWidth: 1, borderColor: colours.line, backgroundColor: colours.raised }}>
       {head}
-      <View style={{ paddingHorizontal: 16 }}>{children}</View>
+      <View style={{ paddingHorizontal: 16 }}>
+        <OwnRests.Provider value={ownRests}>{children}</OwnRests.Provider>
+      </View>
     </View>
   );
 }
@@ -31,13 +46,45 @@ function Asks({ children }: { children: string }) {
   );
 }
 
+/** Whether a card still rests, which its dim answers show, and whether it takes an answer now. */
+function useRests() {
+  const own = useContext(OwnRests);
+  const [drawnAt] = useState(Date.now);
+  const [dim, setDim] = useState(true);
+  const leftNow = () => Math.max(rests.left(drawnAt), own.left(drawnAt));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      clearTimeout(timer);
+      const left = leftNow();
+      setDim(left > 0);
+      if (left > 0) timer = setTimeout(look, left);
+    };
+    look();
+    const gone = [rests.heard(look), own.heard(look)];
+    return () => {
+      clearTimeout(timer);
+      for (const stop of gone) stop();
+    };
+  }, []);
+  return { dim, takes: () => leftNow() === 0 };
+}
+
 /** An action that waits for the person's yes. The agent's program gives the answers and their words. */
 export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: (words: string, no: boolean) => void }) {
   const colours = useColours();
   const [busy, setBusy] = useState<string | null>(null);
+  // The next card comes up under the finger that just pressed, so its answers wait for a moment.
+  const { dim, takes } = useRests();
   const choose = async (option: PhonePermission["options"][number]) => {
+    if (!takes()) return;
+    rests.begin();
     setBusy(option.id);
-    if (await phone.approve(agentId, permission.id, option.id)) onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
+    if (await phone.approve(agentId, permission.id, option.id)) {
+      // The card leaves now, and the next one takes its place.
+      rests.begin();
+      onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
+    }
     setBusy(null);
   };
   // Nobody says yes to a plan that they cannot see. It is part of the thread, so the list only leads there.
@@ -57,25 +104,37 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
     );
   }
   const options = orderedOptions(permission);
+  const asked = askedWords({ tool: permission.tool, toolKind: permission.toolKind as ToolKind | undefined });
+  const exact = asked === null ? permission.tool : asked.exact;
+  const fields = fieldsOf(permission);
   const button = (option: PhonePermission["options"][number], style?: object) => (
-    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={busy !== null || !mayChoose(permission, option.kind)} onPress={() => void choose(option)} style={style}>
+    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={dim || busy !== null || !mayChoose(permission, option.kind)} onPress={() => void choose(option)} style={style}>
       {option.label}
     </Button>
   );
   return (
     <View>
-      <Asks>Asks for your approval</Asks>
-      {/* Never shortened: the person must see all of what they allow. */}
-      <View style={{ marginTop: 10, padding: 12, borderRadius: 8, backgroundColor: colours.sunken }}>
-        <Words size={14} style={{ fontFamily: FONT.mono, lineHeight: 21 }}>
-          {permission.tool}
+      <Asks>{permission.askedBy === undefined ? "Asks for your approval" : "A subagent asks for your approval"}</Asks>
+      {asked && (
+        <Words size={15} tone="ink2" style={{ marginTop: 10 }}>
+          {`It wants to ${asked.does}${exact === null ? "." : ":"}`}
         </Words>
-        {permission.input !== undefined && (
-          <Words size={13} tone="ink2" style={{ marginTop: 10, fontFamily: FONT.mono, lineHeight: 19 }}>
-            {permission.input}
-          </Words>
-        )}
-      </View>
+      )}
+      {/* Never shortened: the person must see all of what they allow. */}
+      {(exact !== null || fields.length > 0) && (
+        <View style={{ marginTop: 10, padding: 12, borderRadius: 8, backgroundColor: colours.sunken }}>
+          {exact !== null && (
+            <Words size={14} style={{ fontFamily: FONT.mono, lineHeight: 21 }}>
+              {exact}
+            </Words>
+          )}
+          {fields.map(({ name, value }, at) => (
+            <Words key={name} size={13} tone="ink2" style={{ marginTop: exact === null && at === 0 ? 0 : 10, fontFamily: FONT.mono, lineHeight: 19 }}>
+              {name === "" ? value : `${name}: ${value}`}
+            </Words>
+          ))}
+        </View>
+      )}
       {permission.inputCut && (
         <Words size={15} tone="ink2" style={{ marginTop: 12 }}>
           This is only the start. Read the rest on your computer to say yes there. You can say no here.
@@ -86,6 +145,14 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
           <Markdown text={plan} />
         </View>
       ) : null}
+      {permission.warnings?.map((words) => (
+        <View key={words} style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+          <Icon name="alert" size={20} tone="waitingInk" />
+          <Words size={15} tone="waitingInk" style={{ flex: 1 }}>
+            Warning: {words}
+          </Words>
+        </View>
+      ))}
       {options.length === 0 && (
         <Words size={15} tone="ink2" style={{ marginTop: 12 }}>
           Answer this on your computer.
@@ -111,7 +178,10 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
   const send = async () => {
     setBusy(true);
     const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
-    if (await phone.answer(agentId, sessionId, id, given)) onSaid?.(answeredWords(given), false);
+    if (await phone.answer(agentId, sessionId, id, given)) {
+      rests.begin();
+      onSaid?.(answeredWords(given), false);
+    }
     setBusy(false);
   };
   return (

@@ -3,7 +3,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { agentPaths, daemonPaths, type StoredEvent } from "@catervas/core";
+import { agentPaths, catervasOpening, daemonPaths, type StoredEvent } from "@catervas/core";
 import {
   JOBS_CONNECTOR,
   type JobSummary,
@@ -151,11 +151,11 @@ describe("a job waking up on its schedule", () => {
       ["two", "yes", "it is"],
       ["three", "done", "last thing"],
     ]);
-    // One conversation for the pass, named after the job, the date and the pass, and marked as the job's.
+    // One conversation for the pass, named after the job, the date and the time, and marked as the job's.
     expect(run.sessionIds).toHaveLength(1);
     const sessions = await client.call<SessionView[]>("GET", `/api/agents/${job.agent.id}/sessions`);
     const session = sessions.find((each) => each.id === run.sessionIds[0])!;
-    expect(session.title).toMatch(/^Job \d+ · \d+ [A-Z][a-z]{2} · 1$/);
+    expect(session.title).toMatch(/^Job \d+ · \d+ [A-Z][a-z]{2}, \d\d:\d\d$/);
     expect(session.job).toMatchObject({ runId: run.id });
     // Every step was sent in it, the first with what the conversation is.
     const messages = await sent(job.agent.id, session.id);
@@ -170,6 +170,35 @@ describe("a job waking up on its schedule", () => {
     await sleep(100);
     expect(await runs(job)).toHaveLength(1);
     expect(await status(job)).toMatchObject({ enabled: true, run: null, last: { id: run.id, state: "done" } });
+  });
+
+  // User test of 29 December 2026 (F109): the conversation of a run began with a large box of words for the agent.
+  it("sends messages that the chat can show as the step's own words", async () => {
+    const job = await draw([
+      task("write", "once blog forget"),
+      { key: "ask", kind: "ask", instructions: "Is it good?", allowChanges: true, approve: "end", changes: "write", reject: "end" },
+    ], { name: "Blog" });
+    await runNow(job);
+    await answer(job.agent, "changes", "Shorter, please");
+    await answer(job.agent, "approve");
+    const run = await waitRun(job, ended);
+    const read = (await sent(job.agent.id, run.sessionIds[0]!)).map((text) => catervasOpening(text));
+    expect(read.map((each) => each?.label)).toEqual(["Job “Blog”: write", "Reminder from Catervas", "Job “Blog”: write"]);
+    expect(read[0]!.body).toMatch(/^Do write\.\nfake: [^\n]+$/);
+    expect(read[2]!.body).toMatch(/^You asked for changes: “Shorter, please”\n\nDo write\./);
+  });
+
+  // User test of 29 December 2026 (F120): a step left a file in the project folder, and the run's page did not name it.
+  it("names the files that its steps changed", async () => {
+    const job = await draw([task("write", "file notes/sentence.md"), task("again", "file notes/sentence.md"), task("read", "done")]);
+    await runNow(job);
+    const run = await waitRun(job, ended);
+    const file = path.join(agentPaths(job.agent.id, home).workspace, "notes/sentence.md");
+    expect(fs.existsSync(file)).toBe(true);
+    expect((run as JobRunView & { files?: string[] }).files).toEqual([file]);
+    const quiet = await draw([task("read", "done")]);
+    await runNow(quiet);
+    expect(await waitRun(quiet, ended)).not.toHaveProperty("files");
   });
 
   it("runs at low effort where the harness offers it, and leaves the agent's own conversations as they were", async () => {
@@ -450,6 +479,8 @@ describe("an agent reporting its steps", () => {
   });
 
   it("allows finish_step itself for an agent set to ask, and nothing that only shares its name", async () => {
+    // At first a run asks nothing (question-settings.test.ts).
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
     const job = await draw([task("one", "ask-first"), task("two", "ask-other")], { create: { approvals: "ask" } });
     await wakeUp(job);
     // The first step's request is answered by Catervas, so the run reaches the second. The first one also waits for a
@@ -465,6 +496,32 @@ describe("an agent reporting its steps", () => {
     expect(run!.state).toBe("running");
     await answer(job.agent, "allow");
     expect((await waitRun(job, ended)).state).toBe("done");
+  });
+
+  // F121: the chat said "You allowed: finish_step", though Catervas had answered.
+  it("marks its own answer to finish_step as Catervas's, not the person's", async () => {
+    const job = await draw([task("one", "ask-first")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    expect((await waitRun(job, ended)).state).toBe("done");
+    const asked = (await client.events(job.agent.id)).filter((stored) => stored.event.type === "permission.request");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.event).toMatchObject({ toolName: "mcp__catervas-jobs__finish_step", auto: true });
+  });
+
+  // F134: Schedule said "Running now" while the run waited for the person's Yes.
+  it("says on the Schedule list that a run waits for the person's Yes, until they answer", async () => {
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
+    const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    const waiting = await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    const id = waiting.pendingPermissions[0]!.id;
+    expect(await listed(job)).toMatchObject({ questionId: id, lastRun: { result: "waiting-for-you", words: "Waiting for you" }, recentRuns: [{ state: "running", result: "waiting-for-you" }] });
+    // Open dashboards read the list again when what they are told of the runs changes.
+    expect((await status(job)).run).toMatchObject({ state: "running", asks: id });
+    await answer(job.agent, "allow");
+    expect((await waitRun(job, ended)).state).toBe("done");
+    expect(await listed(job)).toMatchObject({ questionId: null, lastRun: { result: "done" } });
+    await client.call("PUT", "/api/question-settings", { runs: "never" });
   });
 
   it("records nothing for finish_step outside a run, and keeps the connector's name for itself", async () => {
@@ -671,7 +728,7 @@ describe("a job that repeats", () => {
     expect(run.sessionIds).toHaveLength(3);
     expect(run.reports).toHaveLength(9);
     const sessions = await client.call<SessionView[]>("GET", `/api/agents/${job.agent.id}/sessions`);
-    expect(run.sessionIds.map((id) => sessions.find((each) => each.id === id)!.title!.slice(-1))).toEqual(["1", "2", "3"]);
+    expect(run.sessionIds.map((id) => sessions.find((each) => each.id === id)!.title!.replace(/^.*, \d\d:\d\d/, ""))).toEqual(["", " · pass 2", " · pass 3"]);
     const [second] = await sent(job.agent.id, run.sessionIds[1]!);
     expect(second).toContain("This is pass 2 of the run. Earlier in this run:");
     expect(second).toContain('Pass 1, "fix": you reported done. fixed it');
@@ -952,6 +1009,31 @@ describe("limits on a run", () => {
     // 2026, in under 200 ms, so before the limit could have been reached; 25 runs since have not repeated it.
     expect(run).toMatchObject({ state: "stopped", reason: expect.stringContaining("of work in one run") });
     await client.waitForAgent(job.agent.id, (view) => view.activity === "idle");
+  });
+
+  // A run that asked at night was ended after four hours, before the person could answer in the morning.
+  it("keeps a run that waits for the person's Yes, for as long as they need and over a restart of Catervas", async () => {
+    await client.daemon.close();
+    client = await boot({ tickMs: 200 });
+    // The choice of the person stays over the restart too.
+    await client.call("PUT", "/api/question-settings", { runs: "always" });
+    const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    const kept = async () => {
+      clock.offset += 60 * 60_000;
+      await sleep(1_000);
+      expect((await status(job)).run).toMatchObject({ state: "running", asks: expect.any(String) });
+    };
+    await kept();
+    await client.daemon.close();
+    client = await boot({ tickMs: 200 });
+    await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    await kept();
+    expect(await client.call("GET", "/api/question-settings")).toMatchObject({ runs: "always" });
+    await answer(job.agent, "allow");
+    expect(await waitRun(job, ended)).toMatchObject({ state: "done" });
+    await client.call("PUT", "/api/question-settings", { runs: "never" });
   });
 
   it("skips a run whose agent stays busy for as long as the run can wait", async () => {

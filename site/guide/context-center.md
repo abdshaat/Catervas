@@ -128,7 +128,7 @@ For each proposal, do one of these:
 - Press **Change, then approve** to change the text first. Then press **Approve**.
 - Press **Refuse** to leave the file as it is.
 
-In a conversation that you start with a plain message, an agent proposes a change only when you ask it to remember something. Questions, research and other short requests never change the context.
+In a conversation that you start with a plain message, an agent proposes a change only when you ask it to remember something. For example, write "Remember this", "Keep this lesson for later agents" or "Save what we learned". Questions, research and other short requests never change the context.
 
 ### When a file is full
 

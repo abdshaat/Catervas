@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Download, FileSpreadsheet, FileText, FileType, Film, Image, LoaderCircle, Presentation, X } from "lucide-react";
+import { Download, FileArchive, FileCode, FileSpreadsheet, FileText, FileType, Film, Image, LoaderCircle, Presentation, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type AttachmentGroup } from "@catervas/core";
 import type { Attached } from "./attach";
 import { buttonClass } from "./ui";
 
 /** The icon for each group of files, so that a workbook and a picture are told apart at a glance. */
-const ICONS = { document: FileText, table: FileSpreadsheet, slides: Presentation, text: FileType, picture: Image, video: Film } as const;
+const ICONS = { document: FileText, table: FileSpreadsheet, slides: Presentation, text: FileType, code: FileCode, archive: FileArchive, picture: Image, video: Film } as const;
 
 /**
  * One attached file, as a small chip: an icon for its group, its name and its size. It is shown while the

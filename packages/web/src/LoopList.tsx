@@ -1,15 +1,18 @@
 import { ArrowUp, ChevronRight, Copy, LayoutTemplate, MessageSquare, MoreHorizontal, Pencil, Play, Plus, Repeat, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView, LoopRunView, LoopTemplateView, LoopView } from "@catervas/daemon";
+import { AsksFirstLine } from "./AsksFirstLine";
 import { keepChatDraft, readChatDraft } from "./chatDrafts";
 import { Shelf } from "./Directory";
 import { isJobQuestion, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { loopWordsKey } from "./loopDrafts";
-import { limitPart, loopOrder, loopRunLine, loopStateWords, roundLinks } from "./loops";
+import { limitPart, loopOrder, loopRunLine, loopStateWords, loopWritingWords, roundLinks } from "./loops";
+import { makingOf } from "./scheduleLogic";
 import { LoopTemplates } from "./LoopTemplates";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
-import { store } from "./store";
+import { StepQuestion } from "./StepQuestion";
+import { store, useCatervas } from "./store";
 import { Button, EmptyNote, SymbolTile } from "./ui";
 
 /**
@@ -118,12 +121,14 @@ export function LoopList({
             </Button>
           )}
         </div>
-        {!some && loops !== null && <Describe agent={agent} onScratch={onScratch} />}
+        {/* While a loop goes, no other can start, and that loop shows its own question. */}
+        {!holds && <AsksFirstLine agents={[agent]} what="loop" />}
+        {!some && loops !== null && <Describe agent={agent} loops={loops ?? []} onScratch={onScratch} reload={reload} />}
       </div>
       {problem && <EmptyNote>The loops could not be read: {problem}</EmptyNote>}
       {!problem && loops === null && <p className="text-[13px] text-ink-3">Reading the loops.</p>}
       {going.length > 0 && (
-        <Shelf title={holds!.state === "asking" ? "Waiting for you" : "Running now"}>
+        <Shelf title={holds!.state === "asking" || holds!.run?.asks ? "Waiting for you" : "Running now"}>
           <ul className="panel divide-y divide-line border-line-mid">{going.map(row)}</ul>
         </Shelf>
       )}
@@ -148,7 +153,7 @@ export function LoopList({
       )}
       {some && (
         <Shelf title="New loop" note={`Describe it and ${agent.name} writes it, or start from a template below.`}>
-          <Describe agent={agent} onScratch={onScratch} />
+          <Describe agent={agent} loops={loops ?? []} onScratch={onScratch} reload={reload} />
         </Shelf>
       )}
       {/* Said when it changes, for a person who does not see the row change. */}
@@ -164,7 +169,7 @@ export function LoopList({
  * The box for a new loop: describe a loop in a sentence, for the agent to write it, or write it yourself.
  * It is drawn like the message box of a chat, so that writing a loop starts with typing, not with a button.
  */
-function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => void }) {
+function Describe({ agent, loops, onScratch, reload }: { agent: AgentView; loops: LoopView[]; onScratch: () => void; reload: () => void }) {
   const key = loopWordsKey(agent.id);
   const [words, setWords] = useState(() => readChatDraft(key) ?? "");
   // Words not sent yet are kept, as those in a chat's message box are.
@@ -173,18 +178,32 @@ function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => voi
     keepChatDraft(key, next);
   };
   const [sending, setSending] = useState(false);
-  const [said, setSaid] = useState<{ text: string; failed: boolean; sessionId?: string } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // The conversation in which the agent writes a loop that is not saved yet. Catervas keeps it, so that it still shows
+  // after the person left the tab. `sent` is what was sent from here, with the loops there were before it.
+  const { sessions } = useCatervas();
+  const writing = makingOf("loop", [agent], sessions)[0] ?? null;
+  const [sent, setSent] = useState<{ sessionId: string; before: string[] } | null>(null);
+  // A loop that was saved is in the list only after the list is read again.
+  useEffect(() => {
+    if (writing === null || (sent && writing.sessionId !== sent.sessionId)) reload();
+    // `reload` is a new function in each drawing of the tab.
+  }, [sent?.sessionId, writing?.sessionId]);
+  const saved = sent !== null && writing?.sessionId !== sent.sessionId && loops.some((loop) => !sent.before.includes(loop.id));
+  const from = saved ? sent.sessionId : writing?.sessionId;
+  const said = problem !== null ? { text: problem, failed: true } : saved || writing ? loopWritingWords(agent.name, writing?.status ?? null, saved) : null;
   const canSend = !sending && words.trim() !== "" && agent.state !== "error";
   const send = async () => {
     if (!canSend) return;
     setSending(true);
-    setSaid(null);
+    setProblem(null);
+    setSent(null);
     try {
       const sessionId = await store.describeLoop(agent.id, words);
       write("");
-      setSaid({ text: `${agent.name} writes the loop now. It appears in the list, stopped, when it is saved.`, failed: false, sessionId });
+      setSent({ sessionId, before: loops.map((loop) => loop.id) });
     } catch (error) {
-      setSaid({ text: `It could not be sent: ${(error as Error).message}`, failed: true });
+      setProblem(`It could not be sent: ${(error as Error).message}`);
     } finally {
       setSending(false);
     }
@@ -229,9 +248,14 @@ function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => voi
       {said && (
         <p role={said.failed ? "alert" : "status"} className={`mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] ${said.failed ? "text-fail-ink" : "text-ink-2"}`}>
           {said.text}
-          {said.sessionId && (
-            <Button variant="quiet" dense onClick={() => store.openConversation(agent.id, said.sessionId!)}>
+          {from && (
+            <Button variant="quiet" dense onClick={() => store.openConversation(agent.id, from)}>
               Open the conversation
+            </Button>
+          )}
+          {writing && said.failed && problem === null && (
+            <Button variant="quiet" dense onClick={() => void store.settleThread(agent.id, writing.sessionId)}>
+              Dismiss
             </Button>
           )}
         </p>
@@ -281,6 +305,8 @@ function LoopRow({
   const goes = loop.state !== "stopped";
   // The question a loop asks at its limit, or after a round it could not do, is answered here as well as in Waiting on you.
   const question = loop.state === "asking" ? agent.pendingPermissions.find((each) => isJobQuestion(each.id) && jobQuestionParts(each.tool).loop) : undefined;
+  // A step of the round that waits for the person's Yes, such as a command.
+  const step = loop.run?.asks ? agent.pendingPermissions.find((each) => each.id === loop.run!.asks) : undefined;
   return (
     <li className="px-3.5 py-3" onFocus={onHold}>
       <div className="flex flex-wrap items-start gap-3">
@@ -348,6 +374,11 @@ function LoopRow({
       {question && (
         <div className="mt-2 rounded-lg border border-line bg-sunken/40 p-3 sm:ml-12">
           <JobQuestion agent={agent} question={question} />
+        </div>
+      )}
+      {step && (
+        <div className="mt-2 rounded-lg border border-line bg-sunken/40 p-3 sm:ml-12">
+          <StepQuestion agent={agent} permission={step} />
         </div>
       )}
       <Rounds agent={agent} run={run} />

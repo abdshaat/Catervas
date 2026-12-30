@@ -1,5 +1,6 @@
 import { WorkspaceExports } from "./workspace-exports.js";
 import { DesignSystem } from "./design-system.js";
+import { exportDesign } from "./design-system-export.js";
 import { exportSourceOf, type ExportSource, type ExportThread } from "./workspace-export.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,6 +57,8 @@ export interface WorkspaceAgents {
   busy(agentId: string): string[];
   /** Whether this question of the agent's is still waiting for an answer. */
   hasQuestion(agentId: string, id: string): boolean;
+  /** The id of the oldest question the agent's program asked in a conversation that waits for the person, or null. */
+  waitsForYes(agentId: string, sessionId: string): string | null;
   newSession(agentId: string, choices?: SessionChoices): Promise<{ id: string }>;
   /** The models the agent's program offers, as its last conversation said, or null while none has said. */
   modelChoices(agentId: string): { value: string; label: string }[] | null;
@@ -98,6 +101,8 @@ export interface WorkspaceHost {
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
   writeGitIdentity(spec: AgentSpec): void;
+  /** A change that a running agent takes only at its next start. */
+  waitForRestart(agentId: string): void;
   attachSkillTo(holder: Holder, name: string): void;
   detachSkillFrom(holder: Holder, name: string): void;
   /** What web calls are sent. */
@@ -208,6 +213,7 @@ export class WorkspaceManager {
         ask: (agentId, sessionId, id, question, options) =>
           agents.append(agentId, sessionId, { type: "permission.request", id, tool: question, toolKind: "other", options }),
         asking: (agentId, id) => agents.hasQuestion(agentId, id),
+        waitsForYes: (agentId, sessionId) => agents.waitsForYes(agentId, sessionId),
         closeQuestion: (agentId, sessionId, id, choice) => {
           if (agents.hasQuestion(agentId, id)) agents.append(agentId, sessionId, { type: "permission.resolved", id, choice });
         },
@@ -266,6 +272,7 @@ export class WorkspaceManager {
           if (record && record.state !== "running") await agents.start(agentId);
           const session = await agents.newSession(agentId);
           this.store.setSessionTitle(agentId, session.id, title);
+          this.store.setMaking(agentId, session.id, { kind: "loop", settings: null });
           agents.changed(agentId);
           await agents.prompt(agentId, session.id, text);
           return session.id;
@@ -285,7 +292,7 @@ export class WorkspaceManager {
         unsettled: (agentId) => agents.connecting(agentId) || this.store.interruptedTurns(agentId, "catervas").length > 0,
         busy: (agentId) => agents.busy(agentId),
         usable: (agentId, sessionId) => this.store.getSession(agentId, sessionId) !== null && !this.jobs.owns(agentId, sessionId),
-        newSession: (agentId) => agents.newSession(agentId),
+        newSession: (agentId, choices) => agents.newSession(agentId, choices),
         titleSession: (agentId, sessionId, title) => {
           this.store.setSessionTitle(agentId, sessionId, title);
           agents.changed(agentId);
@@ -347,6 +354,7 @@ export class WorkspaceManager {
       firstAgent: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
     };
     this.store.saveGroup(spec);
+    this.items.nothingToMove(spec.id);
     return this.groupChanged(spec.id);
   }
 
@@ -551,6 +559,7 @@ export class WorkspaceManager {
       skillsDir: this.groupSkillsDir(spec.id),
       save: (patch) => {
         this.store.saveGroup({ ...this.groupSpec(spec.id), ...patch });
+        if (patch.skills) for (const member of this.members(spec.id)) this.host.waitForRestart(member.id);
         this.groupChanged(spec.id);
       },
     };
@@ -566,7 +575,7 @@ export class WorkspaceManager {
    * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`). Nothing from the vault is read, so no key, password or sign-in can end up in it.
    */
   async exportSource(groupId: string, textLimit?: number): Promise<ExportSource> {
-    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf(id), jobBook: this.jobBook, files: this.files };
+    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf(id), jobBook: this.jobBook, files: this.files, design: (id: string, systemId: string) => exportDesign(this.designSystem, id, systemId) };
     return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, textLimit);
   }
 

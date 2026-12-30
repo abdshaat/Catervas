@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { JobStatus } from "@catervas/daemon";
+import type { JobStatus, SessionView } from "@catervas/daemon";
 import {
   ago,
   countStates,
@@ -93,6 +93,11 @@ describe("recent conversations and how long ago", () => {
     );
     expect(recent.map((each) => each.session.id)).toEqual(["s2", "s3"]);
     expect(recent[1]!.agent.name).toBe("Support");
+  });
+  it("leaves out a conversation in which nobody wrote", () => {
+    const empty = { ...session("s4", 40), lastActiveAt: 40, status: null, pushed: false, pullRequest: null } as SessionView;
+    const used = { ...empty, id: "s5", title: "Menu" };
+    expect(recentConversations([{ id: "a1", name: "Research" }], { a1: [empty, used] }, 5).map((each) => each.session.id)).toEqual(["s5"]);
   });
   it("says how long ago in plain words", () => {
     const at = now.getTime();

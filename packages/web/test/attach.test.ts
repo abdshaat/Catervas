@@ -30,10 +30,10 @@ describe("attaching files", () => {
     const one = chooseFiles([file("setup.exe")], []);
     expect(one.chosen).toEqual([]);
     expect(one.refused[0]).toContain("Catervas accepts PDF, Word, Excel and PowerPoint files");
-    const mixed = chooseFiles([file("a.md"), file("b.docm"), file("c.zip")], []);
+    const mixed = chooseFiles([file("a.md"), file("b.docm"), file("c.rar")], []);
     expect(mixed.chosen.map((each) => each.attached.name)).toEqual(["a.md"]);
     expect(mixed.refused[0]).toMatch(/^b\.docm: .*macros/);
-    expect(mixed.refused[1]).toMatch(/^c\.zip: /);
+    expect(mixed.refused[1]).toMatch(/^c\.rar: /);
   });
 
   it("refuses a file over 20 MB before sending anything", () => {

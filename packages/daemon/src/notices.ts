@@ -56,7 +56,7 @@ export interface NoticeHost {
   busy(agentId: string): string[];
   /** Whether the agent still has this conversation, and it is not one a job's run opened. */
   usable(agentId: string, sessionId: string): boolean;
-  newSession(agentId: string): Promise<{ id: string }>;
+  newSession(agentId: string, choices?: { inPlaceOf?: string }): Promise<{ id: string }>;
   titleSession(agentId: string, sessionId: string, title: string): void;
   /**
    * Hand the agent notices, named by their numbers, as one message in a conversation. The receiving side keeps
@@ -106,6 +106,8 @@ export interface GoalView {
   summary: string;
   reportedAt: number | null;
   startedAt: number | null;
+  /** The thread the goal went into, or null before it is handed over and after that thread is deleted. */
+  sessionId: string | null;
   /** The agent the goal is handed to: the workspace's agent, or null when the workspace has none yet. */
   agent: { id: string; name: string } | null;
 }
@@ -137,6 +139,9 @@ class Sending {
     this.store.clearTeamHandover(messageId);
   }
 }
+
+/** The name under which the conversation of a goal is kept: each time a goal is handed over, it opens a new one. */
+const goalThread = (startedAt: number): string => `goal:${startedAt}`;
 
 function clip(text: string, limit: number): string {
   const trimmed = text.trim();
@@ -246,6 +251,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     const groupId = group.id;
     const state = this.store.teamState(groupId);
     const agent = chatAgentOf(members);
+    const sessionId = agent && state.goalStartedAt !== null ? this.store.teamConversation(agent.id, goalThread(state.goalStartedAt)) : null;
     return {
       groupId,
       text: group.goal.text,
@@ -254,6 +260,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       summary: state.goalSummary,
       reportedAt: state.goalReportedAt,
       startedAt: state.goalStartedAt,
+      sessionId: agent && sessionId && this.host.usable(agent.id, sessionId) ? sessionId : null,
       agent: agent ? { id: agent.id, name: agent.name } : null,
     };
   }
@@ -289,7 +296,9 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     const agent = chatAgentOf(this.host.members(groupId));
     if (!agent) throw new CatervasError(409, "Make the workspace's agent first. The goal is handed to it.");
     const state = this.store.teamState(groupId);
-    this.store.saveTeamState({ ...state, goalState: "working", goalSummary: "", goalReportedAt: null, goalStartedAt: this.now() });
+    // Never the time of the hand-over before, which names that one's thread.
+    const startedAt = Math.max(this.now(), (state.goalStartedAt ?? 0) + 1);
+    this.store.saveTeamState({ ...state, goalState: "working", goalSummary: "", goalReportedAt: null, goalStartedAt: startedAt });
     const words = [
       `The person has set this goal for the workspace "${group.name}" and asks you to reach it:`,
       "",
@@ -298,7 +307,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       'Work on it from here. When it is reached, check that it works, then call report_goal of the catervas-workspace connection with state "done" and a summary for the person: what was made, where it is, and how to try it. If you cannot go on without the person, call report_goal with state "blocked" and say what is needed. For a word on how far you are while the work goes on, use state "working".',
     ].join("\n");
     // Each goal opens a conversation of its own, so that it does not carry the history of the last goal into this one.
-    this.notify(group, agent, words, `The goal was handed to ${agent.name}.`, `goal:${this.now()}`);
+    this.notify(group, agent, words, `The goal was handed to ${agent.name}.`, goalThread(startedAt));
     return this.goal(groupId);
   }
 
@@ -381,6 +390,8 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       if (message.thread) {
         const own = this.store.teamConversation(agentId, message.thread);
         if (own === null || !this.host.usable(agentId, own)) this.store.setTeamConversation(agentId, message.thread, sessionId);
+        // The dashboard opens the goal's thread from the goal.
+        if (message.thread.startsWith("goal:")) this.refresh(message.groupId);
       }
     }
   }
@@ -400,7 +411,10 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   /** A conversation is being deleted. What would have gone to it opens a new one instead. */
   onSessionDeleted(agentId: string, sessionId: string): void {
+    const groupId = this.host.agent(agentId)?.spec.group?.groupId;
+    const goalWas = groupId !== undefined && this.goal(groupId).sessionId === sessionId;
     this.store.dropTeamConversation(agentId, sessionId);
+    if (goalWas) this.refresh(groupId);
   }
 
   /** An agent was deleted. What was waiting for it has nowhere to go. */
@@ -528,10 +542,11 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       let sessionId = target;
       let repeat = false;
       try {
+        let inPlaceOf: string | null = null;
         for (let attempt = 0; ; attempt += 1) {
           let opened = false;
           if (sessionId === null) {
-            sessionId = (await this.host.newSession(agentId)).id;
+            sessionId = (await this.host.newSession(agentId, inPlaceOf === null ? {} : { inPlaceOf })).id;
             const group = this.host.groups().find((each) => each.id === groupId);
             this.host.titleSession(agentId, sessionId, this.titleFor(opens, group));
             // The first conversation opened is where Catervas's word that names no card goes.
@@ -553,6 +568,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             // A conversation from before the agent was restarted, which its harness could not pick up again.
             if (attempt === 0 && !opened && (status === 404 || status === 409) && this.host.agent(agentId)?.state === "running") {
               this.store.dropTeamConversation(agentId, sessionId);
+              inPlaceOf = sessionId;
               sessionId = null;
               continue;
             }

@@ -1,4 +1,6 @@
 import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { startsSubagent, unprovenClaims, type OtherAgent, type TakenStep } from "./claims";
+import { commandName, notDone, resultMissing, savedBy, type EndedStep } from "./failedTools";
 import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
 
@@ -33,13 +35,18 @@ export type ChatItem =
       output?: unknown;
       /** The files that it changes, when the agent's program tells the change. */
       changes?: FileChange[];
+      /** What the person answered when the step asked for their yes. */
+      answer?: "yes" | "no";
     }
   | {
       kind: "permission";
       key: number;
       id: string;
       tool: string;
+      toolKind?: ToolKind;
       options: PermissionOption[];
+      /** What the person must know before they allow it. */
+      warnings?: string[];
       /** A question about an email from before Personal email left Catervas, which mailHistory.ts puts in words. */
       review?: "email" | "drafts";
       /**
@@ -53,6 +60,8 @@ export type ChatItem =
       choice?: string | null;
       /** The call that started the subagent that asks, when a subagent asks. */
       askedBy?: string;
+      /** The row of its step holds the answer, so the chat needs no second line for it. */
+      told?: true;
     }
   | { kind: "plan"; key: number; steps: PlanStep[] }
   | {
@@ -64,7 +73,8 @@ export type ChatItem =
       /** The agent replied after it, so the problem has been dealt with since. */
       resolved: boolean;
     }
-  | { kind: "notice"; key: number; text: string }
+  /** A line of Catervas. With `warn`, something that the reply above can say was done did not happen (failedTools.ts). */
+  | { kind: "notice"; key: number; text: string; warn?: true }
   /**
    * A file the agent gave the person with give_file, shown as a card to download under the agent's reply. A
    * picture is also shown in the card itself, so that the person sees it without downloading it.
@@ -102,6 +112,13 @@ export interface Transcript {
   items: ChatItem[];
   /** True while the agent is in the middle of a turn in this conversation. */
   busy: boolean;
+  /** When the turn that goes on now began, or null. */
+  since: number | null;
+}
+
+/** Which model wrote a reply, or that nobody knows. */
+export function answeredBy(model: string | undefined): string {
+  return model ? `Answered by ${model}` : "The agent program did not say which model answered";
 }
 
 /** Whether an error says the harness is not signed in. */
@@ -122,6 +139,18 @@ export function needsSignIn(events: StoredEvent[]): boolean {
   return false;
 }
 
+/** What an agent names in a message that the person took from its thread to another one (answerFor in betweenAgentsLogic.ts). */
+const QUOTED = /^(.+) wrote in the thread “/m;
+
+/**
+ * The lines of a reply that is over, by its last event. The transcript is made anew for each new event, and reading the
+ * words of each reply again was most of the work in a long thread.
+ */
+const claimsOf = new WeakMap<object, { from: string; lines: string[] }>();
+
+/** The line for a subagent that ended without finishing. */
+const notFinished = (name: string) => (startsSubagent(name) || name.trim() === "" ? "A subagent did not finish its work." : `The subagent “${name.trim()}” did not finish its work.`);
+
 /**
  * Turn a session's events into what the chat shows: pieces of a message are
  * joined into one message, a tool call and its later updates become one row,
@@ -130,8 +159,11 @@ export function needsSignIn(events: StoredEvent[]): boolean {
  * With `subagent`, the thread of that subagent only: what it said and did, without the turns of the main agent, whose
  * end does not end a subagent that works in the background. Without it, the main conversation, which leaves out what
  * a subagent said and did; an approval a subagent needs stays here, where the person answers it.
+ *
+ * `others` are the other agents of the workspace, for a line under a reply that says that one of them did something
+ * (claims.ts). Left out while they are not known.
  */
-export function buildTranscript(events: StoredEvent[], sessionId: string, subagent?: string): Transcript {
+export function buildTranscript(events: StoredEvent[], sessionId: string, subagent?: string, others: readonly OtherAgent[] = []): Transcript {
   const items: ChatItem[] = [];
   const tools = new Map<string, Extract<ChatItem, { kind: "tool" }>>();
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
@@ -142,6 +174,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // hundreds of pieces, so in a long thread that walk was most of the work.
   let unresolved: Extract<ChatItem, { kind: "error" }>[] = [];
   let busy = false;
+  let since: number | null = null;
   let turnStart = 0;
   // A turn beginning or ending starts a new bubble, so that two messages from
   // the person, with an agent turn between them that said nothing, are not
@@ -152,6 +185,30 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // and not in the middle of it where the call happened to be made.
   let given: Extract<ChatItem, { kind: "file" | "questions" | "asked-card" | "item" | "outside" }>[] = [];
   const cards = new Map<string, Extract<ChatItem, { kind: "questions" }>>();
+  // The steps of the reply under way that ended, the calls whose permission was refused, and the tools of Catervas
+  // that went through in the whole conversation.
+  let ended: EndedStep[] = [];
+  const asksFor = new Map<string, { call: string; options: PermissionOption[] }>();
+  const refused = new Set<string>();
+  const saved = new Set<string>();
+  let endedWell = false;
+  // For the lines about what a reply claims: its steps, whether an earlier one did something, and what the thread shows
+  // of artifacts and of work given to other agents.
+  let taken: TakenStep[] = [];
+  let worked = false;
+  let artifact = false;
+  const gaveWork: string[] = [];
+  const claims = new Set<ChatItem>();
+  // The first name of each call, and the subagents that work in the background, by their id in the waiting list.
+  const firstNames = new Map<string, string>();
+  const background = new Map<string, string>();
+  const stoppedAgents = new Set<string>();
+  const warn = (texts: Iterable<string>, seq: number, from = 0) => {
+    // Each line needs a key of its own, between this event's and the next one's.
+    let at = from;
+    for (const text of texts) items.push({ kind: "notice", key: seq + (at += 1) / 100, text, warn: true });
+    return at;
+  };
   const showGiven = () => {
     items.push(...given);
     given = [];
@@ -177,6 +234,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           // All that is held of a reply in a thread that was let go (withoutAway).
           if (event.text === "" && !event.replyModel) break;
         }
+        if (event.role === "user") gaveWork.push(/^From Catervas: (.+) finished the work you handed over/m.exec(event.text)?.[1] ?? "", QUOTED.exec(event.text)?.[1] ?? "");
         // A message from the person begins after the files the agent gave before it.
         if (event.role === "user" && given.length > 0) showGiven();
         // A card the person did not use before writing in the chat is passed by: an old click would answer a
@@ -217,6 +275,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           input: event.input,
         };
         tools.set(event.id, tool);
+        firstNames.set(event.id, event.name);
         items.push(tool);
         break;
       }
@@ -228,6 +287,18 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.input !== undefined) tool.input = event.input;
         if (event.output !== undefined) tool.output = event.output;
         if (changed) tool.changes = changed;
+        if (event.task !== undefined) background.set(event.task, tool.name);
+        if (event.status !== "running") {
+          const first = firstNames.get(event.id)!;
+          taken.push({ name: tool.name, first, kind: tool.toolKind, ok: event.status === "ok" });
+          if (startsSubagent(first) && event.status === "ok") stoppedAgents.delete(notFinished(tool.name));
+          else if (startsSubagent(first) && !refused.has(event.id)) stoppedAgents.add(notFinished(tool.name));
+          const own = event.status === "ok" ? savedBy(tool.name) : null;
+          if (own) saved.add(own);
+          if (own === "hand_to_agent") gaveWork.push(answerOf(tool.output) ?? "");
+          const command = tool.toolKind === "execute";
+          ended.push({ name: command ? commandName(tool.name, tool.input) : tool.name, command, ok: event.status === "ok", answer: answerOf(tool.output), refused: refused.has(event.id) });
+        }
         // A Notion page the call made or changed is shown under the reply, as a Catervas page is.
         if (event.status === "ok" && event.output !== undefined) {
           for (const link of notionLinks(tool.name, event.output, tool.input)) {
@@ -250,10 +321,13 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           key: seq,
           id: event.id,
           tool: event.tool,
+          ...(event.toolKind !== undefined && { toolKind: event.toolKind }),
           options: event.options,
+          ...(event.warnings && { warnings: event.warnings }),
           ...(event.review && { review: event.review }),
           ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };
+        if (event.toolCallId !== undefined) asksFor.set(event.id, { call: event.toolCallId, options: event.options });
         const asked = event.toolCallId === undefined ? undefined : changes.get(event.toolCallId);
         if (asked) permission.changes = asked;
         if (event.toolKind === "switch_mode" && event.toolCallId !== undefined) {
@@ -267,6 +341,17 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         const permission = permissions.get(event.id);
         if (permission) permission.choice = event.choice;
         permissions.delete(event.id);
+        const asks = asksFor.get(event.id);
+        if (!asks) break;
+        const chosen = asks.options.find((option) => option.id === event.choice);
+        const yes = chosen?.kind.startsWith("allow") ?? false;
+        if (!yes) refused.add(asks.call);
+        // The row of the step says it, so that the person does not read each step two times.
+        const row = tools.get(asks.call);
+        if (chosen && row && permission) {
+          row.answer = yes ? "yes" : "no";
+          permission.told = true;
+        }
         break;
       }
       case "question.asked": {
@@ -286,6 +371,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "item.changed": {
+        artifact = true;
         // Under the reply, once for each item: an item made and then changed in the same reply was made.
         const shown = given.find((each) => each.kind === "item" && each.itemId === event.itemId);
         if (shown && shown.kind === "item") {
@@ -299,6 +385,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "item.shown": {
+        artifact = true;
         // Under the reply, as for a change: a card that opens an item the agent showed the person with show_in_chat.
         // An item already shown or changed in the same reply keeps its one card.
         if (!given.some((each) => each.kind === "item" && each.itemId === event.itemId)) {
@@ -320,7 +407,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       case "turn.start":
         turnStart = items.length;
+        ended = [];
+        taken = [];
         busy = true;
+        since = stored.ts;
         newBubble = true;
         break;
       case "file.given":
@@ -337,7 +427,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           picture: event.fileType.startsWith("image/"),
         });
         break;
-      case "turn.end":
+      case "turn.end": {
         busy = false;
         newBubble = true;
         showGiven();
@@ -358,7 +448,37 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           const asked = items[items.length - 1];
           if (asked?.kind === "user" && !asked.automatic && isCommandText(asked.text)) items.push({ kind: "notice", key: seq, text: "Done." });
         }
+        endedWell = event.reason === "done";
+        const failures = endedWell ? notDone(ended) : [];
+        const lines = warn([...failures, ...stoppedAgents], seq);
+        if (since !== null && endedWell && failures.length === 0) {
+          const reply = items.slice(turnStart);
+          let at = turnStart - 1;
+          while (at >= 0 && items[at]!.kind !== "user" && items[at]!.kind !== "assistant") at -= 1;
+          const asked = items[at];
+          const said = reply.flatMap((item) => (item.kind === "assistant" ? [item.text] : [])).join("\n\n");
+          if (asked?.kind === "user" && !asked.automatic && said !== "") {
+            const known = others.map((each) => ({ name: each.name, handed: each.handed || gaveWork.some((answer) => answer.includes(each.name)) }));
+            const from = JSON.stringify([asked.text.length, said.length, taken.length, worked, artifact, known]);
+            let read = claimsOf.get(event);
+            if (read?.from !== from) claimsOf.set(event, (read = { from, lines: unprovenClaims({ asked: asked.text, said, steps: taken, worked, artifact, others: known }) }));
+            const before = items.length;
+            warn(read.lines, seq, lines);
+            for (const line of items.slice(before)) claims.add(line);
+          }
+        }
+        worked ||= taken.some((step) => step.ok && step.kind !== "read" && step.kind !== "search");
+        stoppedAgents.clear();
+        since = null;
         break;
+      }
+      case "waiting.update": {
+        // A subagent in the background that ended without finishing. During a reply, its line comes below that reply.
+        const names = (event.unfinished ?? []).map((id) => notFinished(background.get(id) ?? ""));
+        if (busy) for (const name of names) stoppedAgents.add(name);
+        else warn(names, seq);
+        break;
+      }
       case "error": {
         const error: Extract<ChatItem, { kind: "error" }> = {
           kind: "error",
@@ -380,6 +500,13 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     }
   }
   showGiven();
+  // A conversation that Catervas opened to make a job or a loop, whose agent ended without one and did not ask anything.
+  const [first] = items;
+  const latest = items.at(-1);
+  if (!busy && endedWell && first?.kind === "user" && latest && !(latest.kind === "notice" && latest.warn && !claims.has(latest)) && latest.kind !== "questions") {
+    const missing = resultMissing(first.text, saved);
+    if (missing) items.push({ kind: "notice", key: latest.key + 0.5, text: missing, warn: true });
+  }
   // A message Catervas wrote for the agent, such as that it was given a card, is told apart from what the person typed.
   for (const item of items) {
     if (item.kind !== "user") continue;
@@ -415,7 +542,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     const detail = tool ? (textOf(tool.input) ?? textOf(tool.output)) : null;
     if (detail) permission.detail = detail;
   }
-  return { items, busy };
+  return { items, busy, since };
 }
 
 /**
@@ -429,6 +556,12 @@ export function sameItem(before: ChatItem, after: ChatItem): boolean {
   const now = after as unknown as Record<string, unknown>;
   const names = Object.keys(now);
   return names.length === Object.keys(was).length && names.every((name) => name in was && was[name] === now[name]);
+}
+
+/** The words that a tool answered with, also from a program that gives only the answer as the tool sent it. */
+function answerOf(output: unknown): string | null {
+  const raw = (output as { raw?: unknown } | null | undefined)?.raw;
+  return textOf(output) ?? (typeof raw === "string" ? raw : textOf(raw));
 }
 
 /** The readable text in a tool's input or output: a plan given as text, or the text blocks of its content. */

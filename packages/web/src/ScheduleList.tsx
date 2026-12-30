@@ -1,9 +1,12 @@
 import { CalendarDays, ChevronRight, Clock, Eye, History, MessageSquare, MoreHorizontal, Play, Plus, Repeat, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentView, JobSummary } from "@catervas/daemon";
-import { showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
+import type { AgentView, JobRunEntry, JobSummary } from "@catervas/daemon";
+import { AsksFirstLine } from "./AsksFirstLine";
+import { isJobQuestion } from "./jobAnswers";
+import { RunDetails, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { JobQuestion } from "./JobQuestion";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
+import { jobWritingWords } from "./newJobChatLogic";
 import { ago, wakeWords } from "./overview";
 import { ScheduleSymbol } from "./placeSymbols";
 import {
@@ -15,12 +18,16 @@ import {
   groupJobs,
   inWords,
   lengthWords,
+  makingOf,
   newestRun,
   todayOf,
   type Bar,
+  type InMaking,
+  questionOf,
   type Need,
   type Today,
 } from "./scheduleLogic";
+import { StepQuestion } from "./StepQuestion";
 import { store, useCatervas } from "./store";
 import { Button, EmptyNote, Seal } from "./ui";
 
@@ -77,7 +84,14 @@ export function ScheduleList({
   askWho: string;
 }) {
   const now = useNow();
-  const { jobStatuses } = useCatervas();
+  const { jobStatuses, sessions } = useCatervas();
+  const members = agents.filter((agent) => owner.members.includes(agent.id));
+  const making = makingOf("job", members, sessions);
+  // The conversations of an agent that the person did not open yet are not read, and one of them possibly writes a job.
+  const unread = members.filter((agent) => !sessions[agent.id]).map((agent) => agent.id).join(" ");
+  useEffect(() => {
+    if (unread) void store.peek(unread.split(" "));
+  }, [unread]);
   const [everyRun, setEveryRun] = useState(false);
   const groups = useMemo(() => (jobs ? groupJobs(jobs) : null), [jobs]);
   const today = useMemo(() => (jobs ? todayOf(jobs, now) : null), [jobs, now]);
@@ -110,7 +124,14 @@ export function ScheduleList({
       </div>
       {problem && <EmptyNote>The jobs could not be read: {problem}</EmptyNote>}
       {!problem && jobs === null && <p className="text-[13px] text-ink-3">Reading the jobs.</p>}
-      {jobs !== null && jobs.length === 0 && (
+      {making.length > 0 && (
+        <ul aria-label="Jobs that an agent writes" className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">
+          {making.map((each) => (
+            <MakingRow key={each.sessionId} making={each} />
+          ))}
+        </ul>
+      )}
+      {jobs !== null && jobs.length === 0 && making.length === 0 && (
         <div className="rounded-xl border border-line bg-raised px-6 py-10 text-center">
           <span className="mx-auto block w-fit">
             <ScheduleSymbol size={22} />
@@ -121,9 +142,10 @@ export function ScheduleList({
           </p>
         </div>
       )}
-      {everyRun && jobs !== null && <EveryRun jobs={jobs} onClose={() => setEveryRun(false)} />}
+      {everyRun && jobs !== null && <EveryRun jobs={jobs} agents={agents} onClose={() => setEveryRun(false)} />}
       {jobs !== null && jobs.length > 0 && today && groups && (
         <>
+          <AsksFirstLine agents={agents.filter((agent) => jobs.some((job) => job.agent?.id === agent.id && !job.codeOnly))} what="job" />
           <TodayStrip today={today} now={now} />
           {groups.needs.length > 0 && (
             <Group tone="bg-wait" title="Needs you" count={groups.needs.length}>
@@ -159,6 +181,31 @@ export function ScheduleList({
   );
 }
 
+/** A job that an agent writes from New job, until it is made: how the agent stands, and the way to its conversation. */
+function MakingRow({ making }: { making: InMaking }) {
+  const said = jobWritingWords(making.agentName, making.status);
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 pr-3 pl-3.5 text-[13px]">
+      <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-sunken ${said.failed ? "text-fail" : "text-ink-2"}`}>
+        {said.failed ? <TriangleAlert size={15} aria-hidden /> : <Clock size={15} aria-hidden />}
+      </span>
+      <p role="status" className="min-w-48 flex-1 text-ink-2">
+        {said.text}
+      </p>
+      <span className="flex gap-1.5">
+        <Button dense onClick={() => openChat(making.agentId, making.sessionId)}>
+          Open the conversation
+        </Button>
+        {said.failed && (
+          <Button dense variant="quiet" onClick={() => void store.settleThread(making.agentId, making.sessionId)}>
+            Dismiss
+          </Button>
+        )}
+      </span>
+    </li>
+  );
+}
+
 /** One group of rows under its small heading. Switched off starts folded. */
 function Group({ tone, title, count, aside, folds = false, children }: { tone: string; title: string; count: number; aside?: string; folds?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(!folds);
@@ -167,7 +214,7 @@ function Group({ tone, title, count, aside, folds = false, children }: { tone: s
     <>
       <span aria-hidden className={`size-2 rounded-full ${tone}`} />
       {title}
-      <span className="text-ink-3/75 tabular">{count}</span>
+      <span className="text-ink-3 tabular">{count}</span>
     </>
   );
   return (
@@ -181,7 +228,7 @@ function Group({ tone, title, count, aside, folds = false, children }: { tone: s
         ) : (
           heading
         )}
-        {aside && <span className="ml-auto font-normal text-ink-3/75">{aside}</span>}
+        {aside && <span className="ml-auto font-normal text-ink-3">{aside}</span>}
       </h3>
       {open && <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">{children}</ul>}
     </section>
@@ -240,7 +287,7 @@ function TodayStrip({ today, now }: { today: Today; now: number }) {
         <div aria-hidden className="absolute top-1.5 bottom-[18px] -ml-px w-0.5 rounded-sm bg-ink" style={{ left: place(now) }}>
           <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-ink px-1.5 text-[10.5px] leading-[15px] font-semibold whitespace-nowrap text-canvas">{clock(now)}</span>
         </div>
-        <div aria-hidden className="absolute inset-x-0 bottom-0 h-3.5 text-[10.5px] text-ink-3/75">
+        <div aria-hidden className="absolute inset-x-0 bottom-0 h-3.5 text-[10.5px] text-ink-3">
           {["00:00", "06:00", "12:00", "18:00", "24:00"].map((words, index) => (
             <span key={words} className={`absolute ${index === 0 ? "" : index === 4 ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: `${index * 25}%` }}>
               {words}
@@ -287,7 +334,7 @@ function TodayStrip({ today, now }: { today: Today; now: number }) {
 function JobSymbol({ job }: { job: JobSummary }) {
   const Icon = job.pullRequestComment || job.card ? MessageSquare : job.schedule?.everyMinutes ? Repeat : Clock;
   return (
-    <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-sunken ${job.on ? "text-ink-2" : "text-ink-3/75"}`}>
+    <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-sunken ${job.on ? "text-ink-2" : "text-ink-3"}`}>
       <Icon size={15} aria-hidden />
     </span>
   );
@@ -314,7 +361,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           </button>
           <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-ink-3">
             <span className="truncate">{wakesWords(job.schedule, job.card, job.pullRequestComment)}</span>
-            <span aria-hidden className="text-ink-3/75">
+            <span aria-hidden className="text-ink-3">
               ·
             </span>
             {job.agent ? (
@@ -406,7 +453,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           <MenuItem icon={<ChevronRight size={14} />} onSelect={() => (setMenu(false), open())}>
             Open the job
           </MenuItem>
-          <MenuItem icon={<Play size={14} />} disabled={!job.ready || job.lastRun.result === "running"} onSelect={() => (setMenu(false), void store.runJobById(job.id))}>
+          <MenuItem icon={<Play size={14} />} disabled={!job.ready || job.lastRun.result === "running" || job.lastRun.result === "waiting-for-you"} onSelect={() => (setMenu(false), void store.runJobById(job.id))}>
             Run now
           </MenuItem>
         </FloatingMenu>
@@ -445,18 +492,47 @@ function WhenWords({ job, now, need }: { job: JobSummary; now: number; need?: Ne
   return pair(sameDay ? clock(job.nextWake) : wakeWords(new Date(job.nextWake), new Date(now)), inWords(job.nextWake, now), true);
 }
 
-/** A job's question, answered in place, drawn as every job question is. */
+/** What a job's run asks, answered in place: a question of the job, or a step of its agent that waits for a Yes. */
 function QuestionBox({ job, agents }: { job: JobSummary; agents: AgentView[] }) {
-  const found = agents.flatMap((agent) => agent.pendingPermissions.map((question) => ({ agent, question }))).find((each) => each.question.id === job.questionId);
+  const newest = newestRun(job);
+  const found = questionOf(job, agents);
   return (
     <div className="mx-3.5 mb-3 rounded-lg bg-sunken px-3 py-2.5 shadow-[inset_3px_0_0_var(--color-wait)] sm:ml-[58px]">
-      {found ? <JobQuestion agent={found.agent} question={found.question} /> : <p className="text-[13px] text-ink-2">The question waits on Waiting on you.</p>}
+      {!found ? (
+        <p className="text-[13px] text-ink-2">The question waits on Waiting on you.</p>
+      ) : isJobQuestion(found.question.id) ? (
+        <JobQuestion agent={found.agent} question={found.question} />
+      ) : (
+        <StepQuestion agent={found.agent} permission={found.question}>
+          {newest?.sessionId && newest.agentId && (
+            <Button variant="quiet" icon={<Eye size={13} aria-hidden />} onClick={() => openChat(newest.agentId!, newest.sessionId!)}>
+              Open the run
+            </Button>
+          )}
+          {newest && (
+            <Button variant="quiet" icon={<Square size={12} aria-hidden />} onClick={() => void store.stopRun(newest.runId)}>
+              Stop this run
+            </Button>
+          )}
+        </StepQuestion>
+      )}
     </div>
   );
 }
 
-/** The newest runs of every job together, newest first, from what the list already holds. */
-function EveryRun({ jobs, onClose }: { jobs: JobSummary[]; onClose: () => void }) {
+/**
+ * The newest runs of every job together, newest first, from what the list already holds. A run without a conversation,
+ * such as one of code steps, opens in place, as it does in Runs of its job.
+ */
+export function EveryRun({ jobs, agents = [], onClose }: { jobs: JobSummary[]; agents?: AgentView[]; onClose: () => void }) {
+  // `run` is undefined while it is read, and null when it could not be read.
+  const [shown, setShown] = useState<{ runId: string; run?: JobRunEntry | null } | null>(null);
+  const show = async (jobId: string, runId: string) => {
+    if (shown?.runId === runId) return setShown(null);
+    setShown({ runId });
+    const run = (await store.jobRunsById(jobId)).find((each) => each.id === runId) ?? null;
+    setShown((now) => (now?.runId === runId ? { runId, run } : now));
+  };
   const runs = jobs
     .flatMap((job) => job.recentRuns.map((run) => ({ job, run })))
     .sort((a, b) => b.run.at - a.run.at)
@@ -477,17 +553,26 @@ function EveryRun({ jobs, onClose }: { jobs: JobSummary[]; onClose: () => void }
             <li key={run.runId}>
               <button
                 type="button"
-                disabled={!run.sessionId || !run.agentId}
-                onClick={() => run.sessionId && run.agentId && openChat(run.agentId, run.sessionId)}
-                className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-hover disabled:hover:bg-transparent"
+                aria-expanded={run.sessionId && run.agentId ? undefined : shown?.runId === run.runId}
+                onClick={() => (run.sessionId && run.agentId ? openChat(run.agentId, run.sessionId) : void show(job.id, run.runId))}
+                className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-hover"
               >
                 <i aria-hidden className={`size-2 shrink-0 rounded-full ${MARK_TONE[bar]}`} />
-                <span className="w-24 shrink-0 text-ink-2">{BAR_WORDS[bar]}</span>
+                <span className="w-20 shrink-0 text-ink-2 sm:w-24">{BAR_WORDS[bar]}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{job.name}</span>
                 {run.chatDeleted && <span className="shrink-0 text-[12px] text-ink-3">Conversation deleted</span>}
                 <span className="tabular shrink-0 text-[12px] text-ink-3">{wakeWords(new Date(run.at))}</span>
-                <span className="tabular w-24 shrink-0 text-right text-[12px] text-ink-3/75">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
+                <span className="tabular hidden w-24 shrink-0 text-right text-[12px] text-ink-3 sm:block">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
               </button>
+              {shown?.runId === run.runId && (
+                <div className="px-1.5 pt-1 pb-2.5 sm:pl-6">
+                  {shown.run ? (
+                    <RunDetails run={shown.run} folder={agents.find((agent) => agent.id === run.agentId)?.workspacePath ?? null} />
+                  ) : (
+                    <p className="text-[12px] text-ink-3">{shown.run === undefined ? "Reading the run." : "This run could not be read."}</p>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

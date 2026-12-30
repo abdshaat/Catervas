@@ -8,7 +8,7 @@ import { daemonPaths } from "@catervas/core";
 import { type GroupView } from "../src/index.js";
 import { S3Bucket, signingKey } from "../src/s3.js";
 import { Vault } from "../src/vault.js";
-import { buildExport, fileSafe, unlockExport, type ExportManifest, type ExportSource } from "../src/workspace-export.js";
+import { buildExport, fileSafe, threadsText, unlockExport, type ExportManifest, type ExportSource } from "../src/workspace-export.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /*
@@ -82,6 +82,9 @@ let client: Client;
 let s3: FakeS3;
 let group: GroupView;
 
+/** A picture of one point, as a design system keeps it. */
+const DOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 const settings = (more: Record<string, unknown> = {}) => ({
   endpoint: s3.origin,
   region: "auto",
@@ -107,6 +110,16 @@ beforeAll(async () => {
     name: "Checkout flow",
     content: { nodes: [{ id: "cart", type: "service", label: "Cart" }, { id: "db", type: "database", label: "Orders" }], edges: [{ id: "save", from: "cart", to: "db", label: "Save order" }] },
   });
+  client.daemon.manager.items.createSheet(group.id, "Prices", {
+    columns: [{ id: "item", name: "Item", type: "text" }, { id: "cost", name: "Cost", type: "number" }],
+    rows: [{ id: "one", cells: { item: "Cardboard box", cost: 4 } }],
+  }, null);
+  const design = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/design-systems`, { name: "Shop look" });
+  const entry = (section: string, name: string, data: Record<string, unknown>) => client.call("POST", `/api/groups/${group.id}/design-systems/${design.id}/entries`, { section, name, data });
+  await entry("colours", "Brand blue", { light: "#1144aa", usage: "For the main button" });
+  await entry("components", "Buy button", { html: "<button>Buy</button>", css: "button { color: red; }" });
+  await entry("assets", "Logo", { kind: "logo", svg: "<svg xmlns='http://www.w3.org/2000/svg'><title>Shop logo</title></svg>" });
+  await entry("assets", "Dot", { kind: "picture", dataUrl: DOT });
   // A thread with two requests, one settled with its result.
   const agent = await client.createAgent({ name: "packer", groupId: group.id });
   const session = await client.newSession(agent.id);
@@ -156,6 +169,19 @@ describe("the workspace export", () => {
     const machine = JSON.parse(textOf("catervas.json")) as Record<string, unknown>;
     expect(textOf("whiteboards/Checkout flow.svg")).toContain("Save order");
     expect(machine.whiteboards).toMatchObject([{ name: "Checkout flow", content: { edges: [{ from: "cart", to: "db" }] } }]);
+    // A sheet is an Excel file, and a design system a folder with its words, values, code and pictures (29 December 2026).
+    expect(textOf("sheets/Prices.xlsx").slice(0, 2)).toBe("PK");
+    expect(textOf("sheets/Prices.xlsx")).toContain("Cardboard box");
+    expect(machine.sheets).toMatchObject([{ name: "Prices", content: { rows: [{ cells: { item: "Cardboard box", cost: 4 } }] } }]);
+    expect(textOf("design-systems/Shop look/README.md")).toContain("For the main button");
+    expect(textOf("design-systems/Shop look/styles.css")).toContain("--ds-color-brand-blue: #1144aa;");
+    expect(textOf("design-systems/Shop look/components/Buy button.html")).toBe("<button>Buy</button>");
+    expect(textOf("design-systems/Shop look/components/Buy button.css")).toBe("button { color: red; }");
+    expect(textOf("design-systems/Shop look/assets/Logo.svg")).toContain("Shop logo");
+    expect(Buffer.from(files.get("design-systems/Shop look/assets/Dot.png")!).toString("base64")).toBe(DOT.split(",")[1]);
+    expect(machine.designSystems).toMatchObject([{ name: "Shop look", entries: expect.arrayContaining([expect.objectContaining({ name: "Buy button" })]) }]);
+    expect(textOf("README.txt")).toContain("sheets/");
+    expect(textOf("README.txt")).toContain("design-systems/");
     expect(machine.threads).toEqual([expect.objectContaining({ title: "Order the boxes", settled: false })]);
     // The manifest lists every other file with its size.
     const manifest = JSON.parse(textOf("manifest.json")) as ExportManifest;
@@ -287,6 +313,39 @@ it("gives a page no name that leads to another folder", async () => {
   const source = { workspace: { id: "grp", name: "Shop" }, pages: [{ ...page, path: "../../evil", name: "evil" }], threads: [], jobs: [], files: [], people: [] } as unknown as ExportSource;
   const { files } = await buildExport(source, new Date(0));
   for (const name of files.keys()) expect(name.split("/")).not.toContain("..");
+});
+
+it("gives the client's copy the sheets and the design systems too, without those in the Deleted list", async () => {
+  const gone = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/sheets`, { name: "Old prices" });
+  await client.call("DELETE", `/api/items/${gone.id}`);
+  const { body } = await client.daemon.manager.workspaces.exports.forClient(group.id);
+  const zip = Buffer.from(await new Response(body).arrayBuffer()).toString("latin1");
+  expect(zip).toContain("sheets/Prices.xlsx");
+  expect(zip).toContain("design-systems/Shop look/assets/Logo.svg");
+  expect(zip).not.toContain("Old prices");
+});
+
+it("leaves the workspace's note out of a thread's title, also when the title was cut in the middle of its mark", () => {
+  const requests = [{ words: "Look", state: "settled", code: false, result: null, pullRequests: [] }] as unknown as Parameters<typeof threadsText>[0][number]["requests"];
+  const thread = { agentName: "packer", createdAt: 0, settled: false, requests };
+  const written = threadsText([
+    { ...thread, title: "Which artifacts are here? <catervas-workspace> What is…" },
+    { ...thread, title: "Which sheets are here? <catervas-wor…" },
+    { ...thread, title: "Is 3 < 4…" },
+    { ...thread, title: "<catervas-workspace> What is…" },
+  ]);
+  expect(written.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## Which artifacts are here?", "## Which sheets are here?", "## Is 3 < 4…", "## New thread"]);
+});
+
+it("lists only the threads that have a request, and says how many others there are", () => {
+  const thread = { agentName: "packer", createdAt: 0, settled: false, requests: [] };
+  const requests = [{ words: "Write the menu", state: "settled", code: false, result: "Done.", pullRequests: [] }] as unknown as Parameters<typeof threadsText>[0][number]["requests"];
+  const written = threadsText([{ ...thread, title: "hello" }, { ...thread, title: "The menu", requests }, { ...thread, title: null }]);
+  expect(written.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## The menu"]);
+  expect(written).not.toContain("No requests");
+  expect(written).toContain("2 more threads hold no request.");
+  expect(threadsText([{ ...thread, title: "hello" }])).toContain("1 thread holds no request.");
+  expect(threadsText([])).toContain("No threads.");
 });
 
 it("sends an export without encryption only to a storage in the same home or office", () => {

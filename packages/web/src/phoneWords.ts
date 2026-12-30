@@ -1,4 +1,4 @@
-import { connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState } from "@catervas/core";
+import { closedWords, connectorTool, type AskedField, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState, type ToolKind, unsaidOf } from "@catervas/core";
 import type { LinkState, PhoneAgent, PhonePermission, PhoneQuestion } from "@catervas/remote";
 import type { ChatItem } from "./chatLogic";
 import { stepWords } from "./chatSteps";
@@ -51,6 +51,19 @@ export function agentState(agent: PhoneAgent): { words: string; tone: Tone } {
   return agent.activity === "busy" ? { words: "Working", tone: "working" } : { words: "Ready", tone: "ready" };
 }
 
+/** What a message waits for that was written in a thread while nothing could take it. */
+export function waitsFor(agent: Pick<PhoneAgent, "name" | "state"> & { pendingPermissions: readonly { sessionId: string | null }[]; chatQuestions?: readonly { sessionId: string }[] }, sessionId: string): string {
+  if (agent.state !== "running") return `Waiting for ${agent.name} to start`;
+  const asks = [...agent.pendingPermissions, ...(agent.chatQuestions ?? [])].some((each) => each.sessionId === sessionId);
+  return asks ? `${agent.name} waits for your answer above. This goes after it` : `Waiting for ${agent.name} to finish`;
+}
+
+/** What the person hears after they took a message back whose files stay on the computer, or null when it had none. */
+export function filesLeftWords(files: readonly { name: string }[]): string | null {
+  if (files.length === 0) return null;
+  return `Your message is in the box again, without ${files.map((file) => file.name).join(", ")}. Attach ${files.length === 1 ? "it" : "them"} again.`;
+}
+
 export function threadState(state: ThreadState): { words: string; tone: Tone } {
   if (state.settled) return { words: "Settled", tone: "quiet" };
   switch (state.reason) {
@@ -96,6 +109,15 @@ export const isPlan = (permission: Pick<PhonePermission, "toolKind">): boolean =
 /** Whether an answer can be given here: no yes to something that this phone shows only the start of. */
 export const mayChoose = (permission: Pick<PhonePermission, "inputCut">, kind: PhonePermission["options"][number]["kind"]): boolean => !permission.inputCut || kind.startsWith("reject");
 
+/** What a step was given and its question does not say, as a phone shows it. */
+export function fieldsOf(permission: Pick<PhonePermission, "tool" | "toolKind" | "input" | "inputCut">): AskedField[] {
+  const { tool, toolKind, input, inputCut } = permission;
+  const kind = toolKind as ToolKind | undefined;
+  // Only what was given tells the lines of a change.
+  if (input !== undefined && (kind === "edit" || kind === "delete" || kind === "move")) return [{ name: "", value: input }];
+  return unsaidOf({ tool, toolKind: kind, input, inputCut });
+}
+
 /** What the person answered to an approval, told where the question was. */
 export function saidWords(kind: PhonePermission["options"][number]["kind"]): string {
   return { allow_once: "You said yes", allow_always: "You said yes, also for the next times", reject_once: "You said no", reject_always: "You said no, also for the next times" }[kind];
@@ -120,7 +142,7 @@ export function threadsOf(threads: readonly PhoneThread[], reason: ThreadReason)
 export function cameTo(requests: readonly Pick<ThreadRequest, "state" | "result" | "endedAt">[]): string | null {
   const newest = [...requests].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
   for (const request of newest) {
-    const line = request.state === "closed" ? "Closed by you" : request.result?.split("\n").map((each) => each.trim()).find((each) => each !== "");
+    const line = request.state === "closed" ? closedWords(request) : request.result?.split("\n").map((each) => each.trim()).find((each) => each !== "");
     if (line) return line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "");
   }
   return null;
@@ -178,17 +200,28 @@ export const didNotWork = (tool: ToolItem): boolean => tool.status === "failed" 
 export function stepsWords(tools: readonly ToolItem[]): string {
   const counts = new Map<keyof typeof RUNS, number>();
   const others: string[] = [];
+  let looked = false;
+  let pages = 0;
+  let web = false;
   for (const tool of tools) {
     if (tool.asked) continue;
-    const run = connectorTool(tool.name) === null && tool.toolKind in RUNS ? (tool.toolKind as keyof typeof RUNS) : null;
+    const own = connectorTool(tool.name) === null;
+    const run = own && tool.toolKind in RUNS ? (tool.toolKind as keyof typeof RUNS) : null;
     if (run) counts.set(run, (counts.get(run) ?? 0) + 1);
+    // Its name is the command that searched, which says little to a person.
+    else if (own && tool.toolKind === "search") looked = true;
+    else if (own && tool.toolKind === "fetch" && /^fetch\s/i.test(tool.name)) pages += 1;
+    else if (own && tool.toolKind === "fetch" && /search/i.test(tool.name)) web = true;
     else others.push(stepWords(tool));
   }
   const parts = [...counts].map(([run, count]) => `${RUNS[run][0]} ${several(count, RUNS[run][1])}`);
+  if (looked) parts.push("Searched files");
+  if (web) parts.push("Searched the web");
+  if (pages > 0) parts.push(`Read ${several(pages, "web page")}`);
   if (others.length === 1) parts.push(others[0]!);
   else if (others.length > 1) parts.push(`${others.length} ${parts.length > 0 ? "other " : ""}steps`);
   const failed = tools.filter(didNotWork).length;
-  if (failed > 0) parts.push(`${failed} did not work`);
+  if (failed > 0) parts.push(`${failed} failed`);
   for (const asked of ["waits", "refused"] as const) {
     const those = tools.filter((tool) => tool.asked === asked);
     if (those.length === 0) continue;
@@ -254,4 +287,16 @@ export function whenWords(at: number, now: number): string {
   if (days <= 0) return `today, ${time}`;
   if (days === 1) return `tomorrow, ${time}`;
   return `${new Date(at).toLocaleDateString("en-GB", days < 7 ? { weekday: "long" } : { day: "numeric", month: "short" })}, ${time}`;
+}
+
+/** What the notice of a waiting change says, or null when none waits. The phone, the browser and the dashboard say the same. */
+export function waitingWords(agent: Pick<PhoneAgent, "name" | "state" | "activity" | "restartWaiting">): string | null {
+  if (agent.state !== "running" || !agent.restartWaiting) return null;
+  if (!agent.restartWaiting.itself) return `Changes are waiting. They take effect when ${agent.name} restarts.`;
+  return `A new connection waits. ${agent.name} restarts by itself when ${agent.activity === "awaiting-approval" ? "you have answered it and " : ""}its work has ended.`;
+}
+
+/** The line for a message that the person did not write. Work of another agent shows what it is, because the thread is about it. */
+export function sentLine(from: { from: string | null; label: string; body: string } | undefined): string {
+  return from?.from ? `${from.label}: ${from.body}` : "Catervas sent a message.";
 }

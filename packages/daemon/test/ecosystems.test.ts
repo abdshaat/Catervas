@@ -69,14 +69,14 @@ describe("adding an ecosystem to an agent", () => {
     const after = added.agent;
     expect(after.skills).toEqual(expect.arrayContaining(writing.skills.core));
     const text = await instructionsOf(agent.id);
-    expect(text).toContain("## Writing (from the Writing ecosystem)");
+    expect(text).toContain("## Writing (from the Writing ready-made set)");
     expect(text).toContain(writing.instructions);
 
     // Adding it again changes nothing, and writes the instructions no second time.
     const again = await client.call<EcosystemAdded>("POST", `/api/agents/${agent.id}/ecosystems`, core(writing));
     expect(again).toMatchObject({ skills: [], instructions: "already" });
     expect(again.agent.skills.length).toBe(after.skills.length);
-    expect((await instructionsOf(agent.id)).split("Writing ecosystem").length).toBe(2);
+    expect((await instructionsOf(agent.id)).split("Writing ready-made set").length).toBe(2);
     // The agent keeps which ecosystems it was given, once each, for the Agents page.
     expect(after.ecosystems).toEqual(["writing"]);
     expect(again.agent.ecosystems).toEqual(["writing"]);
@@ -98,7 +98,47 @@ describe("adding an ecosystem to an agent", () => {
     await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: "My own line.\n" });
     await client.call("POST", `/api/agents/${agent.id}/ecosystems`, { id: "research", skills: [] });
     const text = await instructionsOf(agent.id);
-    expect(text.startsWith("My own line.\n\n## Research (from the Research ecosystem)")).toBe(true);
+    expect(text.startsWith("My own line.\n\n## Research (from the Research ready-made set)")).toBe(true);
+  });
+
+  it("names in the instructions only the skills that the agent has", async () => {
+    const agent = await client.createAgent({ start: false });
+    const add = (skills: string[]) => client.call<EcosystemAdded>("POST", `/api/agents/${agent.id}/ecosystems`, { id: "software-development", skills });
+    await add(["test-driven-development", "commit"]);
+    const first = await instructionsOf(agent.id);
+    expect(first).toContain("test-driven-development");
+    expect(first).not.toContain("systematic-debugging");
+    expect(first).not.toContain("verification-before-completion");
+    // Skills added later are named too, in the same lines.
+    expect((await add(["systematic-debugging"])).instructions).toBe("written");
+    const second = await instructionsOf(agent.id);
+    expect(second).toContain("systematic-debugging");
+    expect(second).toContain("test-driven-development");
+    expect(second.split("## Software development").length).toBe(2);
+  });
+
+  it("orders no skill at all when the person ticked none", async () => {
+    const agent = await client.createAgent({ start: false });
+    await client.call("POST", `/api/agents/${agent.id}/ecosystems`, { id: "software-development", skills: [] });
+    const text = await instructionsOf(agent.id);
+    expect(text).toContain("You are a software developer.");
+    expect(text).not.toMatch(/Skill tool|verification-before-completion/);
+  });
+
+  it("leaves lines that the person changed, and lines from before December 2026, as they are", async () => {
+    const agent = await client.createAgent({ start: false });
+    const mine = "## Writing (from the Writing ecosystem)\n\nMy own words here.\n";
+    await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: mine });
+    const added = await client.call<EcosystemAdded>("POST", `/api/agents/${agent.id}/ecosystems`, { id: "writing", skills: ["bluf"] });
+    expect(added.instructions).toBe("already");
+    expect((await instructionsOf(agent.id)).trim()).toBe(mine.trim());
+  });
+
+  it("calls itself a ready-made set in what it says to the person", async () => {
+    const agent = await client.createAgent({ start: false });
+    const add = (body: object) => client.call("POST", `/api/agents/${agent.id}/ecosystems`, body);
+    await expect(add({ id: "writing", skills: ["commit"] })).rejects.toThrow(/ready-made set/);
+    await expect(add({ id: "cooking", skills: [] })).rejects.toThrow(/ready-made set/);
   });
 
   it("leaves a workspace's skill to the workspace", async () => {

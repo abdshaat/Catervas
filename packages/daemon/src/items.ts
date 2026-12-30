@@ -97,6 +97,9 @@ export interface WorkspaceItem extends WorkspaceItemSummary {
   content: PageContent;
 }
 
+/** Says that the pages for agents of a workspace moved into the Context center, which happens once. */
+const guidesMovedKey = (groupId: string): string => `context-guides-moved/${groupId}`;
+
 /** The most a page may hold, so one save cannot fill the disk. */
 const MAX_CONTENT = 8 * 1024 * 1024;
 
@@ -133,6 +136,8 @@ export interface DeletedPage {
 /** A version of a page as the dashboard and agents read it. */
 export interface PageVersion extends VersionInfo {
   content: PageContent;
+  /** For the dashboard: the blocks of it, by id, whose content the page no longer has. */
+  goneBlocks?: string[];
 }
 
 function summary(record: ItemRecord, page?: PageFacts): WorkspaceItemSummary {
@@ -819,7 +824,7 @@ export class WorkspaceItems extends EventEmitter<{
     const record = this.store.inTransaction(() => {
       // A new page goes after the pages beside it, at the top level or at the end of its parent.
       const made = this.store.insertItem({ id, groupId, kind: "page", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
-      this.store.pages.create(id, markdownToBlocks(markdown), clean, by, mark);
+      this.store.pages.create(id, markdownToBlocks(by !== null && !isGuide ? withoutOwnName(markdown, clean) : markdown), clean, by, mark);
       if (parent) this.store.pages.place(id, parent.id, by);
       else this.store.pages.placeAtEnd(id);
       if (isGuide) this.store.workspaces.markGuides(groupId, [id], true);
@@ -839,6 +844,24 @@ export class WorkspaceItems extends EventEmitter<{
     });
     this.emit("list", record.groupId);
     return this.get(id);
+  }
+
+  /**
+   * Put new words in place of old ones that Catervas itself wrote, such as the workspace's name on the page "Welcome".
+   * Only a page with that name, and a passage that still says exactly the old words, change. It counts as the person's
+   * change, because they gave the workspace its new name.
+   */
+  replaceOwnWords(groupId: string, pageName: string, before: string, after: string): void {
+    const words = (markdown: string) => blocksToMarkdown(markdownToBlocks(markdown)).trim();
+    const old = words(before);
+    for (const record of this.store.listItems(groupId)) {
+      if (record.kind !== "page" || record.name !== pageName) continue;
+      const blocks = this.store.pages.blocks(record.id);
+      const at = blocks.findIndex((block) => blocksToMarkdown([block]).trim() === old);
+      if (at < 0) continue;
+      const next = blocks.map((block, index) => (index === at ? { ...block, content: markdownToBlocks(after)[0]!.content } : block));
+      this.savePage(record, next, null);
+    }
   }
 
   /**
@@ -1155,13 +1178,21 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
+   * Leave a new workspace out of that move: it has no page from before the guides. Without this, the first start after
+   * the workspace was made made a guide of each document that an agent had given such a first line.
+   */
+  nothingToMove(groupId: string): void {
+    this.store.setHostSetting(guidesMovedKey(groupId), String(Date.now()));
+  }
+
+  /**
    * Move each page whose first line starts with "Use when:" into the Context center, with every page inside it, once
    * for each workspace (owner, 20 December 2026). A page inside another that moves goes with it and keeps its place.
    * Gives the ids of the pages that moved at the top. A workspace done before is left alone, so a page a person moved
    * back to the artifacts stays there.
    */
   moveKnowledgePagesOnce(groupId: string): string[] {
-    const key = `context-guides-moved/${groupId}`;
+    const key = guidesMovedKey(groupId);
     if (this.store.hostSetting(key) !== null) return [];
     const records = this.pageRows(groupId).filter((record) => !this.store.pages.isDeleted(record.id) && !this.isGuide(record.id));
     const first = this.store.pages.firstBlocksIn(groupId, 2);
@@ -1402,16 +1433,26 @@ export class WorkspaceItems extends EventEmitter<{
    * inside it held a line for is left out.
    */
   readVersion(id: string, number: number, groupId?: string): PageVersion {
+    return this.versionParts(id, number, groupId).version;
+  }
+
+  /** An earlier version for the dashboard, which marks in it what the page no longer has. */
+  versionBesideCurrent(id: string, number: number): PageVersion {
+    const { version, kept } = this.versionParts(id, number);
+    return { ...version, goneBlocks: this.store.pages.blocksGoneSince(id, number, kept) };
+  }
+
+  private versionParts(id: string, number: number, groupId?: string): { version: PageVersion; kept: PageBlock[] } {
     const record = this.pageRecord(id, groupId, true);
     if (!Number.isInteger(number) || number < 1) throw new CatervasError(400, "A version is a whole number from 1.");
     const info = this.store.pages.version(record.id, number);
     const kept = info ? this.store.pages.versionBlocks(record.id, number) : null;
-    const blocks = kept ? standAlone(kept, this.store.pages.namesIn(record.groupId)) : null;
-    if (!info || !blocks) {
+    if (!info || !kept) {
       const latest = this.store.pages.info(record.id)?.version ?? 1;
       throw new CatervasError(404, `"${record.name}" has no version ${number}. Its versions go from 1 to ${latest}.`);
     }
-    return { ...info, content: { markdown: blocksToMarkdown(blocks), blocks: blocks.length > 0 ? blocks : null } };
+    const blocks = standAlone(kept, this.store.pages.namesIn(record.groupId));
+    return { version: { ...info, content: { markdown: blocksToMarkdown(blocks), blocks: blocks.length > 0 ? blocks : null } }, kept };
   }
 
   /** Every version of a page, the oldest first, each with its Markdown as `readVersion` gives it (`PageStore.history`). */
@@ -1603,7 +1644,10 @@ export class WorkspaceItems extends EventEmitter<{
 
   writePage(groupId: string, idOrName: string, markdown: string, by: string, revision?: number): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
-    return this.saveMarkdown(record, markdown, by, revision);
+    const before = this.markdownIfAny(record.id) ?? "";
+    // A document that already begins with its name keeps that heading, and so does a guide, which agents read as text.
+    const kept = this.isGuide(record.id) || withoutOwnName(before, record.name) !== before;
+    return this.saveMarkdown(record, kept ? markdown : withoutOwnName(markdown, record.name), by, revision);
   }
 
   /**
@@ -1640,6 +1684,19 @@ export class WorkspaceItems extends EventEmitter<{
     return this.savePassage(record, joined, by);
   }
 
+}
+
+/**
+ * An agent's text without a first heading that only repeats the document's name, which stands above the text on every
+ * screen and in every export. An emoji before the name, or bold, makes no other name of it.
+ */
+export function withoutOwnName(markdown: string, name: string): string {
+  const text = markdown.trimStart();
+  const end = text.indexOf("\n");
+  const line = end < 0 ? text : text.slice(0, end);
+  const plain = (words: string) => words.replace(/[*_`\\]/g, "").replace(/^[^\p{L}\p{N}]+/u, "").trim().toLowerCase();
+  if (!/^#[ \t]/.test(line) || plain(line) === "" || plain(line) !== plain(name)) return markdown;
+  return end < 0 ? "" : text.slice(end).trimStart();
 }
 
 /**

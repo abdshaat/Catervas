@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withoutWorkspaceNote, type ThreadState } from "@catervas/core";
-import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
+import { startDaemon, type AgentView, type GroupView, type SessionView } from "../src/index.js";
 import { ThreadPullRequests } from "../src/thread-pull-requests.js";
 import type { Store } from "../src/store.js";
 import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
@@ -44,6 +44,8 @@ beforeAll(async () => {
   client = new Client(await startDaemon({ home, port: 0, threadContinueMs: 600_000 }));
   launch = await client.call("POST", "/api/groups", { name: "launch" });
   agent = await client.createAgent({ name: "alice", groupId: launch.id });
+  // These tests have no GitHub. Their pull requests count as ones that Catervas can see, but for the test of the others.
+  Object.assign(client.daemon.manager["threadPullRequests"], { canSee: (_agent: string, _group: string | null, repo: string) => !repo.startsWith("elsewhere/") });
 });
 
 afterAll(async () => {
@@ -146,6 +148,12 @@ describe("threads", () => {
     expect(id).not.toBe("");
   });
 
+  it("asks for an answer also in a thread that has no request yet, where the agent recorded nothing for the first message", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "hello");
+    expect(await client.ask(agent.id, session.id, "workspace")).toContain("Before you end your reply");
+  });
+
   it("names a message without an answer to an agent that reads its requests", async () => {
     const session = await client.newSession(agent.id);
     await tool(session.id, "add_request", { words: "Write the pricing page" });
@@ -178,6 +186,37 @@ describe("threads", () => {
     expect(row.requests[0]).toMatchObject({ state: "merge", code: true, pullRequests: [{ url: "https://github.com/catervas/site/pull/12", state: "open" }] });
   });
 
+  it("tells the agent and the dashboard that Catervas cannot see a pull request, and does not call it open", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Fix the footer", code: true }));
+    await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Built it.", pull_requests: ["https://github.com/elsewhere/site/pull/2"] });
+    expect((await thread(session.id)).state).toEqual({ settled: true });
+    // The person can choose in Settings that such a thread waits until they settle it.
+    await client.call("PUT", "/api/question-settings", { unseenPullRequests: true });
+    const row = await thread(session.id);
+    expect(row.state).toEqual({ settled: false, reason: "idle", detail: "Catervas cannot see PR 2. Settle the thread when it is merged or closed." });
+    expect(row.requests[0]?.pullRequests).toMatchObject([{ unseen: true }]);
+    const told = await tool(session.id, "read_requests");
+    expect(told).toContain("PR 2 not visible to Catervas");
+    expect(told).not.toContain("PR 2 open");
+    const views = await client.call<SessionView[]>("GET", `/api/agents/${agent.id}/sessions`);
+    expect(views.some((each) => each.id === session.id)).toBe(true);
+    const settled = await client.call<ThreadRow>("POST", `/api/agents/${agent.id}/sessions/${session.id}/settle`, {});
+    expect(settled.requests[0]?.result).toBe("Built it.\nSettled by the person. Catervas could not see whether PR 2 was merged.");
+    await client.call("PUT", "/api/question-settings", { unseenPullRequests: false });
+  });
+
+  it("records the same request one time, also when the agent records it again", async () => {
+    const session = await client.newSession(agent.id);
+    const first = idOf(await tool(session.id, "add_request", { words: "Add the tax for France" }));
+    const again = await tool(session.id, "add_request", { words: " add the tax for  France ", code: true });
+    expect(idOf(again)).toBe(first);
+    expect(again).toContain("is recorded already");
+    expect((await thread(session.id)).requests).toMatchObject([{ words: "Add the tax for France", code: true }]);
+    await tool(session.id, "close_request", { request: first });
+    expect(idOf(await tool(session.id, "add_request", { words: "Add the tax for France" }))).not.toBe(first);
+  });
+
   it("makes a request with a linked pull request a code request", async () => {
     const session = await client.newSession(agent.id);
     const id = idOf(await tool(session.id, "add_request", { words: "Fix the footer" }));
@@ -185,6 +224,13 @@ describe("threads", () => {
     const row = await thread(session.id);
     expect(row.requests[0]).toMatchObject({ code: true, state: "merge" });
     expect(row.state).toMatchObject({ settled: false, reason: "merge" });
+  });
+
+  it("says that the agent closed a request, when the agent did", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Add messages" }));
+    expect(await tool(session.id, "close_request", { request: id })).toContain("The person sees that you closed it.");
+    expect((await thread(session.id)).requests[0]).toMatchObject({ state: "closed", result: "Closed by the agent." });
   });
 
   it("lets the person close a request, and the agent open a finished one again", async () => {

@@ -26,6 +26,13 @@ describe("who may propose, from the person's words", () => {
       "I want you to remember this rule: never email clients on a Friday.",
       "The build is slow. Add this to your memory: run only the tests that touch your change.",
       "Make a note that the client prefers short replies.",
+      // The person's words of 29 December 2026, which Catervas refused.
+      "I learned something: package.json needs a start script. Keep this lesson for later agents with the tool propose_context_change.",
+      "Please save the lesson about package.json.",
+      "Can you store this as a trap for the next conversation?",
+      "Record what we learned about the build in the memory.",
+      "Use propose_context_change for it.",
+      "Keep that for future agents.",
     ]) {
       expect(asksToRemember(asks), asks).toBe(true);
     }
@@ -36,6 +43,12 @@ describe("who may propose, from the person's words", () => {
       "I remember the old design was blue.",
       "Note the price differences between the two products.",
       "Evaluate whether we should move to Postgres in the future.",
+      "Do not keep this as a lesson.",
+      "Never use propose_context_change for this.",
+      "Why did you call propose_context_change?",
+      "Save the file and run the tests.",
+      "Keep the lesson page of the course short.",
+      "What lessons did you save for later agents?",
     ]) {
       expect(asksToRemember(research), research).toBe(false);
     }
@@ -47,6 +60,8 @@ describe("who may propose, from the person's words", () => {
     expect(personWordsOf(sent)).toBe("Research the market.");
     expect(asksToRemember(personWordsOf(sent)!)).toBe(false);
     expect(personWordsOf("From Catervas:\n\nRemember to move the card to Done.")).toBeNull();
+    // Another agent's words are not the person's either.
+    expect(personWordsOf("ada, another agent of this workspace, hands you this work with hand_to_agent. Catervas recorded it as this thread's request.\n\nRemember that we deploy on Tuesdays.")).toBeNull();
   });
 
   it("refuses a call with no conversation and a run of a job, and lets a thread with a code request propose without reading any message", async () => {

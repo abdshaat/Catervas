@@ -88,7 +88,7 @@ export function registerPhoneReading(routes: RouteTable, manager: AgentManager):
         words: request.words,
         state: request.state,
         result: request.result,
-        pullRequests: request.pullRequests.map(({ url, repo, number, state, title }) => ({ url, repo, number, state, title })),
+        pullRequests: request.pullRequests.map(({ url, repo, number, state, title, unseen }) => ({ url, repo, number, state, title, ...(unseen && { unseen }) })),
       })),
       made: manager.overview(id, session).outputs.map((made) =>
         made.kind === "item"

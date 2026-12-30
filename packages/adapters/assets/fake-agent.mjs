@@ -17,6 +17,10 @@
 //                         the file, {"path", "old", "new"} changes one place in it, "ask": false does it without asking.
 //                         The reports have the form of Claude Code's bridge (0.116.0). With "form": "codex" they have the form of
 //                         Codex's (2.6.0), where "new": null deletes the file and "also" holds more files of the same call
+//   asks <json>           ask permission with a question of this form, as a real harness gives it: {"title", "kind", "input", "toolName",
+//                         "options"}. "subagent": the words of a subagent that asks, marked as Claude Code marks it (0.116.0).
+//                         "output": what the step answers. After a no the reply goes on and reads the messages steered
+//                         into it, or ends at once with "ends": true, as after a refused plan
 //   tool-left-running     start a tool, never finish it, and end the reply
 //   tool-until-stopped    start a command and keep it and the reply going until the reply is stopped, as an
 //                         agent's own script does while it calls Catervas's tools over HTTP
@@ -69,6 +73,11 @@
 //                          connectors, and the skills paths the message named, as JSON
 //   ask-first              ask permission to use finish_step, as a harness set to ask does
 //   ask-other              ask permission for another connector's tool of the same name
+//   workspace <tool> <json>  ask permission for a tool of the workspace connector, as a harness set to ask does, use it
+//                          and report done. The rest of the line is its input, so nothing else can follow it
+//   command <words>        ask permission to run a shell command, and report done when it was allowed; also a whole line.
+//                          The command "sleep forever" never ends once it is allowed
+//   file <path>            write a file of that name in the project folder, as Claude Code does, and report done
 //   crash                  exit with code 3
 //   once <name> <what>     do <what> the first time any step with this line is sent, counted by the name, and
 //                          report "done" (or "yes") every time after that, even for a step sent anew
@@ -335,8 +344,11 @@ function useProgram(server, messages) {
   });
 }
 
-/** Call the finish_step tool the way a harness would: through the jobs connector this conversation was given. */
-async function finishStep(sessionId, code, result, summary) {
+/** Call the finish_step tool the way a harness would. */
+const finishStep = (sessionId, code, result, summary) => jobsCall(sessionId, "finish_step", { code, result, summary });
+
+/** Call a tool of the jobs connector that this conversation was given. */
+async function jobsCall(sessionId, name, args) {
   const server = (connectors.get(sessionId) ?? []).find((each) => each.name === "catervas-jobs");
   if (!server) return "(no jobs connector)";
   try {
@@ -350,7 +362,7 @@ async function finishStep(sessionId, code, result, summary) {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "finish_step", arguments: { code, result, summary } },
+        params: { name, arguments: args },
       }),
     });
     const answer = await response.json();
@@ -372,7 +384,9 @@ async function runJobStep(sessionId, text, code) {
   if (!script) {
     const line = /^fake:\s*(.+)$/m.exec(text)?.[1];
     const actions = line
-      ? line.split(",").map((each) => each.trim()).filter(Boolean)
+      ? /^(?:workspace|command)\s/.test(line)
+        ? [line.trim()]
+        : line.split(",").map((each) => each.trim()).filter(Boolean)
       : [/result "yes" or "no"/.test(text) ? "yes" : "done"];
     script = { actions, sent: 0 };
   }
@@ -467,6 +481,40 @@ async function runJobStep(sessionId, text, code) {
       say(sessionId, await finishStep(sessionId, code, "done", summary));
       return "end_turn";
     }
+    case "workspace": {
+      const args = JSON.parse(words.slice(1).join(" ") || "{}");
+      if (!(await askForWorkspaceTool(sessionId, words[0], args))) {
+        if (cancelled.has(sessionId)) return "cancelled";
+        say(sessionId, await finishStep(sessionId, code, "failed", `not allowed to use ${words[0]}`));
+        return "end_turn";
+      }
+      say(sessionId, await workspaceCall(sessionId, words[0], args));
+      say(sessionId, await finishStep(sessionId, code, "done", `used ${words[0]}`));
+      return "end_turn";
+    }
+    case "command": {
+      const command = words.join(" ");
+      const toolCallId = `call-${Date.now()}-${nextRequest}`;
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: command, kind: "execute", status: "pending", rawInput: { command } });
+      const answer = await ask("session/request_permission", {
+        sessionId,
+        toolCall: { toolCallId, title: command, kind: "execute", rawInput: { command }, _meta: { claudeCode: { toolName: "Bash" } } },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "reject", name: "Reject", kind: "reject_once" },
+        ],
+      });
+      const allowed = answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed" });
+      while (allowed && command === "sleep forever" && !cancelled.has(sessionId)) await sleep(20);
+      if (cancelled.has(sessionId)) return "cancelled";
+      say(sessionId, await finishStep(sessionId, code, allowed ? "done" : "failed", allowed ? "ran the command" : "not allowed to run the command"));
+      return "end_turn";
+    }
+    case "file":
+      await changeFiles(sessionId, { path: words[0], new: "One sentence.\n", ask: false });
+      say(sessionId, await finishStep(sessionId, code, "done", "wrote a sentence"));
+      return "end_turn";
     case "crash":
       process.exit(3);
       return "end_turn";
@@ -625,16 +673,26 @@ async function catervasAct(sessionId, action) {
  * call with Claude Code's name for it, holding the schedule, runner, model and "on" the message gives and one task
  * made of the person's words. Like an agent that does not follow everything it is told, it leaves the effort out and
  * writes 06:00 as the time, so the page's own putting right of the settings is tested. Its answer is what the
- * connector gave back.
+ * connector gave back. A line "fake: ..." in the person's words says otherwise: "forget" ends the reply without the job,
+ * "no-time" leaves the time out, and "until <file>" waits first for a file of that name in this harness's folder.
  */
 async function writeJob(sessionId, text) {
+  const [what, file] = (/^fake:\s*(.+)$/m.exec(text)?.[1] ?? "").split(/\s+/);
+  while (what === "until" && !fs.existsSync(path.join(fakeHome, file))) {
+    if (cancelled.has(sessionId)) return "cancelled";
+    await sleep(20);
+  }
+  if (what === "forget") {
+    say(sessionId, "The job is made.");
+    return "end_turn";
+  }
   const line = (key) => new RegExp(`^- ${key}: (.+)$`, "m").exec(text)?.[1];
   const schedule = { ...JSON.parse(line("schedule") ?? '{"days":"weekdays"}'), time: "06:00" };
   const runner = /^"([^"]+)"/.exec(line("runner") ?? "")?.[1];
   const model = /^"([^"]+)"$/.exec(line("model") ?? "")?.[1];
   // The person's words are the last paragraph, before the note Catervas adds under a conversation's first message.
   const words = text.split("<catervas-workspace>")[0].trim().split(/\n\n/).at(-1).trim();
-  const args = { name: words.split(/[.!?\n]/)[0].slice(0, 60) || "New job", schedule, steps: [{ key: "do", kind: "task", instructions: words }], on: false, ...(runner && { runner }), ...(model && { model }) };
+  const args = { name: words.split(/[.!?\n]/)[0].slice(0, 60) || "New job", schedule, steps: [{ key: "do", kind: "task", instructions: words }], on: false, ...(what === "no-time" && { schedule: undefined }), ...(runner && { runner }), ...(model && { model }) };
   const toolCallId = `call-${Date.now()}-${nextRequest}`;
   const _meta = { claudeCode: { toolName: "mcp__catervas-workspace__create_job" } };
   update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "mcp__catervas-workspace__create_job", kind: "other", status: "pending", rawInput: args, _meta });
@@ -704,6 +762,11 @@ async function runPrompt(sessionId, text) {
   if (jobCode) return runJobStep(sessionId, text, jobCode);
   // The message the Schedule page's New job sends: write the job with create_job, as a real harness does.
   if (/^Set up a new job in this workspace with create_job/.test(text.trim())) return writeJob(sessionId, text);
+  // Words for a loop with a line "fake: save": the loop is saved, as a real harness does. Without it nothing is saved.
+  if (/^The person wants a loop/.test(text) && /^fake: save$/m.test(text)) {
+    say(sessionId, await jobsCall(sessionId, "save_loop", { name: "Loop from words", work: "Do one thing.", go_on: "Is there more?" }));
+    return "end_turn";
+  }
   const [first, ...rest] = text.trim().split(/\s+/);
   // A message whose own words come first and whose last line is "steps [...]", as a person's request would read.
   const command = /^steps \[/m.test(text) ? "steps" : first;
@@ -1040,13 +1103,17 @@ async function runPrompt(sessionId, text) {
       say(sessionId, "ran it");
       return "end_turn";
     }
+    // `tool-asks <command>` asks for that command, as Claude Code does: the command is the title and goes with the question.
+    case "tool-asks":
     case "tool":
     case "tool-long":
     case "longtool": {
       const toolCallId = `call-${Date.now()}`;
       const kind = command === "tool" ? (rest[0] ?? "execute") : "execute";
-      const title =
-        command === "tool"
+      const asked = command === "tool-asks" ? rest.join(" ") : null;
+      const title = asked !== null
+        ? asked
+        : command === "tool"
           ? "run ls"
           : command === "tool-long"
             ? "run mkdir -p reports && echo 'May sales 410' > reports/may.txt && cat reports/may.txt"
@@ -1057,7 +1124,7 @@ async function runPrompt(sessionId, text) {
         title,
         kind,
         status: "pending",
-        rawInput: { command: "ls" },
+        rawInput: { command: asked ?? "ls" },
       });
       if ((modes.get(sessionId) ?? "auto") === "auto") {
         update(sessionId, {
@@ -1071,9 +1138,9 @@ async function runPrompt(sessionId, text) {
       }
       const answer = await ask("session/request_permission", {
         sessionId,
-        toolCall: { toolCallId, title, kind },
+        toolCall: { toolCallId, title, kind, ...(asked !== null && { rawInput: { command: asked } }) },
         options: [
-          ...(command === "tool-long"
+          ...(command === "tool-long" || asked !== null
             ? [
                 {
                   optionId: "allow-always",
@@ -1100,6 +1167,39 @@ async function runPrompt(sessionId, text) {
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
       say(sessionId, "tool rejected");
       return outcome.outcome === "cancelled" ? "cancelled" : "end_turn";
+    }
+    case "asks": {
+      const line = text.trim().split("\n")[0];
+      const asked = JSON.parse(line.slice(line.indexOf("{")));
+      const toolCallId = `toolu_asks_${Date.now().toString(36)}_${++nextRequest}`;
+      let parent = null;
+      if (asked.subagent) {
+        parent = `toolu_agent_${Date.now().toString(36)}_${nextRequest}`;
+        const input = { description: asked.subagent, subagent_type: "general-purpose", prompt: `Do this and report back: ${asked.subagent}` };
+        update(sessionId, { _meta: { claudeCode: { toolName: "Agent" } }, toolCallId: parent, sessionUpdate: "tool_call", rawInput: input, status: "pending", title: asked.subagent, kind: "think" });
+      }
+      const _meta = { claudeCode: { ...(asked.toolName && { toolName: asked.toolName }), ...(parent && { parentToolUseId: parent }) } };
+      const call = { toolCallId, title: asked.title, kind: asked.kind ?? "other", ...(asked.input && { rawInput: asked.input }), _meta };
+      update(sessionId, { sessionUpdate: "tool_call", status: "pending", ...call });
+      const answer = await ask("session/request_permission", {
+        sessionId,
+        toolCall: call,
+        options: asked.options ?? [
+          { optionId: "allow", name: "Yes", kind: "allow_once" },
+          { optionId: "reject", name: "No", kind: "reject_once" },
+        ],
+      });
+      const chosen = (asked.options ?? [{ optionId: "allow", kind: "allow_once" }]).find((option) => option.optionId === answer?.outcome?.optionId);
+      const allowed = answer?.outcome?.outcome === "selected" && (chosen?.kind ?? "reject_once").startsWith("allow");
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed", _meta, ...(allowed && { rawOutput: asked.output ?? "ok" }) });
+      if (!allowed && asked.ends) return "cancelled";
+      // A real harness thinks after a no, and reads what the person wrote meanwhile.
+      for (let waited = 0; !allowed && waited < 600 && !steered.has(sessionId); waited += 20) await sleep(20);
+      for (const message of steered.get(sessionId) ?? []) say(sessionId, `steered: ${message}. `);
+      steered.delete(sessionId);
+      if (parent) update(sessionId, { _meta: { claudeCode: { toolName: "Agent" } }, toolCallId: parent, sessionUpdate: "tool_call_update", status: "completed", rawOutput: "done" });
+      say(sessionId, allowed ? "It is done." : "It is not done.");
+      return "end_turn";
     }
     case "mode":
       say(sessionId, modes.get(sessionId) ?? "auto");
@@ -1501,7 +1601,8 @@ async function handle(message) {
         return;
       }
       if (params.configId === "model") models.set(params.sessionId, params.value);
-      if (params.configId === "mode") modes.set(params.sessionId, params.value);
+      // A file named "stuck-mode" makes the program take a new mode without a word and stay in the one it is in.
+      if (params.configId === "mode" && !fs.existsSync(path.join(fakeHome, "stuck-mode"))) modes.set(params.sessionId, params.value);
       if (params.configId === "effort") efforts.set(params.sessionId, params.value);
       send({ id, result: { configOptions: configOptions(params.sessionId) } });
       return;

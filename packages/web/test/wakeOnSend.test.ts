@@ -67,6 +67,8 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 const prompts = () => calls.filter((each) => each.endsWith("/prompt"));
+/** The messages that went to the service, whether it sends them now or keeps them until the agent is free. */
+const went = () => calls.filter((each) => /\/(prompt|waiting)$/.test(each));
 
 it("wakes the agent and sends the message into the same thread, not a new one", async () => {
   expect(await store.wakeAndSend("a", "old", "hello")).toBe(true);
@@ -116,12 +118,12 @@ it("sends two messages written during the wake once each, in order", async () =>
   expect(store.snapshot().waiting["a old"]?.map((each) => each.text)).toEqual(["one", "two"]);
   await Promise.all([first, second]);
   expect(calls.filter((each) => each === "POST /api/agents/a/start")).toHaveLength(1);
-  // The second waits until the agent has answered the first.
-  expect(prompts()).toEqual(["POST " + list + "/old/prompt"]);
+  // The second waits at the service until the agent has answered the first.
+  await vi.waitFor(() => expect(went()).toEqual(["POST " + list + "/old/prompt", "POST " + list + "/old/waiting"]));
   event("old", "turn.start");
   event("old", "turn.end");
-  await vi.waitFor(() => expect(prompts()).toHaveLength(2));
-  expect(store.snapshot().waiting["a old"]).toBeUndefined();
+  await vi.waitFor(() => expect(store.snapshot().waiting["a old"]).toBeUndefined());
+  expect(went()).toHaveLength(2);
 });
 
 it("sends two messages written during one slow wake into the same thread, with one start", async () => {
@@ -136,10 +138,7 @@ it("sends two messages written during one slow wake into the same thread, with o
   const second = store.wakeAndSend("a", "old", "two");
   expect(await Promise.all([first, second])).toEqual([true, true]);
   expect(calls.filter((each) => each === "POST /api/agents/a/start")).toHaveLength(1);
-  await vi.waitFor(() => expect(prompts()).toEqual(["POST " + list + "/old/prompt"]));
-  event("old", "turn.start");
-  event("old", "turn.end");
-  await vi.waitFor(() => expect(prompts()).toEqual(["POST " + list + "/old/prompt", "POST " + list + "/old/prompt"]));
+  await vi.waitFor(() => expect(went()).toEqual(["POST " + list + "/old/prompt", "POST " + list + "/old/waiting"]));
   expect(calls).not.toContain("POST " + list);
 });
 
@@ -178,7 +177,8 @@ it("sends a message on when a second window was first, and shows no fault", asyn
     store.wait("a", "old", "from the second window");
     await vi.advanceTimersByTimeAsync(3_000);
     expect(calls).toContain("refused");
-    expect(prompts()).toHaveLength(1);
+    // The service knows when the other window's reply ends, so the message waits there.
+    expect(went()).toEqual(["POST " + list + "/old/waiting"]);
     expect(store.snapshot().waiting["a old"]).toBeUndefined();
     expect(store.snapshot().problem).toBeNull();
   } finally {

@@ -37,7 +37,7 @@ function attached(agent: AgentView): string[] {
   if (!fs.existsSync(folder)) return [];
   return fs
     .readdirSync(folder)
-    .flatMap((each) => fs.readdirSync(path.join(folder, each)).map((name) => path.join(folder, each, name)))
+    .flatMap((each) => fs.readdirSync(path.join(folder, each)).filter((name) => name !== ".gitignore").map((name) => path.join(folder, each, name)))
     .sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
 }
 
@@ -183,8 +183,8 @@ describe("files through Discord", () => {
   });
 
   it("answers a refused file with the chat's sentence", async () => {
-    const answer = await discord.say(THREAD, "", "owner", [{ name: "archive.zip", bytes: samples.docx() }]);
-    expect(answer).toMatch(/"archive\.zip" was not passed on\. Catervas accepts PDF, Word, Excel and PowerPoint files/);
+    const answer = await discord.say(THREAD, "", "owner", [{ name: "archive.rar", bytes: samples.docx() }]);
+    expect(answer).toMatch(/"archive\.rar" was not passed on\. Catervas accepts PDF, Word, Excel and PowerPoint files/);
   });
 
   it("says where to download the agent's file when the bot may not attach files", async () => {

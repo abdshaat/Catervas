@@ -8,7 +8,11 @@ export interface PhonePermission {
   input?: string;
   /** Set when `input` is only the start of it, so that nobody says yes on the phone to what they cannot see. */
   inputCut?: true;
+  /** What the person must know before they allow it, in plain sentences. A Catervas from before 30 December 2026 sends none. */
+  warnings?: string[];
   options: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
+  /** Set when a subagent asks and not the agent itself. */
+  askedBy?: string;
   askedAt?: number;
 }
 
@@ -34,8 +38,30 @@ export interface PhoneAgent {
   /** Why the agent cannot start, for one whose program left Catervas. */
   retired: string | null;
   canSteer: boolean;
+  /** A change that waits for the agent's next start. `itself` says that Catervas starts it again when its work has ended. */
+  restartWaiting?: { itself: boolean };
   pendingPermissions: PhonePermission[];
   chatQuestions: { id: string; sessionId: string; questions: PhoneQuestion[]; askedAt: number }[];
+  /** What people wrote while the agent worked, oldest first, which goes when it is free. An older computer sends none. */
+  waitingMessages?: PhoneWaiting[];
+}
+
+/** A message that waits on the computer until the agent is free, whichever page or phone wrote it. */
+export interface PhoneWaiting {
+  id: string;
+  sessionId: string;
+  text: string;
+  files: { name: string; bytes: number }[];
+  /** Why it did not go, in words for the person. */
+  problem: string | null;
+  /** It is on its way to the agent. */
+  sending?: true;
+}
+
+/** What comes back when the person takes a waiting message back. */
+export interface PhoneTakenBack {
+  text: string;
+  files: { name: string; bytes: number }[];
 }
 
 /** The model or the effort of a thread, and what can be chosen instead. */
@@ -72,7 +98,7 @@ export interface PhoneStep {
 
 /** What a thread came to: what the person asked for in it, and what the agent made. */
 export interface PhoneAbout {
-  requests: { id: string; words: string; state: "open" | "merge" | "settled" | "closed"; result: string | null; pullRequests: { url: string; repo: string; number: number; state: string; title: string | null }[] }[];
+  requests: { id: string; words: string; state: "open" | "merge" | "settled" | "closed"; result: string | null; pullRequests: { url: string; repo: string; number: number; state: string; title: string | null; /** Catervas cannot learn what became of it. */ unseen?: true }[] }[];
   made: ({ kind: "item"; id: string; name: string } | { kind: "file"; groupId: string; id: string; name: string; bytes: number } | { kind: "outside"; name: string; url: string })[];
 }
 

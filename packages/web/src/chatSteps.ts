@@ -1,7 +1,10 @@
-import { connectorTool, conversationOverview, readAttachmentNote, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
+import { askedWords, catervasOpening, connectorTool, conversationOverview, readAttachmentNote, stepWords, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
 import { changesIn, joined, type FileChange } from "./fileChangesLogic";
+import { shortCommand } from "./phoneText";
 import { subagentsOf } from "./subagents";
+
+export { stepWords };
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 
@@ -13,135 +16,6 @@ export interface Step {
   detail: string;
   /** "waiting" is a step of the agent's plan not begun yet. */
   state: "waiting" | "running" | "done" | "failed";
-}
-
-/**
- * What Catervas's own tools do, in plain words. The tools of slides and creatives (13 December 2026), and of
- * spreadsheets and whiteboards (December 2026), left Catervas, but they stay here so that an older conversation still
- * says in plain words what its agent did.
- */
-const OWN_TOOL_WORDS: Record<string, string> = {
-  // The artifact tools (Artifacts phase 2), one set for pages and design systems.
-  list_artifacts: "Looked through the workspace",
-  create_artifact: "Made an artifact",
-  read_artifact: "Read an artifact",
-  edit_artifact: "Changed an artifact",
-  rewrite_artifact: "Rewrote a page",
-  rename_artifact: "Renamed something in the workspace",
-  move_artifact: "Moved something in the workspace",
-  delete_artifact: "Deleted or brought back something in the workspace",
-  artifact_versions: "Looked at an artifact's versions",
-  create_page: "Made a page",
-  write_page: "Rewrote a page",
-  edit_page: "Changed a page",
-  append_to_page: "Added to a page",
-  read_page: "Read a page",
-  move_page: "Moved a page",
-  set_page_emoji: "Gave a page an emoji",
-  restore_page_version: "Brought back an earlier version of a page",
-  undelete_page: "Brought back a deleted page",
-  create_spreadsheet: "Made a spreadsheet",
-  read_table: "Read a spreadsheet",
-  add_records: "Added rows to a spreadsheet",
-  update_records: "Changed rows of a spreadsheet",
-  delete_records: "Deleted rows of a spreadsheet",
-  add_field: "Added a column to a spreadsheet",
-  change_field: "Changed a column of a spreadsheet",
-  add_table: "Added a table to a spreadsheet",
-  create_design: "Made slides or a creative",
-  read_design: "Looked at slides or a creative",
-  add_slide: "Added a slide",
-  change_slide: "Changed a slide",
-  delete_slide: "Deleted a slide",
-  add_pieces: "Added to a slide",
-  change_pieces: "Changed a slide",
-  delete_pieces: "Took something off a slide",
-  add_picture: "Added a picture",
-  give_file: "Gave you a file",
-  export_page: "Gave you an artifact as a file",
-  show_in_chat: "Showed you something in the workspace",
-  ask_the_person: "Asked you a question",
-  ask_in_chat: "Asked you a question",
-  ask_to_sign_in: "Asked you to sign in",
-  add_skill: "Shared a skill",
-  list_items: "Looked through the workspace",
-  rename_item: "Renamed something in the workspace",
-  delete_item: "Deleted something in the workspace",
-  read_task_board: "Read the board",
-  create_board_card: "Added a card to the board",
-  move_board_card: "Moved a card on the board",
-  comment_on_board_card: "Commented on a card",
-  create_board_column: "Added a column to the board",
-  read_board_card: "Read a card",
-  change_board_card: "Changed a card",
-  draw_diagram: "Drew on a whiteboard",
-  add_request: "Recorded your request",
-  settle_request: "Settled your request",
-  close_request: "Closed a request",
-  reopen_request: "Opened a request again",
-  link_pull_request: "Linked a pull request to your request",
-  read_requests: "Read the requests of the thread",
-  review_request: "Looked for new facts to keep",
-  no_new_request: "Went on with the open request",
-  create_guide: "Wrote a guide",
-  list_guides: "Looked through the guides",
-  move_guide: "Moved a guide",
-  add_knowledge: "Kept a fact for later",
-  propose_context_change: "Proposed a change of a guide",
-  read_workspace_overview: "Looked at the workspace",
-  read_goal: "Read the goal of the workspace",
-  report_goal: "Said how the goal stands",
-  hand_to_agent: "Gave work to another agent",
-  create_job: "Made a job",
-  update_job: "Changed a job",
-  read_job: "Read a job",
-  list_jobs: "Looked through the jobs",
-  delete_job: "Asked to delete a job",
-  search_pages: "Searched the workspace",
-  read_design_system: "Read a design system",
-  write_design_system: "Changed a design system",
-  comment_on_design_system: "Commented on a design system",
-  list_page_versions: "Looked at the versions of a page",
-  finish_step: "Finished a step of the job",
-};
-
-/** "notion-create-pages" of the connector "notion" is "Notion: create pages". */
-function connectorWords(connector: string, tool: string): string {
-  const title = connector.replace(/[-_]+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
-  const prefix = new RegExp(`^${connector.replace(/[^\w]/g, ".")}[-_]`, "i");
-  const words = tool.replace(prefix, "").replace(/^API[-_]/, "").replace(/[-_]+/g, " ").toLowerCase();
-  return `${title}: ${words}`;
-}
-
-/** What a tool call did, in plain words, from the name the harness gave it. */
-export function stepWords(tool: Pick<ToolItem, "name" | "toolKind">): string {
-  const name = tool.name.trim();
-  const named = connectorTool(name);
-  if (named) {
-    if (named.connector.startsWith("catervas-")) return OWN_TOOL_WORDS[named.tool] ?? named.tool.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
-    return connectorWords(named.connector, named.tool);
-  }
-  // A harness that names a Catervas tool by its own name alone.
-  if (Object.hasOwn(OWN_TOOL_WORDS, name)) return OWN_TOOL_WORDS[name]!;
-  const skill = /^(?:Load skill|Skill):\s*(.+)$/i.exec(name);
-  if (skill) return `Used the skill ${skill[1]}`;
-  const search = /^Search\s+"?(\S.*?)"?$/i.exec(name);
-  if (tool.toolKind === "fetch" && search) return `Searched the web for "${search[1]}"`;
-  if (tool.toolKind === "fetch" && /^web search$/i.test(name)) return "Searched the web";
-  const fetched = /^Fetch\s+(\S+)/i.exec(name);
-  if (tool.toolKind === "fetch" && fetched) {
-    try {
-      return `Read a web page on ${new URL(fetched[1]!).hostname.replace(/^www\./, "")}`;
-    } catch {
-      return "Read a web page";
-    }
-  }
-  if (tool.toolKind === "execute") return "Ran a command";
-  if (/^(Task|Agent)$/.test(name)) return "Asked a helper";
-  if (/^ToolSearch$/.test(name)) return "Looked up a tool";
-  if (/^Preparing/.test(name)) return "Prepared a file";
-  const firstLine = name.split("\n")[0]!;
-  return firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine;
 }
 
 const outputKey = (output: ConversationOutput) =>
@@ -170,6 +44,8 @@ export function mergedOverview(fetched: ConversationOverview | null, events: Sto
     searches: Math.max(fetched.searches, held.searches),
     pagesRead: Math.max(fetched.pagesRead, held.pagesRead),
     skills: union(fetched.skills, held.skills),
+    // What is held is the newest part of the conversation.
+    ...((fetched.work || held.work) && { work: { ...fetched.work, ...held.work } }),
   };
 }
 
@@ -186,6 +62,8 @@ export interface CheckpointStep {
   /** What changed in them, when the agent's program told it. */
   changes?: FileChange[];
   failed: boolean;
+  /** The person said no to it. It did not happen, and it is no failure. */
+  refused?: true;
 }
 
 export interface ReplyCheckpoints {
@@ -203,11 +81,13 @@ export interface ReplyCheckpoints {
 const DOING: Record<string, string> = {
   Made: "Making", Changed: "Changing", Read: "Reading", Ran: "Running", Searched: "Searching", Added: "Adding",
   Used: "Using", Asked: "Asking", Looked: "Looking", Moved: "Moving", Gave: "Giving", Rewrote: "Rewriting",
-  Deleted: "Deleting", Drew: "Drawing", Renamed: "Renaming", Commented: "Commenting", Brought: "Bringing",
+  Began: "Beginning", Deleted: "Deleting", Drew: "Drawing", Renamed: "Renaming", Commented: "Commenting", Brought: "Bringing",
   Took: "Taking", Prepared: "Preparing", Finished: "Finishing", Write: "Writing", Edit: "Changing",
 };
 
 export function doingWords(words: string): string {
+  // This step can take minutes in which nothing else shows.
+  if (words.startsWith("Shortened the conversation")) return `${words.replace("Shortened", "Shortening")}, which can take some minutes`;
   const [first, ...rest] = words.split(" ");
   const doing = DOING[first!];
   return doing ? [doing, ...rest].join(" ") : words;
@@ -229,9 +109,25 @@ function runOf(name: string, kind: string): string | null {
   return null;
 }
 
+/** A text with each file of the project named by its place in it. A path that goes up stays whole. */
+export const inProject = (text: string, project: string): string => (text.split(/[/\s]/).includes("..") ? text : text.replaceAll(`${project}/`, ""));
+
+/** What a step that did not happen was about, such as "Run this command" and the command. It is never told as done. */
+export function notDoneLine(tool: Pick<ToolItem, "name" | "toolKind">): { words: string; exact: string | null } {
+  const asked = askedWords({ tool: tool.name, toolKind: tool.toolKind });
+  return asked ? { words: asked.does.charAt(0).toUpperCase() + asked.does.slice(1), exact: asked.exact } : { words: doingWords(stepWords(tool)), exact: null };
+}
+const wordsOf = ({ words, exact }: { words: string; exact: string | null }) => (exact === null ? words : `${words}: ${exact.replace(/\s+/g, " ")}`);
+
+/** The commands of a step or of a run, such as "Ran 2 commands: npm test, git status". */
+function ranWords(commands: readonly string[]): string {
+  const told = commands.map(shortCommand).filter((each) => each !== "" && !/^(terminal|bash)$/i.test(each));
+  if (commands.length === 1) return told.length === 1 ? `Ran ${told[0]}` : "Ran a command";
+  return `Ran ${commands.length} commands${told.length > 0 ? `: ${told.join(", ")}` : ""}`;
+}
+
 const RUN_WORDS: Record<string, (n: number) => string> = {
   read: (n) => `Read ${n} files`,
-  execute: (n) => `Ran ${n} commands`,
   edit: (n) => `Changed ${n} ${n === 1 ? "file" : "files"}`,
   search: (n) => `Searched the web ${n} times`,
 };
@@ -242,7 +138,9 @@ const RUN_WORDS: Record<string, (n: number) => string> = {
  * is doing now. Only what the conversation's events say is shown: Catervas cannot tell an attempt that was thrown
  * away, so none is marked.
  */
-export function replyCheckpoints(events: StoredEvent[], sessionId: string): ReplyCheckpoints {
+export function replyCheckpoints(events: StoredEvent[], sessionId: string, project?: string): ReplyCheckpoints {
+  // A command stays whole. The name of any other step is shortened before it is cut to its length.
+  const named = (name: string, kind: string) => (project === undefined || kind === "execute" ? name : inProject(name, project));
   const own = events.filter((stored) => stored.sessionId === sessionId);
   // The reply begins with the person's last message; its clock starts there. A message sent into the agent's work
   // is part of the reply it arrived in, and begins none of its own.
@@ -262,21 +160,25 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
     if (event.type === "message.delta" && event.role === "user") userText += event.text;
     else break;
   }
-  if (userText.trim() !== "") task = readAttachmentNote(userText).body.split("\n")[0]!.trim().slice(0, 120) || null;
+  if (userText.trim() !== "") task = (catervasOpening(userText) ?? readAttachmentNote(userText)).body.split("\n")[0]!.trim().slice(0, 120) || null;
   const start = reply[0]?.ts ?? 0;
   const tools = new Map<string, { name: string; kind: string; status: string; at: number; changes?: FileChange[] }>();
   let busy = false;
   let cost = 0;
+  const asks = new Map<string, { call: string; yes: string[] }>();
+  const saidNo = new Set<string>();
   for (const { event, ts } of reply) {
     if (event.type === "turn.start") busy = true;
     else if (event.type === "turn.end") busy = false;
+    else if (event.type === "permission.request" && event.toolCallId !== undefined) asks.set(event.id, { call: event.toolCallId, yes: event.options.flatMap((option) => (option.kind.startsWith("allow") ? [option.id] : [])) });
+    else if (event.type === "permission.resolved" && event.choice !== null && asks.get(event.id)?.yes.includes(event.choice) === false) saidNo.add(asks.get(event.id)!.call);
     else if (event.type === "usage" && event.costUsd !== undefined) cost += event.costUsd;
     // A subagent's own steps are in its thread beside the chat; its Agent call is the main agent's step.
-    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts });
+    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: named(event.name, event.kind), kind: event.kind, status: "running", at: ts });
     else if (event.type === "tool.update") {
       const tool = tools.get(event.id);
       if (!tool) continue;
-      if (event.name !== undefined) tool.name = event.name;
+      if (event.name !== undefined) tool.name = named(event.name, tool.kind);
       tool.status = event.status;
       tool.changes = changesIn(event.output) ?? tool.changes;
       if (event.status !== "running") tool.at = ts;
@@ -289,35 +191,42 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   const finished = [...tools.entries()].filter(([, tool]) => tool.status === "ok" || tool.status === "failed" || !busy);
   const steps: CheckpointStep[] = [];
   // `untold`: the steps of the run whose change the program did not tell. Each counts as one file.
-  let run: { key: string; count: number; untold: number; step: CheckpointStep } | null = null;
+  let run: { key: string; count: number; untold: number; names: string[]; step: CheckpointStep } | null = null;
   for (const [id, tool] of finished) {
-    const failed = tool.status === "failed" || (tool.status === "running" && !busy);
-    const key = failed ? null : runOf(tool.name, tool.kind);
+    const refused = tool.status !== "ok" && saidNo.has(id);
+    const failed = !refused && (tool.status === "failed" || (tool.status === "running" && !busy));
+    const key = failed || refused ? null : runOf(tool.name, tool.kind);
     if (key && run && run.key === key) {
       run.count += 1;
       run.step.at = clockOf(tool.at - start);
       if (tool.changes) run.step.changes = joined([...(run.step.changes ?? []), ...tool.changes]);
       else run.untold += 1;
       if (key === "edit") run.step.files = (run.step.changes?.length ?? 0) + run.untold;
-      run.step.title = RUN_WORDS[key]!(run.step.files ?? run.count);
+      run.names.push(tool.name);
+      run.step.title = key === "execute" ? ranWords(run.names) : RUN_WORDS[key]!(run.step.files ?? run.count);
       continue;
     }
-    const named = connectorTool(tool.name);
+    const service = connectorTool(tool.name);
     const step: CheckpointStep = {
       id,
       title: subagentNamed.has(id)
         ? `Subagent ${subagentNamed.get(id)!.letter}: ${subagentNamed.get(id)!.name}`
         : subagentIds.has(id)
           ? `Subagent: ${tool.name}`
-          : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
-      mark: named && !named.connector.startsWith("catervas-") ? { connector: named.connector } : { kind: tool.kind, ...(named && { tool: named.tool }) },
+          : refused
+            ? wordsOf(notDoneLine({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }))
+            : tool.kind === "execute"
+              ? ranWords([tool.name])
+              : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
+      mark: service && !service.connector.startsWith("catervas-") ? { connector: service.connector } : { kind: tool.kind, ...(service && { tool: service.tool }) },
       at: clockOf(tool.at - start),
       ...(key === "edit" && { files: tool.changes?.length ?? 1 }),
       ...(tool.changes && { changes: tool.changes }),
       failed,
+      ...(refused && { refused }),
     };
     steps.push(step);
-    run = key ? { key, count: 1, untold: tool.changes ? 0 : 1, step } : null;
+    run = key ? { key, count: 1, untold: tool.changes ? 0 : 1, names: [tool.name], step } : null;
   }
   const going = busy ? [...tools.values()].filter((tool) => tool.status === "running" || tool.status === "waiting").at(-1) : undefined;
   const activity = busy ? (going ? doingWords(stepWords({ name: going.name, toolKind: going.kind as ToolItem["toolKind"] })) : "Thinking") : null;

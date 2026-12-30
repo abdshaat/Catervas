@@ -16,6 +16,8 @@ export const PHONE_ROUTES: readonly string[] = [
   "POST /api/agents/:id/sessions",
   "POST /api/agents/:id/sessions/:session/prompt",
   "POST /api/agents/:id/sessions/:session/steer",
+  // A message that waits for the agent. A phone shows it, and the person can take it back to change it.
+  "POST /api/agents/:id/sessions/:session/waiting/:message/take-back",
   "POST /api/agents/:id/sessions/:session/cancel",
   "POST /api/agents/:id/sessions/:session/settle",
   "POST /api/agents/:id/sessions/:session/questions/:question",
@@ -82,6 +84,7 @@ const BROWSER = new Set([
   "POST /api/agents/:id/sessions",
   "POST /api/agents/:id/sessions/:session/prompt",
   "POST /api/agents/:id/sessions/:session/steer",
+  "POST /api/agents/:id/sessions/:session/waiting/:message/take-back",
   "POST /api/agents/:id/sessions/:session/cancel",
   "POST /api/agents/:id/sessions/:session/settle",
   "POST /api/agents/:id/sessions/:session/questions/:question",
@@ -138,5 +141,7 @@ export function dashboardBody(route: string, body: unknown): boolean {
       )
     );
   }
+  // A new thread in the place of one that cannot be picked up again takes that one's mode. No mode comes from a phone.
+  if (route === "POST /api/agents/:id/sessions" && body !== undefined) return only("inPlaceOf", body) && typeof body.inPlaceOf === "string";
   return body === undefined;
 }

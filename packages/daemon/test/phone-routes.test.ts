@@ -40,6 +40,7 @@ describe("what a phone may ask", () => {
       "POST /api/agents/:id/sessions/:session/questions/:question",
       "POST /api/agents/:id/sessions/:session/settle",
       "POST /api/agents/:id/sessions/:session/steer",
+      "POST /api/agents/:id/sessions/:session/waiting/:message/take-back",
       "POST /api/agents/:id/start",
       "POST /api/agents/:id/stop",
       "POST /api/jobs/:id/run",
@@ -252,9 +253,17 @@ describe("what a phone is shown", () => {
     const long = askedInput({ input: { content: "x".repeat(50_000) } });
     expect(long.input!.length).toBe(4_000);
     expect(phoneAgent(asked(long)).pendingPermissions[0]).toMatchObject({ inputCut: true });
+    expect(phoneAgent(asked({ ...short, askedBy: "agent_1" })).pendingPermissions[0]).toMatchObject({ askedBy: "agent_1" });
+    expect(phoneAgent(asked({ ...short, warnings: ["This deletes a branch on GitHub."] })).pendingPermissions[0]).toMatchObject({ warnings: ["This deletes a branch on GitHub."] });
     // A program that sends no input with its question, and a plan, which the thread shows whole.
     expect(askedInput({})).toEqual({});
     expect(askedInput({ input: { plan: "Do it" }, toolKind: "switch_mode" })).toEqual({});
+  });
+
+  it("gets the messages that wait for the agent, with the names of their files and no place on this computer", () => {
+    const waiting = { id: "m1", sessionId: "s", text: "And the footer", files: [{ id: "0123456789abcdef01234567", name: "footer.png", bytes: 12, group: "picture" }], at: 5, problem: null, choices: [{ option: "model", value: "x" }] };
+    const view = phoneAgent({ harness: { id: "claude-code" }, pendingPermissions: [], waitingMessages: [waiting] } as never) as { waitingMessages?: unknown };
+    expect(view.waitingMessages).toEqual([{ id: "m1", sessionId: "s", text: "And the footer", files: [{ name: "footer.png", bytes: 12 }], problem: null }]);
   });
 
   it("hears only the kinds of change its screens use", () => {
@@ -295,6 +304,7 @@ it("grants a browser the threads, artifacts and jobs of the main computer, and n
     "POST /api/agents/:id/sessions",
     "POST /api/agents/:id/sessions/:session/prompt",
     "POST /api/agents/:id/sessions/:session/steer",
+    "POST /api/agents/:id/sessions/:session/waiting/:message/take-back",
     "POST /api/agents/:id/sessions/:session/cancel",
     "POST /api/agents/:id/sessions/:session/settle",
     "POST /api/agents/:id/sessions/:session/questions/:question",
@@ -479,6 +489,10 @@ it("restricts dashboard messages to text and decisions to their exact action", a
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
+  // A new thread in the place of one that is gone keeps that one's mode, and a phone chooses none.
+  expect(dashboardBody("POST /api/agents/:id/sessions", {inPlaceOf:"ses_1"})).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/sessions", undefined)).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/sessions", {inPlaceOf:"ses_1", mode:"auto"})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions/:session/settle", {quiet:true})).toBe(false);
   expect(dashboardBody("PUT /api/jobs/:id/switch", {on:false})).toBe(true);
   expect(dashboardBody("PUT /api/jobs/:id/switch", {on:"no"})).toBe(false);

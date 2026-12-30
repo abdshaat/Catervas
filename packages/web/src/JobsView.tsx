@@ -40,6 +40,8 @@ import {
   removeStep,
   routeSummary,
   sameDraft,
+  ownCommentWords,
+  saveWords,
   setExit,
   SHORT_DAYS,
   stepsToSave,
@@ -51,10 +53,11 @@ import {
   type EditKind,
 } from "./jobEdit";
 import { JobExtrasSettings, modelChoices } from "./JobExtras";
-import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
+import { AsksFirstLine } from "./AsksFirstLine";
+import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, RunDetails, RunFiles, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { NewJobChat } from "./NewJobChat";
 import { ScheduleList } from "./ScheduleList";
-import { runStats } from "./scheduleLogic";
+import { finishedWords, runStats, runStepWords } from "./scheduleLogic";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
@@ -176,7 +179,7 @@ function useAnnounce(): [string, (words: string) => void] {
 
 /** One job, made or changed in full: its steps on the left, its settings and earlier runs on the right. */
 function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentView[]; jobId: string | null }) {
-  const { harnesses, jobStatuses } = useCatervas();
+  const { harnesses, jobStatuses, groups } = useCatervas();
   const members = agents.filter((agent) => owner.members.includes(agent.id));
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -323,7 +326,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         />
       </label>
       )}
-      <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} />
+      <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} login={groups.find((group) => group.id === owner.id)?.github?.login ?? null} />
       {codeOnlyDraft(draft) ? (
         // A job made only of code steps calls no AI model, so the model's settings mean nothing for it.
         <p className="text-[12px] text-ink-2">This job only runs code, so it uses no AI model, effort or skills. It runs even when no model credit is left.</p>
@@ -366,14 +369,15 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       )}
     </section>
   );
-  const runsPanel = jobId === null ? null : <EarlierRuns jobId={jobId} stamp={`${detail?.run?.id ?? ""}/${detail?.run?.state ?? ""}/${detail?.lastRun.runId ?? ""}`} />;
+  const runsPanel = jobId === null ? null : <EarlierRuns jobId={jobId} agents={agents} stamp={`${detail?.run?.id ?? ""}/${detail?.run?.state ?? ""}/${detail?.run?.asks ?? ""}/${detail?.lastRun.runId ?? ""}`} />;
 
   return (
     <div className="space-y-4">
       <JobHeader owner={owner} jobId={jobId} detail={detail} draft={draft} onRename={(name) => update({ ...draft, name })} onDetail={setDetail} />
       {jobId === null && (
-        <p className="rounded-md border border-line bg-sunken px-3.5 py-2.5 text-[13px] text-ink-2">A new job starts switched off. Run now tries it once.</p>
+        <p className="rounded-md border border-line bg-sunken px-3.5 py-2.5 text-[13px] text-ink-2">{saveWords(true)} It starts switched off. Then Run now tries it once.</p>
       )}
+      {!codeOnlyDraft(draft) && <AsksFirstLine agents={agents.filter((agent) => agent.id === (owner.kind === "agent" ? owner.id : draft.runner))} what="job" onComment={draft.pullRequestComment != null} />}
       <div role="tablist" aria-label="Parts of the job" className="flex gap-1 border-b border-line pb-2 md:hidden">
         {(["steps", "settings", ...(runsPanel ? ["runs"] : [])] as const).map((each) => (
           <button
@@ -412,10 +416,8 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
                 {problems.count === 1 ? "1 problem to fix before saving" : `${problems.count} problems to fix before saving`}
                 {problems.general.length > 0 && <span className="text-ink-2">: {problems.general.join(" ")}</span>}
               </span>
-            ) : jobId === null ? (
-              "This job is not saved yet."
             ) : (
-              "You changed this job."
+              saveWords(jobId === null)
             )}
           </span>
           <Button variant="quiet" onClick={discard}>
@@ -529,11 +531,14 @@ export function WakesUp({
   onChange,
   problems,
   inWorkspace,
+  login = null,
 }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   problems: string[];
   inWorkspace: boolean;
+  /** The GitHub account that the workspace works with. */
+  login?: string | null;
 }) {
   const choice = dayChoice(draft.days);
   const [own, setOwn] = useState(choice === "chosen");
@@ -577,8 +582,9 @@ export function WakesUp({
             }
           />
           <p className="text-[12px] text-ink-3">
-            Only comments from the repository&apos;s owner, its organisation&apos;s members and people invited to work on it wake the job, and never a comment from this workspace&apos;s own GitHub account. Catervas looks for new comments once a minute.
+            Only comments from the repository&apos;s owner, its organisation&apos;s members and people invited to work on it wake the job. Catervas looks for new comments once a minute.
           </p>
+          <p className="text-[12px] text-ink-2">{ownCommentWords(login)}</p>
           <PlanWarning warning={PLAN_WARNINGS.otherPeople} />
         </div>
       ) : (
@@ -1030,7 +1036,7 @@ function StepCard({
   );
 }
 
-function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
+function EarlierRuns({ jobId, agents, stamp }: { jobId: string; agents: AgentView[]; stamp: string }) {
   const [runs, setRuns] = useState<JobRunEntry[] | null>(null);
   useEffect(() => {
     let current = true;
@@ -1043,9 +1049,9 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
   const [shown, setShown] = useState<string | null>(null);
   // The newest five, and the rest on asking, so that Settings below stays in reach.
   const [all, setAll] = useState(false);
+  const folderOf = (run: JobRunEntry) => agents.find((agent) => agent.id === run.agentId)?.workspacePath ?? null;
   const open = (run: JobRunEntry) => {
-    if (!run.agentId) return;
-    if (!run.sessionId) {
+    if (!run.sessionId || !run.agentId) {
       setShown((before) => (before === run.id ? null : run.id));
       return;
     }
@@ -1065,34 +1071,26 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
           {(all ? runs : runs.slice(0, 5)).map((run) => (
             <li key={run.id}>
               <button
-                disabled={!run.sessionId && run.reports.length === 0}
                 title={run.chatDeleted ? "The conversation of this run was deleted." : undefined}
-                aria-expanded={!run.sessionId && run.reports.length > 0 ? shown === run.id : undefined}
+                aria-expanded={run.sessionId && run.agentId ? undefined : shown === run.id}
                 onClick={() => open(run)}
-                className="block w-full rounded-md p-1.5 text-left hover:bg-hover disabled:hover:bg-transparent"
+                className="block w-full rounded-md p-1.5 text-left hover:bg-hover"
               >
                 <span className="flex flex-wrap items-center gap-2">
                   <Label tone={RESULT_TONE[run.result] ?? ""}>{run.words}</Label>
                   <span className="tabular text-[12px] text-ink-3">{ago(run.at)}</span>
                   {run.durationMs !== null && <span className="tabular text-[12px] text-ink-3">took {durationWords(run.durationMs)}</span>}
                 </span>
-                {run.atStep && run.result !== "done" && <span className="block text-[12px] text-ink-2">Ended at step {run.atStep.number}</span>}
-                {run.reason && <span className="line-clamp-2 block text-[12px] text-ink-2">{run.reason}</span>}
+                {runStepWords(run) && <span className="block text-[12px] text-ink-2">{runStepWords(run)}</span>}
+                {run.reason && <span className={`${shown === run.id ? "" : "line-clamp-2"} block text-[12px] text-ink-2`}>{run.reason}</span>}
+                {run.sessionId && <RunFiles files={run.files} folder={folderOf(run)} />}
                 {run.chatDeleted && <span className="block text-[12px] text-ink-3">Its conversation was deleted.</span>}
               </button>
               {shown === run.id && (
-                <ol className="mt-1 space-y-2 pl-1.5">
-                  {run.reports.map((report, index) => (
-                    <li key={index} className="space-y-1">
-                      <span className="block text-[12px] font-medium">
-                        {report.label}: {report.result === "done" ? "done" : report.result}
-                      </span>
-                      {report.summary && (
-                        <pre className="max-h-48 overflow-auto rounded-md bg-sunken p-2 font-mono text-[11.5px] whitespace-pre-wrap text-ink-2">{report.summary}</pre>
-                      )}
-                    </li>
-                  ))}
-                </ol>
+                <div className="mt-1 pl-1.5">
+                  {/* The reason stands in the line above. */}
+                  <RunDetails run={{ ...run, reason: null }} folder={folderOf(run)} />
+                </div>
               )}
             </li>
           ))}
@@ -1110,17 +1108,20 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
 /** How a job's runs went, at a glance: how many ended well, how long one usually takes, and a bar for each run's length. */
 function RunsChart({ runs }: { runs: JobRunEntry[] }) {
   const stats = runStats(runs);
+  const finished = finishedWords(stats);
   const shown = runs.slice(0, 14).reverse();
   const longest = Math.max(1, ...shown.map((run) => run.durationMs ?? 0));
   return (
     <div className="space-y-1.5">
       <div className="flex gap-5">
-        <p className="text-[12px] text-ink-3">
-          <span className="tabular block text-[18px] font-semibold tracking-tight text-ink">
-            {stats.done} of {stats.counted}
-          </span>
-          runs done
-        </p>
+        {finished === null ? (
+          <p className="text-[12px] text-ink-3">No run finished yet.</p>
+        ) : (
+          <p className="text-[12px] text-ink-3">
+            <span className="tabular block text-[18px] font-semibold tracking-tight text-ink">{finished}</span>
+            runs done
+          </p>
+        )}
         {stats.usualMs !== null && (
           <p className="text-[12px] text-ink-3">
             <span className="tabular block text-[18px] font-semibold tracking-tight text-ink">{durationWords(stats.usualMs)}</span>

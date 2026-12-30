@@ -79,11 +79,11 @@ function folderRows(file: string): { folders: number; filed: number } {
 
 describe("pages inside pages, through the agents' tools", () => {
   it("makes a page inside another, which read_page lists on a line of its own under the parent's text", async () => {
-    const board = await mcp.call("create_page", { name: "Board", markdown: "# Board\n\nWhat the board decided." });
+    const board = await mcp.call("create_page", { name: "Board", markdown: "What the board decided." });
     const design = await mcp.call("create_page", { name: "Design", markdown: "Screens.", inside: "Board", emoji: "🎨" });
     expect(design).toMatchObject({ name: "Design", emoji: "🎨", inside: board.id, path: "Board/Design", version: 1 });
     expect(design.id).toMatch(/^page_/);
-    expect(await markdownOf(board.id)).toBe("# Board\n\nWhat the board decided.\n\n↳ Design");
+    expect(await markdownOf(board.id)).toBe("What the board decided.\n\n↳ Design");
     const read = await mcp.call("read_page", { page: "Board/Design" });
     expect(read).toMatchObject({ id: design.id, emoji: "🎨", inside: board.id, path: "Board/Design", version: 1, markdown: "Screens." });
     // Each page includes its emoji and its parent.

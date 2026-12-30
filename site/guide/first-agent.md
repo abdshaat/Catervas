@@ -18,7 +18,7 @@ Above **Make the workspace**, **Its agent** shows the agent program of the works
 
 **Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right end of the bar at the top. Each later product or client gets a new workspace, from the switcher at the top of the sidebar.
 
-The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place in the sidebar on the left. In this place, agents ask for your yes before they act.
+The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place in the sidebar on the left. In this place, agents ask for your yes before they act. An answer that you give an agent in its chat finishes this step too.
 
 For **Something else**, the checklist also shows **Connect GitHub and choose a repository**. Work on code starts from that repository. If your work has no code, press **Skip this step**.
 
@@ -49,6 +49,8 @@ You cannot move an agent into a workspace later, and only agents in a workspace 
 
 [Workspaces](/guide/workspaces#several-agents-in-one-workspace) explains what the agents of one workspace share.
 
+The menu shows a name for the agent, made from the name of the workspace. You can change it there, and also later.
+
 If the program that you want is not in the list, it is not installed or Catervas cannot find it. Run `scripts/catervas.sh doctor` to see why.
 
 ## 2. Choose where it runs
@@ -71,7 +73,7 @@ Catervas makes the copy one time only. What the agent learns or changes after th
 
 ## 4. Give it a model
 
-The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. For Gemini, paste a Gemini API key from Google AI Studio. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
+The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. The box there also says where the agent runs, when that is this computer. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. For Gemini, paste a Gemini API key from Google AI Studio. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
 
 ## 5. Talk to it
 
@@ -92,3 +94,48 @@ Type in the box at the bottom of the chat and press Enter. The agent's replies, 
 ::: warning Only open saved files you trust
 Warning: Open a saved agent file only if you trust it. A saved agent can include connectors that are programs, and the agent runs them when it starts.
 :::
+
+## Let an agent make other agents
+
+An agent can make other agents for you, each for one job, such as a sales researcher or a tester. The new agent is not a subagent. It appears in the sidebar and has its own chat, folder and sign-ins.
+
+1. Open the agent that must make the others.
+2. Press **Customize**, then **Safety**.
+3. Select the box under **Can make agents**.
+4. Restart the agent.
+5. Tell the agent which job the new agent must do.
+
+The agent can choose the program (Claude Code, Codex or Gemini), the role, a ready-made set, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
+
+Catervas then asks you, and the question shows the full role and each connector with its address or command. Nothing is made before you press **Yes**. An agent with **Allow everything** does not ask, except when the new agent also gets **Allow everything**.
+
+These limits always apply:
+
+- The new agent never gets more rights than the agent that makes it.
+- The new agent cannot make agents, unless you switch that on for it yourself.
+- An agent changes only agents that were made this way. It never changes an agent that you made.
+- An agent makes no agent in a run of a job or a loop, or in a thread that another agent handed over.
+- A workspace holds at most 10 agents that were made this way.
+- An agent in a container makes agents that run in a container too.
+
+These steps stay with you:
+
+- Give the new agent a model in its Model center. Catervas never copies a sign-in or a key.
+- Sign in to each service that asks for it.
+- Start its loop on the **Loops** tab. Catervas saves a loop stopped.
+- Delete an agent that you do not need.
+
+Not every program can go without each kind of tool:
+
+| Kind of tool | Claude Code | Codex | Gemini |
+| --- | --- | --- | --- |
+| Commands | Yes | No | Yes |
+| Changes of files | Yes, together with commands | No | Yes, together with commands |
+| Web pages and search | Yes | Yes | No |
+| Subagents | Yes | Yes | No |
+
+::: warning This choice is not a wall
+Caution: Do not use this choice to protect your files from an agent. It keeps the agent to its job, but it does not separate the agent from your files. [Where agents run](/guide/where-agents-run) explains what does.
+:::
+
+To read or change the role, open the new agent, press **Customize**, then **Instructions**. For Claude Code and Gemini the role has its own box, **Role**. For Codex it is the line `developer_instructions` in the settings file.

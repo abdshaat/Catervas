@@ -1,4 +1,4 @@
-import type { LoopRunView, LoopTemplateView, LoopView } from "@catervas/daemon";
+import type { LoopRunView, LoopTemplateView, LoopView, SessionView } from "@catervas/daemon";
 
 /**
  * The words and small sums of the Loops tab, kept apart from the screen so that the tests can cover them. A loop is
@@ -100,6 +100,7 @@ export function workedWords(ms: number): string {
 
 /** How a loop stands, in a few words for its row, and the tone of its label. */
 export function loopStateWords(loop: LoopView): { words: string; tone: "run" | "wait" | "idle" | "fail" | "done" } {
+  if (loop.run?.asks) return { words: "Waiting for you", tone: "wait" };
   if (loop.state === "running") return { words: loop.run?.stopAfterRound ? "Stopping after this round" : "Running", tone: "run" };
   if (loop.state === "waiting") return { words: "Waiting for the agent", tone: "wait" };
   if (loop.state === "asking") return { words: "Waiting for you", tone: "wait" };
@@ -120,6 +121,7 @@ export function loopRunLine(loop: LoopView): string {
         ? `Round ${run.round} could not be done.`
         : `It reached its limit after ${rounds}.`;
     }
+    if (run.asks) return `Round ${run.round} waits for your answer to this step.`;
     return `Round ${run.round}, ${workedWords(run.workedMs)} of work so far. It asks you after round ${run.until.round} or ${workedWords(run.until.workMs)} of work.`;
   }
   const how = run.state === "done" ? "Finished" : run.state === "failed" ? "Failed" : "Stopped";
@@ -211,4 +213,12 @@ export function draftFromTemplate(template: LoopTemplateView, answers: Record<st
 /** Whether every setup question has an answer. */
 export function answered(template: LoopTemplateView, answers: Record<string, string>): boolean {
   return template.questions.every((question) => (answers[question.key] ?? "").trim() !== "");
+}
+
+/** What the box for a new loop says after the agent got the person's words, by how the agent's conversation stands. */
+export function loopWritingWords(name: string, status: SessionView["status"], saved: boolean): { text: string; failed: boolean } {
+  if (saved) return { text: "The loop is saved. It is in the list, stopped.", failed: false };
+  if (status === "waiting") return { text: `${name} waits for your answer before it writes the loop.`, failed: false };
+  if (status === "done") return { text: `${name} finished, but saved no loop. Open the conversation, or describe the loop again.`, failed: true };
+  return { text: `${name} writes the loop now. It appears in the list, stopped, when it is saved.`, failed: false };
 }

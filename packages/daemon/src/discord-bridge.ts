@@ -665,7 +665,7 @@ export class DiscordLink {
       }
       const timer = setTimeout(() => {
         channel.approvalTimers.delete(event.id);
-        this.askApproval(channel, agentId, { id: event.id, tool: event.tool, toolKind: event.toolKind, options: event.options, ...askedInput(event) });
+        this.askApproval(channel, agentId, { id: event.id, tool: event.tool, toolKind: event.toolKind, warnings: event.warnings, options: event.options, ...askedInput(event) });
       }, APPROVAL_DELAY_MS);
     channel.approvalTimers.set(event.id, timer);
   }
@@ -683,7 +683,7 @@ export class DiscordLink {
         channel.approvals.delete(event.id);
         const chosen = asked.options.find((option) => option.id === event.choice);
         await surface.edit(channel.channelId, asked.messageId, {
-          content: `**${shorten(asked.agentName, "…", 200)} asked to use:** ${asked.tool}\n-# ${chosen ? `Answered: ${chosen.label}` : "No longer waiting for an answer."}`,
+          content: `**${shorten(asked.agentName, "…", 200)} asked to:** ${asked.tool}\n-# ${chosen ? `Answered: ${chosen.label}` : "No longer waiting for an answer."}`,
         });
       });
   }
@@ -796,7 +796,7 @@ export class DiscordLink {
   private askApproval(
     channel: Channel,
     agentId: string,
-    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined },
+    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options" | "askedBy"> & { toolKind?: PendingPermission["toolKind"] | undefined },
   ): void {
     this.finishDraft(channel);
     const { id: permissionId, options } = asked;
@@ -810,7 +810,7 @@ export class DiscordLink {
         for (const content of splitMessage(`**${shorten(agentName, "…", 200)} asks for your approval of this step:**\n${before}`)) await surface.send(channel.channelId, { content });
       }
       const messageId = await surface.send(channel.channelId, {
-        content: `**${shorten(agentName, "…", 200)} asks to use:** ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
+        content: `**${asked.askedBy === undefined ? "" : "A subagent of "}${shorten(agentName, "…", 200)} asks to:** ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({
           id: buttonId(agentId, permissionId, index),
           label: option.label.slice(0, 80),
@@ -1010,7 +1010,7 @@ export class DiscordLink {
         this.post(channel, {
           content: "-# The earlier conversation could not be picked up again, so this message begins a new one.",
         });
-        delivery = await send((await this.manager.newSession(agentId)).id);
+        delivery = await send((await this.manager.newSession(agentId, { inPlaceOf: sessionId })).id);
       }
       const note = deliveryNote(delivery, agent.name);
       return [note === null ? null : `-# ${note}`, refusals].filter((line) => line !== null).join("\n") || null;

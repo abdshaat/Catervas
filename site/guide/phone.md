@@ -49,6 +49,7 @@ The code works once, for five minutes. Do not share it.
 
 - Read your threads and see new replies as the agent writes them.
 - Send a message, and stop an agent that works.
+- See the messages that wait until the agent is free, and take one back to change it.
 - Run a command with `/`, and choose the model and the effort of a thread.
 - Answer a question, and approve or refuse an action. The phone shows what the agent wants to do. If the text is too long for the phone, you can refuse there, but you must approve on your computer.
 - Settle a thread, and start or stop an agent.

@@ -4,9 +4,11 @@ description: The tools that Catervas gives an agent in a workspace, grouped by t
 
 # Workspace tools
 
-Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`.
+Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`. An agent that you let make agents gets a third connection, `catervas-agents`.
 
 This page lists the tools, so that a person knows what an agent can do and an agent knows which tool fits a request. Each tool's own description, which the agent reads when it looks the tool up, gives the full details.
+
+Claude Code keeps most tools out of sight until its model looks for them. Catervas marks three tools that Claude Code shows from the start: `search_pages`, `add_request` and `settle_request`. When the workspace has another agent that you can talk to, `hand_to_agent` is the fourth.
 
 ## Which tool for which request
 
@@ -22,6 +24,8 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | A document as a Word or PDF file | `export_page`, which gives the file in the chat |
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
+| A reviewer for pull requests | `list_code_reviews` and `save_code_review` for each repository and target branch |
+| A new agent for one job | `save_agent`, in an agent that the person lets make agents |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
 
 ## catervas-workspace
@@ -36,6 +40,13 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
 | `give_file` | Gives the person a file from the project files, with a download button in the chat. |
+
+### Code review
+
+| Tool | What it does |
+| --- | --- |
+| `list_code_reviews` | Lists the connected repositories, available agents and rules in this workspace. Give a repository to check its branches and GitHub App permissions for local review. |
+| `save_code_review` | Assigns one agent to one repository and target branch. Local review is the default. GitHub Actions opens a pull request for the workflow. |
 
 ### Documents, sheets, whiteboards and design systems
 
@@ -139,7 +150,7 @@ Each conversation is a thread. The agent records each request of the person, and
 | `no_new_request` | Says that the person's newest message asks for nothing new, such as "thanks". |
 | `read_requests` | Reads the thread's requests, their states and results, and whether the thread is settled. |
 | `link_pull_request` | Links a pull request to a request by hand, only when Catervas did not find it by itself. |
-| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. When an agent in a container gives work to an agent on your computer, Catervas asks you first. |
+| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. When an agent in a container gives work to an agent on your computer, Catervas asks you first. Each of the two threads shows a way to the other. |
 
 ### Jobs
 
@@ -162,3 +173,13 @@ The board, its cards, epics and the software factory left Catervas. Their tools 
 | `finish_step` | Reports that a step of a job is finished, with its result. Only in a run of a job. |
 | `save_loop` | Writes or changes a loop on the agent's Loops tab. The person starts it. |
 | `list_loops` | Lists the agent's loops and how each stands. |
+
+## catervas-agents
+
+Only an agent with [Can make agents](/guide/first-agent#let-an-agent-make-other-agents) switched on gets this connection. It is off for each new agent, so it adds no text to the requests of the others.
+
+| Tool | What it does |
+| --- | --- |
+| `read_agents` | Lists the agents of the workspace, with the program, the state and the purpose of each. It reads one agent in full, and it tells which requests still wait for the person. |
+| `find_agent_parts` | Finds the installed programs with their known models, the ready-made sets, and the skills that fit given words. |
+| `save_agent` | Makes an agent for one job, or changes one that was made this way. It sets the role, the ready-made set, the skills, the connectors, a loop, the model, the effort, the kinds of tools that the agent goes without, and the approvals. Catervas asks the person first, except when the calling agent has full access. |

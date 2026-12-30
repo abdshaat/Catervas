@@ -1,5 +1,5 @@
 import { partNames, whiteboardSvg, connectorTool, withoutWorkspaceNote, writesNotion, type StoredEvent } from "@catervas/core";
-import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet, PhoneTakenBack, PhoneWhiteboard } from "@catervas/remote";
 import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
 import type { JobDetail, JobSummary } from "../job-book.js";
 import type { AgentView, GroupView, HarnessView, SessionView, WorkspaceThread } from "../manager.js";
@@ -23,19 +23,25 @@ export function phoneAgent(agent: AgentView): PhoneAgent {
     jobsOnly: agent.jobsOnly,
     retired: agent.retired?.why ?? null,
     canSteer: agent.canSteer === true,
-    pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, input, inputCut, options, askedAt }) => ({
+    ...(agent.restartWaiting && { restartWaiting: agent.restartWaiting }),
+    pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, input, inputCut, warnings, options, askedAt, askedBy }) => ({
       id,
       sessionId,
       tool,
       ...(toolKind !== undefined && { toolKind }),
       ...(input !== undefined && { input }),
       ...(inputCut && { inputCut }),
+      ...(warnings && { warnings }),
       options,
+      ...(askedBy !== undefined && { askedBy }),
       ...(askedAt !== undefined && { askedAt }),
     })),
     chatQuestions: agent.chatQuestions ?? [],
+    waitingMessages: (agent.waitingMessages ?? []).map(({ id, sessionId, text, files, problem, sending }) => ({ id, sessionId, text, files: files.map(shortFile), problem, ...(sending && { sending }) })),
   };
 }
+
+const shortFile = ({ name, bytes }: { name: string; bytes: number }) => ({ name, bytes });
 
 export function phoneGroup(group: GroupView): PhoneGroup {
   return { id: group.id, name: group.name, colour: group.colour, members: group.members };
@@ -177,6 +183,10 @@ export function phoneAnswer(route: string, body: unknown): unknown {
       return (body as SessionView[]).map(phoneSession);
     case "GET /api/groups/:id/threads":
       return { threads: (body as { threads: WorkspaceThread[] }).threads.map(phoneThread) };
+    case "POST /api/agents/:id/sessions/:session/waiting/:message/take-back": {
+      const { text, files } = body as PhoneTakenBack;
+      return { text, files: files.map(shortFile) } satisfies PhoneTakenBack;
+    }
     case "POST /api/agents/:id/sessions":
       return { id: (body as SessionView).id };
     case "GET /api/agents/:id/sessions/:session/history": {

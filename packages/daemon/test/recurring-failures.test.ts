@@ -163,11 +163,11 @@ describe("gh with the repository in the address of its call (16 refusals, and mo
     }
     expect((await gh("api", "-X", "PATCH", "repos/gh-api/billing/pulls/12", "-F", "body=@pr.md")).output).toBe("token=gho_gh-api");
     const refused = await gh("api", "repos/gh-api/docs/pulls");
-    expect(refused.output).toBe("token=");
+    expect(refused.output).toBe("");
     expect(refused.errors).toContain("gh-api/docs is not one of the repositories connected to this workspace");
     // An address with no repository, and the places gh fills in from a checkout, stay without a sign-in here.
-    expect((await gh("api", "user")).output).toBe("token=");
-    expect((await gh("api", "repos/{owner}/{repo}/pulls")).output).toBe("token=");
+    expect((await gh("api", "user")).output).toBe("");
+    expect((await gh("api", "repos/{owner}/{repo}/pulls")).output).toBe("");
   });
 });
 

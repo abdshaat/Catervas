@@ -19,7 +19,8 @@ const event = (body: Record<string, unknown>): void => {
 const start = () => event({ type: "turn.start" });
 const end = () => event({ type: "turn.end", reason: "end_turn" });
 const model = { kind: "thread", option: "model" } as const;
-const changes = () => calls.filter((each) => each.startsWith("PUT") || each.endsWith("/prompt"));
+const changes = () => calls.filter((each) => each.startsWith("PUT") || /\/(prompt|waiting)$/.test(each));
+const mode = { kind: "thread", option: "mode", atOnce: true } as const;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -39,19 +40,32 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("a model or an effort chosen with a command", () => {
+describe("a model or an effort chosen in the chat", () => {
+  it("shows the latest pending choice only in its thread until the reply ends", async () => {
+    start();
+    await store.makeChoice("a", "s", model, "haiku");
+    await store.makeChoice("a", "s", model, "sonnet");
+    expect(store.snapshot().heldChoices).toEqual({ "a s": [{ route: model, value: "sonnet" }] });
+    expect(changes()).toEqual([]);
+    end();
+    await vi.waitFor(() => expect(changes()).toEqual([`PUT ${list}/s/options/model`]));
+    expect(store.snapshot().heldChoices).toEqual({});
+  });
+
   it("changes at once in a thread that is free", async () => {
     expect(await store.makeChoice("a", "s", model, "haiku")).toBe("done");
     expect(changes()).toEqual([`PUT ${list}/s/options/model`]);
   });
 
-  it("waits in a busy thread, and goes before the message that waits after it", async () => {
+  it("waits in a busy thread, and goes with the message that waits after it", async () => {
     start();
     expect(await store.makeChoice("a", "s", model, "haiku")).toBe("held");
     store.wait("a", "s", "next");
-    expect(changes()).toEqual([]);
+    // The service has both now, and gives the model before the message (waitingAtService.test.ts).
+    await vi.waitFor(() => expect(changes()).toEqual([`POST ${list}/s/waiting`]));
+    await vi.waitFor(() => expect(store.snapshot().heldChoices).toEqual({}));
     end();
-    await vi.waitFor(() => expect(changes()).toEqual([`PUT ${list}/s/options/model`, `POST ${list}/s/prompt`]));
+    expect(changes()).toHaveLength(1);
   });
 
   it("keeps only the last of two choices of the same thing", async () => {
@@ -72,16 +86,54 @@ describe("a model or an effort chosen with a command", () => {
     refuse = true;
     start();
     await store.makeChoice("a", "s", model, "haiku");
-    store.wait("a", "s", "next");
     end();
+    await vi.waitFor(() => expect(store.snapshot().problem).toBe("No."));
+    store.wait("a", "s", "next");
     await vi.waitFor(() => expect(changes()).toContain(`POST ${list}/s/prompt`));
+  });
+
+  it("changes the mode of the thread at once, also in a busy one", async () => {
+    start();
+    expect(await store.makeChoice("a", "s", mode, "plan")).toBe("done");
+    expect(changes()).toEqual([`PUT ${list}/s/options/mode`]);
+  });
+});
+
+// A mode decides what an agent does without a question, so a message never goes ahead of the mode chosen for it.
+describe("a mode chosen before the thread is open", () => {
+  const answers = (other: (url: string, init: RequestInit) => Response | null) => {
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => other(url, init) ?? plain(url, init));
+  };
+  beforeEach(() => answers((url, init) => (init.method === "POST" && url === list ? (calls.push(`${init.method} ${url}`), Response.json({ ...thread, id: "new" })) : null)));
+
+  it("goes to the next thread before its first message, and never to the agent", async () => {
+    expect(await store.makeChoice("a", null, mode, "plan")).toBe("next");
+    expect(store.snapshot().nextMode).toEqual({ a: "plan" });
+    expect(calls).toEqual([]);
+    await store.promptFromHome("a", "Look at the menu");
+    await vi.waitFor(() => expect(changes().at(-1)).toBe(`POST ${list}/new/prompt`));
+    expect(changes()).toEqual([`PUT ${list}/new/options/mode`, `POST ${list}/new/prompt`]);
+    expect(store.snapshot().nextMode).toEqual({});
+  });
+
+  it("holds the message back when the thread did not take it", async () => {
+    refuse = true;
+    await store.makeChoice("a", null, mode, "plan");
+    await store.promptFromHome("a", "Look at the menu");
+    await vi.waitFor(() => expect(changes()).toEqual([`PUT ${list}/new/options/mode`]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(changes().some((each) => each.endsWith("/prompt"))).toBe(false);
     expect(store.snapshot().problem).toBe("No.");
   });
 
-  it("changes the mode of the agent at once, also in a busy thread", async () => {
-    start();
-    expect(await store.makeChoice("a", "s", { kind: "agent", option: "mode" }, "plan")).toBe("done");
-    expect(changes()).toEqual(["PUT /api/agents/a/options/mode"]);
+  it("goes along when a message opens a new thread in the place of one that cannot be picked up", async () => {
+    const bodies: string[] = [];
+    answers((url, init) => (init.method === "POST" && url === list ? (bodies.push(String(init.body)), Response.json({ ...thread, id: "new" })) : null));
+    Object.assign(store.snapshot(), { sessions: { a: [{ ...thread, live: false, resumable: false }] } });
+    await store.send("a", "Go on", "s");
+    await vi.waitFor(() => expect(changes().at(-1)).toBe(`POST ${list}/new/prompt`));
+    expect(bodies).toEqual([JSON.stringify({ inPlaceOf: "s" })]);
   });
 });
 

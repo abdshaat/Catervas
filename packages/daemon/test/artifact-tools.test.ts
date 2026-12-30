@@ -452,3 +452,28 @@ describe("what Catervas does around the artifact tools", () => {
     expect(catervasToolSentence("create_artifact", { kind: "document", name: "Plan" })).toBeNull();
   });
 });
+
+describe("a document whose text begins with its own name", () => {
+  it("leaves that heading out of a new and of a rewritten document, because the name stands above the text", async () => {
+    const { call } = await workspace();
+    const made = await call("create_artifact", { kind: "document", name: "Launch plan", markdown: "# 🚀 Launch plan\n\nWe launch in May." });
+    expect((await call("read_artifact", { artifact: made.id })).markdown).toBe("We launch in May.");
+    await call("rewrite_artifact", { artifact: made.id, markdown: "# Launch plan\n\nWe launch in June." });
+    expect((await call("read_artifact", { artifact: made.id })).markdown).toBe("We launch in June.");
+  });
+
+  it("keeps every other heading, and the one of a document that already has it", async () => {
+    const { call, group, store } = await workspace();
+    const made = await call("create_artifact", { kind: "document", name: "Prices", markdown: "# Prices of bread\n\n## Prices\n\nFour." });
+    expect((await call("read_artifact", { artifact: made.id })).markdown).toBe("# Prices of bread\n\n## Prices\n\nFour.");
+    fixture(store, group.id);
+    await call("rewrite_artifact", { artifact: "Old notes", markdown: "# Old notes\n\nThe oven runs cold." });
+    expect((await call("read_artifact", { artifact: "Old notes" })).markdown).toBe("# Old notes\n\nThe oven runs cold.");
+  });
+
+  it("does not show agents that heading in its examples", () => {
+    for (const name of ["create_artifact", "rewrite_artifact"]) {
+      expect(ARTIFACT_TOOLS.find((tool) => tool.name === name)!.description).not.toContain("# Launch plan");
+    }
+  });
+});

@@ -16,7 +16,7 @@ import {
   tooManySentence,
   type AttachmentGroup,
 } from "@catervas/core";
-import { UnsafePlace, inAgentFolder } from "@catervas/core/agent-files";
+import { UnsafePlace, agentPlace, inAgentFolder, listAgentFolder, writeAgentFile } from "@catervas/core/agent-files";
 import { CatervasError } from "./errors.js";
 
 /** Where in an agent's project folder the files a person attaches are kept. */
@@ -58,6 +58,31 @@ export class FolderAttachments implements AttachmentDrop {
   }
 }
 
+/** The folder of one attached file, as `saveAttachments` names it. */
+const ONE_ATTACHMENT = /^[0-9a-f]{8}$/;
+
+/**
+ * Keep an attached file out of git: a contract or a list of customers must not reach GitHub because the agent added
+ * all files to a commit (29 December 2026). The mark sits in the file's own folder, which Catervas made, so the
+ * project's `.gitignore` stays as it is, and so does a folder "attachments" that the project itself has.
+ */
+function keepOutOfGit(workspace: string, folder: string): void {
+  writeAgentFile(workspace, path.join(ATTACHMENTS_FOLDER, folder, ".gitignore"), "# Catervas keeps attached files out of git.\n*\n");
+}
+
+/** Do the same for the files that a person attached before Catervas did so by itself. A file that git already holds stays there. */
+export function keepAttachmentsOutOfGit(workspace: string): void {
+  try {
+    for (const entry of listAgentFolder(workspace, ATTACHMENTS_FOLDER)) {
+      if (!entry.isDirectory() || !ONE_ATTACHMENT.test(entry.name)) continue;
+      if (!agentPlace(workspace, path.join(ATTACHMENTS_FOLDER, entry.name, ".gitignore"))) keepOutOfGit(workspace, entry.name);
+    }
+  } catch (error) {
+    // The agent starts all the same: its attachments folder can lead elsewhere, or the disk can be full.
+    console.error(`Could not keep the attached files in ${workspace} out of git: ${(error as Error).message}`);
+  }
+}
+
 /**
  * Copy each file into a folder of its own inside the agent's project folder. Each was checked when it was
  * uploaded, and has waited outside every agent's folder since. The name a person's computer gave is never used as
@@ -72,6 +97,7 @@ export async function saveAttachments(workspace: string, files: AttachmentFile[]
     const folder = randomBytes(4).toString("hex");
     const name = safeAttachmentName(file.name);
     try {
+      keepOutOfGit(workspace, folder);
       await inAgentFolder(workspace, path.join(ATTACHMENTS_FOLDER, folder), (at) => fs.promises.copyFile(file.path, at(name), fs.constants.COPYFILE_EXCL));
     } catch (error) {
       if (error instanceof UnsafePlace) throw new CatervasError(400, "The agent's attachments folder leads outside its project folder, so nothing was saved.");
@@ -113,6 +139,7 @@ export function attachmentNote(saved: SavedAttachment[], projectFolder: string, 
           "If you cannot play a video, use ffprobe and ffmpeg to learn its length and save still pictures from it, then look at those. If ffmpeg is missing, tell the person, and install it only if they agree. Still pictures hold no sound, so say so when the answer needs what is said in the video.",
         ]
       : []),
+    `Git ignores ${one ? "this file" : "these files"} where ${one ? "it is" : "they are"}. If the project needs ${one ? "it" : "one"}, such as a picture for a page, copy it to a place of its own in the project.`,
     canGive
       ? "If you change a file, save the result under a new name beside it and give it to the person with give_file. Never overwrite the file the person sent."
       : "If you change a file, save the result under a new name beside it and say in your reply where it is. Never overwrite the file the person sent.",
@@ -190,8 +217,8 @@ async function openingOf(file: string, name: string, bytes: number): Promise<Uin
  * Files a person uploaded while writing a message, waiting for the message that names them. The chat uploads
  * each file on its own, as raw bytes, as soon as it is attached, and the message then names the ids it got back,
  * so that no one request carries more than one file. Each file is checked when it arrives, so a refusal is shown
- * at once. A file is kept here, outside every agent's folder, until its message is sent; one that no message
- * used is removed after a day. What is kept survives a restart of Catervas.
+ * at once. A file is kept here, outside every agent's folder, until its message is sent, also when that
+ * message waits for a busy agent; one that no message used is removed after a day. What is kept survives a restart of Catervas.
  */
 export class Uploads {
   private timer: NodeJS.Timeout | null = null;
@@ -201,6 +228,8 @@ export class Uploads {
   constructor(
     private readonly folder: string,
     private readonly now: () => number = Date.now,
+    /** The files that wait with a message for a busy agent, however long that takes. */
+    private readonly waiting: () => ReadonlySet<string> = () => new Set(),
   ) {}
 
   /**
@@ -321,7 +350,15 @@ export class Uploads {
     for (const id of ids) if (UPLOAD_ID.test(id)) this.remove(id);
   }
 
-  /** Remove every upload older than a day, and any half-written one left behind. */
+  /** Give files that a person took back with their message a new day to wait. */
+  renew(ids: readonly string[]): void {
+    for (const id of ids) {
+      const record = UPLOAD_ID.test(id) ? this.record(id) : null;
+      if (record) fs.writeFileSync(path.join(this.folder, `${id}.json`), JSON.stringify({ ...record, createdAt: this.now() }), { mode: 0o600 });
+    }
+  }
+
+  /** Remove every upload older than a day, unless a message waits with it, and any half-written one left behind. */
   sweep(): void {
     let names: string[];
     try {
@@ -330,9 +367,10 @@ export class Uploads {
       return;
     }
     const oldest = this.now() - UPLOAD_LIFETIME_MS;
+    const waiting = this.waiting();
     for (const name of names) {
       const id = name.replace(/\.json$/, "");
-      if (!UPLOAD_ID.test(id)) continue;
+      if (!UPLOAD_ID.test(id) || waiting.has(id)) continue;
       const record = this.record(id);
       if (record ? record.createdAt < oldest : this.modifiedBefore(path.join(this.folder, name), oldest)) {
         this.parted.delete(id);

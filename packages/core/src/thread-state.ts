@@ -10,7 +10,8 @@
  * - "open": the agent works on it, or has not finished it.
  * - "merge": a request that changes code, finished by the agent, whose pull request is not merged yet.
  * - "settled": finished, with a result. A request that changes code is settled only by the merge of its pull requests.
- * - "closed": the person said that they no longer want it.
+ * - "closed": nobody wants it any more. The person closed it, or the agent did, which must only follow the person's words
+ *   (`closedByAgent`).
  */
 export type RequestState = "open" | "merge" | "settled" | "closed";
 
@@ -29,6 +30,11 @@ export interface LinkedPullRequest {
   checkedAt: number;
   /** The failed checks already counted as faults, each as "<commit>:<check name>", so that each counts once. */
   failedChecks?: string[];
+  /**
+   * Catervas cannot read it on GitHub, so `state` is only what was last known, and nobody learns of its merge or its
+   * close. Worked out each time somebody looks, and never kept.
+   */
+  unseen?: true;
 }
 
 export interface ThreadRequest {
@@ -85,7 +91,11 @@ export interface ThreadFacts {
   /** The person settled the thread by hand from Waiting on you, and sent no message after it. */
   settledByPerson?: boolean;
   /** Pull requests that the thread opened, that no request holds, and that GitHub says are not merged or closed yet. */
-  waitingPullRequests?: readonly { number: number }[];
+  waitingPullRequests?: readonly { number: number; unseen?: true }[];
+  /** The person wants to settle a thread by hand while Catervas cannot see its pull request (QuestionSettings). */
+  waitForUnseen?: boolean;
+  /** The branch that the agent pushed last, while it has no pull request. */
+  pushedBranch?: string | null;
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */
@@ -95,9 +105,34 @@ export function closedWithoutMerge(request: ThreadRequest): LinkedPullRequest | 
   return request.pullRequests[request.pullRequests.length - 1] ?? null;
 }
 
+/** The first line of the result of a request that the agent closed. The person did not press Close, so no screen says that they did. */
+export const CLOSED_BY_AGENT = "Closed by the agent.";
+
+/** Whether the agent closed the request, and not the person. */
+export function closedByAgent(request: Pick<ThreadRequest, "state" | "result">): boolean {
+  return request.state === "closed" && request.result?.split("\n")[0] === CLOSED_BY_AGENT;
+}
+
+/** Who closed a request, in words. */
+export const closedWords = (request: Pick<ThreadRequest, "state" | "result">): string => (closedByAgent(request) ? "Closed by the agent" : "Closed by you");
+
 /** Whether a request still counts against its thread. */
 export function requestIsOpen(request: ThreadRequest): boolean {
   return request.state === "open" || request.state === "merge";
+}
+
+const isOpenPull = (pull: LinkedPullRequest): boolean => pull.state === "open" || pull.state === "draft";
+
+/** Whether a request waits only for pull requests that Catervas cannot see, so that no news of a merge can come. */
+export function cannotSeeMerge(request: Pick<ThreadRequest, "state"> & Partial<Pick<ThreadRequest, "pullRequests">>): boolean {
+  const waits = request.state === "merge" ? (request.pullRequests ?? []).filter(isOpenPull) : [];
+  return waits.length > 0 && waits.every((pull) => pull.unseen);
+}
+
+/** "PR 2", "PR 2 and PR 3" or "PR 2, PR 3 and PR 5". */
+export function pullRequestNames(pulls: readonly { number: number }[]): string {
+  const names = pulls.map((pull) => `PR ${pull.number}`);
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /** The words for work that did not end well, as an idle thread's detail says them. */
@@ -134,21 +169,37 @@ export function threadState(facts: ThreadFacts): ThreadState {
     ...((facts.stalled || facts.lastEnd === "error" || facts.lastEnd === "limit") && { failed: true as const }),
   });
   if (facts.requests.length === 0 && facts.beforeThreads && !facts.unhandledMessage) return { settled: true };
-  if (facts.requests.length === 0) return idle(trouble ?? "No request yet.");
-  if (facts.unhandledMessage) return idle(trouble ?? "A message has no request yet.");
+  // No news of the merge of an unseen pull request can come. The thread waits for it only if the person wants to settle
+  // it by hand. If Catervas can read the pull request again later, the thread waits for its merge again.
+  const waitsFor = (pull: { unseen?: true }): boolean => !pull.unseen || facts.waitForUnseen === true;
+  // A thread can open a pull request that no request holds: after the merge of an earlier one settled its request, or
+  // when the agent recorded no request at all. Requests that the person closed leave nothing to wait for. After a close
+  // by the agent the thread still waits, because only GitHub says that a pull request is done with (29 December 2026).
+  const later = facts.requests.length === 0 || facts.requests.some((request) => request.state !== "closed" || closedByAgent(request)) ? (facts.waitingPullRequests ?? []).filter(waitsFor) : [];
+  const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => isOpenPull(pull) && waitsFor(pull));
+  // Several requests can hold the same pull request, which has one merge.
+  const waits = [...new Map(linked.map((pull) => [pull.url.toLowerCase(), pull])).values(), ...later];
+  const names = waits.filter((pull) => !pull.unseen).map((pull) => `PR ${pull.number}`);
+  // One that Catervas cannot see is not waited for: the news of its merge would never come, and only the person knows it.
+  const unseen = waits.filter((pull) => pull.unseen);
+  const cannotSee = unseen.length > 0 ? `Catervas cannot see ${pullRequestNames(unseen)}. Settle the thread when ${unseen.length === 1 ? "it is" : "they are"} merged or closed.` : null;
+  const merges = later.length > 0 || facts.requests.some((request) => request.state === "merge" && (facts.waitForUnseen === true || !cannotSeeMerge(request)));
   const open = facts.requests.filter((request) => request.state === "open");
-  if (open.length > 0) {
+  const unopened = facts.pushedBranch ? `Branch ${facts.pushedBranch} has no pull request yet.` : null;
+  if (open.length > 0 && !facts.unhandledMessage) {
     const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
-    return idle(trouble ?? (pushedOnly ? "No pull request found yet." : null));
+    const beside = [names.length > 0 ? `${names.join(", ")} ${names.length === 1 ? "waits for its" : "wait for their"} merge.` : null, cannotSee].filter((each) => each !== null).join(" ");
+    return idle(trouble ?? (beside || null) ?? (pushedOnly ? (unopened ?? "No pull request found yet.") : null));
   }
-  // A thread can open a pull request after the merge of an earlier one settled its request. The work is then not done.
-  // Requests that the person closed leave nothing to wait for.
-  const later = facts.requests.some((request) => request.state !== "closed") ? (facts.waitingPullRequests ?? []) : [];
-  if (later.length > 0 || facts.requests.some((request) => request.state === "merge")) {
-    const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => pull.state !== "merged");
-    const names = [...linked, ...later].map((pull) => `PR ${pull.number}`).join(", ");
-    return { settled: false, reason: "merge", detail: names === "" ? null : `Waiting for the merge of ${names}.` };
+  // A message with no request yet does not hide the pull request, which waits for the person all the same.
+  const unrecorded = facts.unhandledMessage ? "A message has no request yet." : null;
+  if (merges && !(unrecorded && (trouble || open.length > 0))) {
+    const words = [names.length > 0 ? `Waiting for the merge of ${names.join(", ")}.` : null, cannotSee, unrecorded].filter((each) => each !== null).join(" ");
+    if (names.length === 0 && cannotSee) return idle(trouble ?? words);
+    return { settled: false, reason: "merge", detail: words === "" ? null : words };
   }
+  if (facts.requests.length === 0) return idle(trouble ?? ["No request yet.", unopened].filter(Boolean).join(" "));
+  if (unrecorded) return idle(trouble ?? unrecorded);
   return { settled: true };
 }
 

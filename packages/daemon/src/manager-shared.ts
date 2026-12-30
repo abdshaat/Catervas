@@ -3,8 +3,10 @@ import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod,
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
+import type { ProjectRepository } from "./project-repository.js";
 import type { RemoteCommands, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
+import type { WaitingMessageView } from "./waiting-messages.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
@@ -67,21 +69,32 @@ export interface PendingPermission {
   input?: string;
   /** Set when `input` is only the start of it: nobody can say yes to a part. */
   inputCut?: true;
+  /** What the person must know before they allow it, in plain sentences, when Catervas knows of a danger. */
+  warnings?: string[];
   options: PermissionOption[];
+  /** The call that started the subagent that asks, when a subagent asks and not the agent itself. */
+  askedBy?: string;
   /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";
+  /** Set while Catervas answers it itself, which takes a moment: the person is not asked. */
+  auto?: true;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */
   askedAt?: number;
 }
 
 const INPUT_LIMIT = 4_000;
 /** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
-export function askedInput(event: { input?: unknown; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
-  if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
+export function askedInput(event: { input?: unknown; inWords?: string | undefined; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
+  if (event.toolKind === "switch_mode") return {};
+  if (event.inWords !== undefined) return shown(event.inWords);
+  if (event.input === undefined || event.input === null) return {};
   const outside = (event.input as Record<string, unknown>)[OUTSIDE] === true;
   // First, so that it is still there when the end of a long command is cut.
   const input = outside ? { [OUTSIDE]: true, ...(event.input as object) } : event.input;
-  const text = withMarksShown(typeof input === "string" ? input : JSON.stringify(input, null, 2));
+  return shown(typeof input === "string" ? input : JSON.stringify(input, null, 2));
+}
+function shown(input: string): Pick<PendingPermission, "input" | "inputCut"> {
+  const text = withMarksShown(input);
   return text.length > INPUT_LIMIT ? { input: text.slice(0, INPUT_LIMIT), inputCut: true } : { input: text };
 }
 
@@ -109,6 +122,10 @@ export interface AgentView {
   autostart: boolean;
   /** Whether it only runs jobs, with no chat of its own but the conversation of a run that is going. */
   jobsOnly: boolean;
+  /** Set where the person let it make and set up other agents of its workspace. */
+  makesAgents?: true;
+  /** Set for an agent that another agent made: which one, when and what for. */
+  made?: { by: string; at: number; purpose: string };
   /** The group this agent is in, if any. */
   group: { id: string; name: string } | null;
   /** Set where the agent can use the connectors of the person's own Claude account: its tab Claude Connectors. */
@@ -127,6 +144,8 @@ export interface AgentView {
   githubInherited: boolean;
   /** The repositories in its workspace. */
   repositories: string[];
+  /** Set while its project folder is empty and the person chose repositories for its workspace: the chat says what comes. */
+  projectRepository?: ProjectRepository;
   /** The folder on this machine where the files it works on are kept. */
   workspacePath: string;
   /**
@@ -152,6 +171,11 @@ export interface AgentView {
    */
   setup?: SignInMethod[];
   state: AgentState;
+  /**
+   * A change that the running agent takes only at its next start. `itself` says that Catervas starts it again by
+   * itself, once its work has ended.
+   */
+  restartWaiting?: { itself: boolean };
   activity: AgentActivity;
   /** True when the agent is "busy" only because a conversation waits on a result, and no reply is being written. */
   waitingForResult: boolean;
@@ -159,6 +183,8 @@ export interface AgentView {
   pendingPermissions: PendingPermission[];
   /** The questions it asked inside its chats that wait for the person. Absent where Catervas offers no questions in the chat. */
   chatQuestions?: OpenChatQuestion[];
+  /** What people wrote while the agent worked, oldest first, which goes when it is free. A daemon from before December 2026 has none. */
+  waitingMessages?: WaitingMessageView[];
   createdAt: number;
   updatedAt: number;
 }
@@ -175,6 +201,8 @@ export interface HarnessFileView {
   form?: FormField[];
   /** The file's text. Empty when there is no file yet; null when it cannot be shown here. */
   content: string | null;
+  /** The part of the text that Catervas put there when it made the agent, as long as nobody changed it. */
+  builtIn?: string;
   /** Why it cannot be shown or changed here, when it cannot. */
   problem: string | null;
 }
@@ -204,6 +232,15 @@ export interface HarnessView {
   update?: string;
 }
 
+/** A pull request that an agent opened from a conversation, as Catervas last knew it. */
+export interface SessionPullRequest {
+  url: string;
+  number: number;
+  state: PullRequestState;
+  /** Catervas cannot read it on GitHub, so that "open" is only what was last known. */
+  unseen?: true;
+}
+
 export interface SessionView {
   id: string;
   title: string | null;
@@ -228,13 +265,17 @@ export interface SessionView {
   /** True once the agent has pushed commits from it to a repository elsewhere. */
   pushed: boolean;
   /** The newest pull request the agent opened from it, if it opened one. */
-  pullRequest: { url: string; number: number; state: PullRequestState } | null;
+  pullRequest: SessionPullRequest | null;
   /** Every pull request the agent opened from it, oldest first. Left out when there are fewer than two. */
-  pullRequests?: { url: string; number: number; state: PullRequestState }[];
+  pullRequests?: SessionPullRequest[];
+  /** The branch the agent pushed last, while it has no pull request, with the page on GitHub that opens one. */
+  branch?: { name: string; url: string };
   /** The job whose run opened this conversation, or null for one the person opened. */
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
   fromCatervas: boolean;
+  /** What the agent writes in it from the person's words, a job or a loop, until that is made. Left out in any other. */
+  making?: "job" | "loop";
   /**
    * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model". Left
    * out when the thread follows the agent's own choices.
@@ -274,11 +315,6 @@ export interface Live {
   ackPending: boolean;
   /** The commands the harness last said it understands. */
   commands: SlashCommand[];
-  /**
-   * Options the harness changed by itself in this run, such as its mode after a
-   * plan was approved, where they now differ from the agent's own choice.
-   */
-  changedByHarness: Map<string, string>;
   /** The harness's options as each open thread last reported them, by Catervas's id for the thread. */
   threadOptions: Map<string, HarnessOption[]>;
   /** Follows the tool calls, for those that push or open a pull request. */

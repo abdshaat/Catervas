@@ -2,7 +2,7 @@ import { ChevronRight, PanelLeftClose, Search, SquarePen } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import { chooseHistory } from "./conversationSidebarChoice";
-import { conversationGroups, foldRounds, roundOf } from "./conversationMenu";
+import { conversationGroups, foldRounds, listedSessions, roundOf } from "./conversationMenu";
 import { newChatWith } from "./Menu";
 import { ConversationSideRow } from "./Sidebar";
 import { MessageHitList, useMessageHits } from "./messageSearch";
@@ -21,15 +21,16 @@ import { FIELD, Seal } from "./ui";
  * of one run of a loop take one row here, with the earlier rounds folded under it; a search looks through all of them.
  */
 export function ConversationSidebar({ agent, onShown, className = "" }: { agent: AgentView; onShown: () => void; className?: string }) {
-  const { sessions, selectedSession, agentTab } = useCatervas();
+  const { sessions, selectedSession, agentTab, waiting } = useCatervas();
   const [query, setQuery] = useState("");
   const [showOlder, setShowOlder] = useState(false);
-  const all: SessionView[] = sessions[agent.id] ?? [];
+  const current = selectedSession[agent.id] ?? null;
+  const every = sessions[agent.id];
+  const all = useMemo(() => listedSessions(agent.id, every ?? [], current, waiting), [agent.id, every, current, waiting]);
   const folded = useMemo(() => (query.trim() === "" ? foldRounds(all) : { shown: all, earlier: new Map<string, SessionView[]>() }), [all, query]);
   const groups = useMemo(() => conversationGroups(folded.shown, query, new Date(), showOlder), [folded, query, showOlder]);
   /** The runs whose earlier rounds the person opened or closed, by the run's id. */
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
-  const current = selectedSession[agent.id] ?? null;
   const inside = useMessageHits({ agentId: agent.id }, query);
   const line = (session: SessionView, label?: string) => (
     <ConversationSideRow

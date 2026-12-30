@@ -4,7 +4,7 @@
  * that it can be tested without a browser.
  */
 import { nextWake } from "@catervas/core";
-import type { JobRunBrief, JobSummary } from "@catervas/daemon";
+import type { AgentView, JobRunBrief, JobSummary, SessionView } from "@catervas/daemon";
 
 /** How many bars a job row shows. The daemon sends at most as many runs (RECENT_RUNS). */
 export const BARS = 10;
@@ -25,6 +25,15 @@ export interface ScheduleGroups {
 /** The newest of a job's last runs, or null when it never ran. */
 export function newestRun(job: JobSummary): JobRunBrief | null {
   return job.recentRuns.at(-1) ?? null;
+}
+
+/** The question that a job's run asks now, with the agent that asks it, or null when it is not there. */
+export function questionOf<Agent extends Pick<AgentView, "id" | "pendingPermissions">>(job: JobSummary, agents: readonly Agent[]): { agent: Agent; question: Agent["pendingPermissions"][number] } | null {
+  // Each agent's program numbers its own questions, so the number alone can name a question of another agent.
+  const agentId = newestRun(job)?.agentId ?? job.agent?.id;
+  const agent = agents.find((each) => each.id === agentId);
+  const question = agent?.pendingPermissions.find((each) => each.id === job.questionId);
+  return agent && question ? { agent, question } : null;
 }
 
 /** What a switched-on job needs from the person. A switched-off job needs nothing: it waits in Switched off. */
@@ -71,7 +80,8 @@ export const BAR_WORDS: Record<Bar, string> = {
 
 export function barOf(run: JobRunBrief): Bar {
   if (run.state === "done") return "done";
-  if (run.state === "asking") return "asks";
+  // Also while the run goes on but its agent waits for the person's Yes to a step of the work.
+  if (run.state === "asking" || run.result === "waiting-for-you") return "asks";
   if (run.state === "running" || run.state === "waiting") return "running";
   if (run.state === "missed" || run.state === "skipped") return "missed";
   if (run.state === "stopped") return "stopped";
@@ -199,4 +209,34 @@ export function runStats(runs: { result: string; state?: string; durationMs: num
   const lengths = done.map((run) => run.durationMs).filter((ms): ms is number => ms !== null).sort((a, b) => a - b);
   const usualMs = lengths.length === 0 ? null : lengths[Math.floor((lengths.length - 1) / 2)]!;
   return { done: done.length, counted: counted.length, usualMs };
+}
+
+/** Where a run stands or ended, under its result: the step it is at. Null for a run that is done, or that reached no step. */
+export function runStepWords(run: Pick<JobRunBrief, "result" | "atStep">): string | null {
+  if (!run.atStep || run.result === "done") return null;
+  const step = `step ${run.atStep.number}: ${run.atStep.label}`;
+  if (run.result === "running") return `Now at ${step}`;
+  if (run.result === "waiting-for-you") return `Waits for you at ${step}`;
+  return `Ended at ${step}`;
+}
+
+/** How many of the finished runs ended well, such as "3 of 4". Null while no run has finished. */
+export function finishedWords(stats: { done: number; counted: number }): string | null {
+  return stats.counted === 0 ? null : `${stats.done} of ${stats.counted}`;
+}
+
+/** A conversation in which an agent writes a job or a loop that is not made yet. */
+export interface InMaking {
+  agentId: string;
+  agentName: string;
+  sessionId: string;
+  status: SessionView["status"];
+}
+
+/** The conversations in which these agents write a job, or a loop, that is not made yet, the newest first. */
+export function makingOf(kind: "job" | "loop", agents: readonly Pick<AgentView, "id" | "name">[], sessions: Record<string, SessionView[] | undefined>): InMaking[] {
+  return agents
+    .flatMap((agent) => (sessions[agent.id] ?? []).filter((session) => session.making === kind).map((session) => ({ agent, session })))
+    .sort((a, b) => b.session.createdAt - a.session.createdAt)
+    .map(({ agent, session }) => ({ agentId: agent.id, agentName: agent.name, sessionId: session.id, status: session.status }));
 }

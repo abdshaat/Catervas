@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { Answers } from "./Answers";
 import { AskedStep } from "./AskedStep";
 import { store as dashboard, useCatervas } from "./store";
 import { isJobQuestion } from "./jobAnswers";
@@ -8,9 +9,9 @@ import { useLooked } from "./notices";
 import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
 import { NoticesOffer } from "./NoticesSettings";
-import { approvalsNewestFirst, drawnInThreads, needsPerson, questionsLeftOver, threadKey, unsettledGroups, type ReasonGroup } from "./threadsLogic";
+import { approvalsNewestFirst, drawnInThreads, needsPerson, questionsLeftOver, threadKey, unsettledGroups, waitingLine, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
-import { Button, ConfirmButton, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
+import { Button, ConfirmButton, EmptyNote, PageHeader, Seal } from "./ui";
 
 /**
  * Open the conversation that holds a question, and bring the question into
@@ -83,7 +84,7 @@ export function WaitingOnYou({
       {/* One centred column, as the design system draws Waiting on you (16 December 2026). */}
       <div className="mx-auto w-full max-w-[820px] px-4 pt-4 pb-6 md:px-6">
         <p className="mb-4 text-[13px] text-ink-3">
-          {count === 0 ? "Nothing is waiting for you." : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`}
+          {waitingLine(count, groups.find((group) => group.reason === "merge")?.threads.length ?? 0)}
         </p>
         <NoticesOffer />
         {kinds.length > 1 && (
@@ -253,27 +254,17 @@ export function WaitingOnYou({
           </div>
         ) : (
         <div className="min-w-0 flex-1">
-          <AskedStep permission={permission} className="max-h-96">
-            <button
-              className="font-medium underline-offset-2 hover:underline"
-              onClick={() => onOpen(agent.id)}
-            >
-              {agent.name}
-            </button>{" "}
-            wants to <span className="font-mono text-[12px]">{permission.tool}</span>
-          </AskedStep>
+          <AskedStep
+            permission={permission}
+            className="max-h-96"
+            who={
+              <button className="font-medium underline-offset-2 hover:underline" onClick={() => onOpen(agent.id)}>
+                {agent.name}
+              </button>
+            }
+          />
           <div className="mt-2 flex flex-wrap gap-2">
-            {orderedAnswers(permission.options).map(({ option, variant }) => (
-              <Button
-                key={option.id}
-                variant={variant}
-                className="max-w-full min-w-0"
-                title={option.label}
-                onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
-              >
-                <span className="truncate">{option.label}</span>
-              </Button>
-            ))}
+            <Answers agent={agent} permission={permission} />
             <Button variant="quiet" className="ml-auto" onClick={() => openQuestion(agent, permission, onOpen)}>
               Open the conversation
             </Button>
@@ -288,7 +279,7 @@ export function WaitingOnYou({
 /** A short line under each group of threads, saying what the person can do. */
 const REASON_HINTS: Record<ReasonGroup["reason"], string> = {
   "needs-you": "An agent waits for your answer or your decision, a restart stopped its work, or a reply ended with a problem.",
-  idle: "Nothing goes on here and nothing needs you. Open a thread to go on, or settle it.",
+  idle: "Nothing goes on here. Open a thread to go on, or settle it when you are done with it.",
   merge: "The work is done. It waits for its pull request to be merged.",
   working: "An agent works on these now.",
 };

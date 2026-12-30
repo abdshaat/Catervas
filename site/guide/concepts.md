@@ -18,7 +18,7 @@ Each workspace has a colour of its own. The colour shows on the workspace's tile
 
 An **agent** is one AI helper that works for you. An agent is an agent program with everything that belongs to it. That is its settings, sign-ins, connectors, skills, conversations and the project files it works on. Two agents are always separate, also when they use the same agent program.
 
-A workspace can have several agents that you talk to, and agents that only run its jobs. Read more in [Your first agent](/guide/first-agent).
+A workspace can have several agents that you talk to, and agents that only run its jobs. An agent can also [make other agents](/guide/first-agent#let-an-agent-make-other-agents) for one job each, when you allow it. Read more in [Your first agent](/guide/first-agent).
 
 ### Agent program
 

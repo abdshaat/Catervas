@@ -1,11 +1,10 @@
-import { memo, type ReactNode } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import { memo, useEffect, useState, type ReactNode } from "react";
+import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { listNumbers, parseBlocks, type Block, type Inline } from "../../packages/web/src/markdownLogic";
+import { codeParts, columnLetters, isCommands, languageName } from "../../packages/web/src/phoneText";
 import { Icon } from "./drawings";
 import { FONT, useColours } from "./theme";
-
-/** The words of a line without their marks, such as for the width of a column. */
-const plain = (content: Inline[]): string => content.map((part) => ("text" in part ? part.text : plain(part.children))).join("");
 
 function Parts({ content, size, bold }: { content: Inline[]; size: number; bold?: boolean | undefined }): ReactNode {
   const colours = useColours();
@@ -44,10 +43,10 @@ function Parts({ content, size, bold }: { content: Inline[]; size: number; bold?
   });
 }
 
-function Line({ content, size = 16, bold, quiet }: { content: Inline[]; size?: number; bold?: boolean; quiet?: boolean }) {
+function Line({ content, size = 16, bold, quiet, align }: { content: Inline[]; size?: number; bold?: boolean; quiet?: boolean; align?: "left" | "center" | "right" | undefined }) {
   const colours = useColours();
   return (
-    <Text selectable style={{ color: quiet ? colours.ink2 : colours.ink, fontSize: size, lineHeight: Math.round(size * (size > 18 ? 1.3 : 1.5)), fontFamily: bold ? FONT.bold : FONT.text }}>
+    <Text selectable style={{ color: quiet ? colours.ink2 : colours.ink, fontSize: size, lineHeight: Math.round(size * (size > 18 ? 1.3 : 1.5)), fontFamily: bold ? FONT.bold : FONT.text, textAlign: align }}>
       <Parts content={content} size={size} bold={bold} />
     </Text>
   );
@@ -111,33 +110,64 @@ function Part({ block, first }: { block: Block; first: boolean }) {
       );
     }
     case "code":
-      return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: colours.sunken, borderRadius: 12, borderCurve: "continuous", flexGrow: 0 }} contentContainerStyle={{ padding: 13 }}>
-          <Text selectable style={{ color: colours.ink, fontFamily: FONT.mono, fontSize: 13, lineHeight: 20 }}>
-            {block.text}
-          </Text>
-        </ScrollView>
-      );
+      return <Code text={block.text} language={block.language} />;
     case "table":
-      return <Table rows={[block.header, ...block.rows]} />;
+      return <Table block={block} />;
     case "rule":
       return <View style={{ height: 1, marginVertical: 4, backgroundColor: colours.line }} />;
   }
 }
 
-/** A table keeps its columns, and moves sideways where it is wider than the phone. */
-function Table({ rows }: { rows: Inline[][][] }) {
+/** A block of code with its language and a button that copies it. Commands show whole, and other code moves sideways. */
+function Code({ text, language }: { text: string; language: string }) {
   const colours = useColours();
-  const columns = Math.max(...rows.map((row) => row.length));
-  const widths = Array.from({ length: columns }, (_, at) => Math.min(230, Math.max(76, 28 + 7.6 * Math.max(...rows.map((row) => plain(row[at] ?? []).length)))));
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1_600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const tones = { plain: colours.ink, comment: colours.ink3, string: colours.codeString, word: colours.codeWord };
+  const words = (
+    <Text selectable style={{ color: colours.ink, fontFamily: FONT.mono, fontSize: 13, lineHeight: 21 }}>
+      {codeParts(text, language).map((part, index) => (
+        <Text key={index} style={{ color: tones[part.kind] }}>
+          {part.text}
+        </Text>
+      ))}
+    </Text>
+  );
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, borderRadius: 12, borderCurve: "continuous", borderWidth: 1, borderColor: colours.line }}>
+    <View style={{ borderRadius: 14, borderCurve: "continuous", borderWidth: 1, borderColor: colours.line, backgroundColor: colours.panel, overflow: "hidden" }}>
+      <View style={{ height: 40, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 14 }}>
+        <Text style={{ color: colours.ink3, fontFamily: FONT.text, fontSize: 13 }}>{languageName(language)}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={copied ? "Copied" : "Copy the code"} hitSlop={4} onPress={() => void Clipboard.setStringAsync(text).then(() => setCopied(true), () => undefined)} style={{ width: 44, height: 40, alignItems: "center", justifyContent: "center" }}>
+          <Icon name={copied ? "tick" : "copies"} size={17} />
+        </Pressable>
+      </View>
+      {isCommands(language) ? (
+        <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 14 }}>{words}</View>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 14 }}>
+          {words}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+/** A table keeps its columns, and moves sideways where it is wider than the phone. No column is narrower than its longest word. */
+function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {
+  const colours = useColours();
+  const widths = columnLetters(block).map((letters) => Math.max(52, 26 + 8.4 * letters));
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, borderRadius: 14, borderCurve: "continuous", borderWidth: 1, borderColor: colours.line }}>
       <View>
-        {rows.map((row, index) => (
-          <View key={index} style={{ flexDirection: "row", backgroundColor: index === 0 ? colours.panel : "transparent", borderTopWidth: index === 0 ? 0 : 1, borderTopColor: colours.line }}>
+        {[block.header, ...block.rows].map((row, index) => (
+          <View key={index} style={{ flexDirection: "row", borderTopWidth: index === 0 ? 0 : 1, borderTopColor: colours.line }}>
             {widths.map((width, at) => (
-              <View key={at} style={{ width, paddingHorizontal: 12, paddingVertical: 9 }}>
-                <Line content={row[at] ?? []} size={14} bold={index === 0} />
+              <View key={at} style={{ width, paddingHorizontal: 12, paddingVertical: 10 }}>
+                <Line content={row[at] ?? []} size={14} bold={index === 0} align={block.align[at] ?? undefined} />
               </View>
             ))}
           </View>

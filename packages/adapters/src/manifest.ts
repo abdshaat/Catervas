@@ -79,6 +79,8 @@ export const HarnessManifest = z.object({
          * person chose, or one copied from their own setup, is never changed.
          */
         defaults: z.record(z.string(), z.unknown()).optional(),
+        /** True for a file that is shown only while it is there, such as the role of an agent that another agent made. */
+        onlyIfThere: z.boolean().optional(),
       }),
     )
     .default([]),
@@ -101,6 +103,8 @@ export const HarnessManifest = z.object({
       value: z.string(),
       /** The choices in which the harness acts without asking anyone. */
       neverAsks: z.array(z.string()).optional(),
+      /** All its choices, the one that lets the agent do least by itself first. See HarnessAdapter.askMode. */
+      order: z.array(z.string()).optional(),
     })
     .optional(),
   /** The effort levels a job's run can be given. See HarnessAdapter.effort. */
@@ -237,6 +241,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
           path: file.path.replaceAll("{{profile}}", paths.home),
           format: file.format,
           ...(file.form && file.format === "json" && { form: file.form }),
+          ...(file.onlyIfThere && { onlyIfThere: true as const }),
         })),
     }),
     ...(manifest.extraFilesDir !== undefined && {

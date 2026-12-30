@@ -1127,6 +1127,32 @@ export class PageStore {
     return out;
   }
 
+  /**
+   * The blocks of an earlier version whose content the page no longer has, by the ids that `blocks` gives them: the
+   * version as `versionBlocks` reads it.
+   */
+  blocksGoneSince(pageId: string, number: number, blocks: PageBlock[]): string[] {
+    const list = this.listOf(pageId, number);
+    if (list === null) return [];
+    const now = new Map<string, number>();
+    for (const { hash } of this.db.prepare(`SELECT hash FROM page_blocks WHERE page_id = ?`).all(pageId) as { hash: string }[]) now.set(hash, (now.get(hash) ?? 0) + 1);
+    // The blocks come in the order of the list, each before the blocks inside it.
+    const ids: string[] = [];
+    const walk = (each: PageBlock[]) => {
+      for (const block of each) {
+        ids.push(block.id!);
+        walk(block.children ?? []);
+      }
+    };
+    walk(blocks);
+    return ids.filter((_, at) => {
+      const hash = hashOf(list[at]!);
+      const left = now.get(hash) ?? 0;
+      if (left > 0) now.set(hash, left - 1);
+      return left === 0;
+    });
+  }
+
   /** When the owner last looked at a workspace's Deleted list, 0 when never. */
   deletedSeenAt(groupId: string): number {
     return (this.db.prepare(`SELECT seen_at FROM deleted_seen WHERE group_id = ?`).get(groupId) as { seen_at: number } | undefined)?.seen_at ?? 0;

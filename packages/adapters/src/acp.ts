@@ -243,7 +243,7 @@ export class AcpConnection implements HarnessConnection {
     /** For how long the first conversation after a start stays the only one, in milliseconds. Asked when it opens. */
     private readonly firstAlone: () => number = () => 0,
   ) {
-    this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
+    this.waiting = new WaitingTracker((sessionId, items, unfinished) => this.emit(sessionId, { type: "waiting.update", items, ...(unfinished && { unfinished }) }), recordsDir);
     onLines(input, (line) => this.onLine(line));
   }
 
@@ -408,6 +408,19 @@ export class AcpConnection implements HarnessConnection {
     if (titled) this.titled.add(sessionId);
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
     await this.goingToClose.get(sessionId)?.catch(() => undefined);
+    this.settling.add(sessionId);
+    this.owedMode.delete(sessionId);
+    try {
+      return await this.load(sessionId, cwd, settings, conversation, titled);
+    } finally {
+      this.settling.delete(sessionId);
+    }
+  }
+
+  /** The conversations that are being picked up now, whose options are not settled yet. */
+  private readonly settling = new Set<string>();
+
+  private async load(sessionId: string, cwd: string, settings: Record<string, string>, conversation: string | undefined, titled: boolean): Promise<{ sessionId: string; options: HarnessOption[]; ownTitle?: true }> {
     this.replaying.add(sessionId);
     let result: any;
     try {
@@ -578,6 +591,7 @@ export class AcpConnection implements HarnessConnection {
     }
     if (opened && options.some(option => option.id === configId && option.value === value)) {
       opened.settings = { ...opened.settings, [configId]: value };
+      if (this.owedMode.get(sessionId)?.id === configId) this.owedMode.delete(sessionId);
     }
     return this.remember(sessionId, options);
   }
@@ -594,7 +608,9 @@ export class AcpConnection implements HarnessConnection {
    * mode and once as the whole list, so it is passed on only when it changes something.
    */
   private optionsChanged(sessionId: string | null, update: any): void {
-    if (sessionId === null) return;
+    // While a conversation opens, the program starts in a mode of its own and gets the thread's after that. The first
+    // one is nobody's choice, and the answer to the load says how it ended.
+    if (sessionId === null || this.settling.has(sessionId)) return;
     const before = this.known.get(sessionId) ?? [];
     let after: HarnessOption[];
     if (update.sessionUpdate === "config_option_update") {
@@ -648,8 +664,21 @@ export class AcpConnection implements HarnessConnection {
    * again, once.
    */
   private async promptOrPickUp(sessionId: string, text: string): Promise<any> {
+    const owed = this.owedMode.get(sessionId);
+    if (owed) this.checkOwedMode(sessionId, await this.setOption(sessionId, owed.id, owed.value));
     return this.orPickUp(sessionId, " and sent your message again", () =>
       this.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }));
+  }
+
+  /** The mode that a conversation has to be in again, from when its program forgot it until the program says so. */
+  private readonly owedMode = new Map<string, { id: string; value: string }>();
+
+  private checkOwedMode(sessionId: string, options: readonly HarnessOption[]): void {
+    const owed = this.owedMode.get(sessionId);
+    if (owed && !options.some((option) => option.id === owed.id && option.value === owed.value)) {
+      throw new Error("The program did not confirm the mode of this thread.");
+    }
+    this.owedMode.delete(sessionId);
   }
 
   private async orPickUp(sessionId: string, then: string, send: () => Promise<any>): Promise<any> {
@@ -660,7 +689,13 @@ export class AcpConnection implements HarnessConnection {
       if (this.harnessId === "gemini" || !this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
         const model = this.known.get(sessionId)?.find(option => option.category === "model" || option.id === "model");
-        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation);
+        // In the mode it was in, which the program can have changed since it opened. In another one, the message could
+        // do without a question what the person wants to be asked about.
+        const mode = this.owedMode.get(sessionId) ?? this.known.get(sessionId)?.find((option) => option.category === "mode");
+        const settings = { ...opened.settings, ...(mode && { [mode.id]: mode.value }) };
+        const loaded = await this.loadSession(sessionId, opened.cwd, settings, opened.conversation);
+        if (mode) this.owedMode.set(sessionId, { id: mode.id, value: mode.value });
+        this.checkOwedMode(sessionId, loaded.options);
         if (model && opened.settings[model.id] && !loaded.options.some(option =>
           option.id === model.id && option.value === opened.settings[model.id])) {
           throw new Error("The program did not confirm the selected model.");
@@ -827,6 +862,11 @@ export class AcpConnection implements HarnessConnection {
       const callId = typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined;
       const known = callId === undefined ? undefined : this.inputKnown.get(callId);
       const input = toolCall.rawInput ?? (known !== undefined && toolKind(toolCall.kind) !== "edit" ? JSON.parse(known) : undefined);
+      // Claude Code marks what a subagent asks. A question without the mark goes with the call that it is about.
+      const mark = toolCall._meta?.claudeCode?.parentToolUseId;
+      const askedBy = typeof mark === "string" && mark !== "" ? mark : callId === undefined ? undefined : this.parentOf.get(callId);
+      // Codex names the files of a change here, and not in its question or in an input.
+      const files = (Array.isArray(toolCall.locations) ? toolCall.locations : []).flatMap((each: any) => (typeof each?.path === "string" && each.path !== "" ? [each.path as string] : []));
       const permissionId = `perm_${this.nextPermission++}`;
       this.permissions.set(permissionId, { rpcId: id, sessionId });
       const options = Array.isArray(params.options) ? params.options : [];
@@ -839,6 +879,8 @@ export class AcpConnection implements HarnessConnection {
         toolKind: toolKind(toolCall.kind),
         toolCallId: callId,
         ...(input !== undefined && input !== null && { input }),
+        ...(files.length > 0 && { files }),
+        ...(askedBy !== undefined && { askedBy }),
         options: options.map((option: any) => ({
           id: String(option.optionId),
           label: String(option.name ?? option.optionId),

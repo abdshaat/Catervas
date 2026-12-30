@@ -1,25 +1,34 @@
-import { AskedFields } from "./AskedStep";
+import { Answers } from "./Answers";
+import { otherAgentsOf } from "./betweenAgentsLogic";
+import { BackToSender, HandedLine, UseInThread } from "./BetweenAgents";
+import { AskedFields, AskedWarnings, AskedWhat, AskedWhy } from "./AskedStep";
 import { AutomaticNotice } from "./AutomaticMessages";
 import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
-import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
+import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, TriangleAlert, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_SOURCE_INFO } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_SOURCE_INFO } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
 import { FileChanges } from "./FileChanges";
+import { rowLine } from "./stepRow";
+import { Working } from "./Working";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
+import { savedBy } from "./failedTools";
+import { ProjectRepositoryLine } from "./ProjectRepository";
+import { PullRequestView } from "./PullRequestChanges";
 import { outputText, subagentsOf, type Subagent } from "./subagents";
-import { threadOf as findThread } from "./threadsLogic";
+import { conversationPulls, threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
   afterFailedSend,
+  answeredBy,
   answeredMessage,
   buildTranscript,
   refusedMessage,
@@ -35,13 +44,17 @@ import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
 import { useLatestRows } from "./latestRows";
 import { messageRow, MessageTree, roomAtTop } from "./MessageTree";
+import { hasRow, rowOf } from "./messageTreeLogic";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { firstMessage, keepFirstMessage } from "./firstMessage";
 import { store, useCatervas } from "./store";
+import { waitsFor } from "./phoneWords";
+import type { WaitingCard } from "./waitingLogic";
+import { choiceWarning, NEVER_ASKS } from "./modeWords";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
-import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
+import { Button, Cato, Seal, StatusPill, type Status } from "./ui";
 import { ConnectModel, useNeedsModel } from "./ConnectModel";
 
 /** How close to the top of the messages held the reader must come for earlier ones to be fetched. */
@@ -66,20 +79,30 @@ export function Chat({
 }) {
   const own = useRef<StoredEvent[]>([]);
   const events = (own.current = threadEvents(agentEvents, sessionId, own.current));
+  // The conversation's thread, once the threads of the agent's workspace were read: its requests head the panel.
+  const threadLists = useCatervas().threads;
+  const requestThread = findThread(agent.group ? threadLists[agent.group.id] : undefined, agent.id, sessionId);
+  // The other agents of the workspace, and which of them got work from this thread, for the lines under a reply that names one.
+  const { agents } = useCatervas();
+  const others = useMemo(() => {
+    const handed = new Set(requestThread?.handed?.map((work) => work.agentId));
+    return requestThread ? otherAgentsOf(agents, agent).map((other) => ({ name: other.name, handed: handed.has(other.id) })) : [];
+  }, [agents, agent, requestThread]);
+  const othersKey = JSON.stringify(others);
   const transcript = useMemo(
-    () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
-    [events, sessionId],
+    () => (sessionId ? buildTranscript(events, sessionId, undefined, others) : { items: [], busy: false, since: null }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by what they hold: the lists are made anew with each news of an agent.
+    [events, sessionId, othersKey],
   );
+  const lastReply = transcript.busy ? undefined : transcript.items.findLast((item) => item.kind === "assistant" || item.kind === "user");
   const submitting = useCatervas().submitting[chatDraftKey(agent.id, sessionId)];
   const failed = useCatervas().failedThreads[sessionId ?? ""];
   const session = sessions.find((candidate) => candidate.id === sessionId);
   // The panel beside the chat: what the conversation made and used, and the steps of the latest reply.
   const overview = useConversationOverview(agent.id, sessionId, transcript.busy, events);
-  // The conversation's thread, once the threads of the agent's workspace were read: its requests head the panel.
-  const threadLists = useCatervas().threads;
-  const requestThread = findThread(agent.group ? threadLists[agent.group.id] : undefined, agent.id, sessionId);
   // A conversation with a request opens the panel even before a step; an empty one keeps the width for its welcome.
   const showPanel = !embedded && sessionId !== null && (panelHasContent(transcript.items, overview) || (requestThread?.requests.length ?? 0) > 0);
+  const pulls = useMemo(() => (session ? conversationPulls(requestThread, session) : []), [requestThread, session]);
   const panel = usePanelChoice();
   // The subagents the agent started, and the one whose thread is open beside the chat (owner, 15 December 2026).
   const subagents = useMemo(
@@ -90,8 +113,22 @@ export function Chat({
   const [threadOf, setThreadOf] = useState<{ key: string; id: string } | null>(null);
   const conversationKey = `${agent.id}:${sessionId ?? ""}`;
   const thread = !embedded && threadOf?.key === conversationKey ? (subagentById.get(threadOf.id) ?? null) : null;
-  const openThread = useCallback((id: string) => setThreadOf({ key: conversationKey, id }), [conversationKey]);
-  const closeThread = useCallback(() => setThreadOf(null), []);
+  // The pull request whose changes are open there instead. The place beside the chat holds one of the two.
+  const [changesOf, setChangesOf] = useState<{ key: string; url: string } | null>(null);
+  const openedChanges = !embedded && thread === null && changesOf?.key === conversationKey ? changesOf.url : null;
+  const openThread = useCallback((id: string) => {
+    setChangesOf(null);
+    setThreadOf({ key: conversationKey, id });
+  }, [conversationKey]);
+  const openChanges = (url: string) => {
+    setThreadOf(null);
+    setChangesOf({ key: conversationKey, url });
+  };
+  const closeThread = useCallback(() => {
+    setThreadOf(null);
+    setChangesOf(null);
+  }, []);
+  const beside = thread !== null || openedChanges !== null;
   const panelShown = showPanel && panel.open;
   // A subagent that starts while the person watches opens the panel on a wide screen, and the Progress button counts
   // those at work (owner, 16 December 2026: subagents show in Progress, not in the chat).
@@ -114,7 +151,7 @@ export function Chat({
   useEffect(() => {
     const opened = panel.open && !panelWasOpen.current;
     panelWasOpen.current = panel.open;
-    if (opened && typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1536px)").matches) setThreadOf(null);
+    if (opened && typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1536px)").matches) closeThread();
   }, [panel.open]);
   // The bar above the chat shows a Progress button that opens the panel again, once there is something for it.
   useEffect(() => {
@@ -268,7 +305,8 @@ export function Chat({
     const element = scroller.current;
     if (!element || !jump) return;
     if (jump.sessionId !== sessionId) return setJump(null);
-    const index = transcript.items.findIndex((item) => item.key === jump.key);
+    const oldest = transcript.items[0]?.key ?? Infinity;
+    const index = jump.key < oldest && held?.more ? -1 : rowOf(transcript.items, jump.key);
     if (index === -1) {
       // Each part is asked for once, so that one that does not come ends the jump.
       if (!held || held.loading) return;
@@ -278,7 +316,7 @@ export function Chat({
       return;
     }
     if (index < start) return showFrom(index);
-    const row = messageRow(element, jump.key);
+    const row = messageRow(element, transcript.items[index]!.key);
     if (row) {
       element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - roomAtTop(element) - 8;
       // This move is not the reader going up, so it must not fetch earlier turns.
@@ -298,6 +336,11 @@ export function Chat({
     goTo(askedHere.key);
     store.messageShown();
   }, [askedHere, firstPartComing]);
+
+  // On a narrower screen the panel covers the chat, so it closes for what takes its place.
+  const makeRoom = () => {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1280px)").matches) choosePanel(false);
+  };
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -335,7 +378,7 @@ export function Chat({
         </div>
       )}
       {!embedded && sessionId !== null && !firstPartComing && (
-        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} items={transcript.items} more={held?.more ?? false} scroller={scroller} find={find} onGo={goTo} />
+        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} pulls={pulls} items={transcript.items} more={held?.more ?? false} scroller={scroller} find={find} onGo={goTo} />
       )}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div
@@ -379,28 +422,28 @@ export function Chat({
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
+              const handed = item.kind === "tool" && requestThread?.handed && savedBy(item.name) === "hand_to_agent" ? requestThread.handed.find((work) => outputText(item.output)?.includes(work.sessionId)) : undefined;
+              if (handed) return <HandedLine key={item.key} work={handed} />;
+              // The row of the step holds the answer too.
+              if (item.kind === "permission" && item.told) return null;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
               const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} asker={asker} />;
-              // A message has a box of its own, which the message tree goes to. It changes nothing in the layout.
-              if (item.kind !== "assistant" && (item.kind !== "user" || item.automatic)) return drawnItem;
+              // What the message tree goes to has a box of its own. It changes nothing in the layout.
+              if (!hasRow(item)) return drawnItem;
               return (
                 <div key={item.key} data-message={item.key} className="flex flex-col">
                   {drawnItem}
                 </div>
               );
             })}
+            {lastReply?.kind === "assistant" && !embedded && sessionId !== null && <UseInThread agent={agent} sessionId={sessionId} answer={lastReply.text} />}
             {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
               <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {submitting.text}
                 <span className="block text-[12px] text-ink-2">Sending…</span>
               </div>
             )}
-            {transcript.busy && !waitingForAnswer && (
-              <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
-                <span className="pulse inline-block size-2 rounded-full bg-work" />
-                Working…
-              </p>
-            )}
+            {transcript.busy && !waitingForAnswer && <Working since={transcript.since} />}
             {!transcript.busy && session?.waitingForResult && (
               // The reply has ended, but the agent waits here on a result it asked for and carries on by itself.
               <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
@@ -445,6 +488,7 @@ export function Chat({
               )}
             </p>
           )}
+          {!needsModel && agent.retired === undefined && <ProjectRepositoryLine agent={agent} />}
           {!needsModel && agent.retired === undefined && !(agent.jobsOnly && sessionId === null) && <Composer
             agent={agent}
             session={session ?? null}
@@ -479,11 +523,16 @@ export function Chat({
           />
         </div>
       )}
+      {openedChanges !== null && sessionId !== null && (
+        <div className="absolute inset-0 z-20 flex bg-surface xl:static xl:z-auto xl:min-w-0 xl:flex-1">
+          <PullRequestView key={openedChanges} agentId={agent.id} sessionId={sessionId} url={openedChanges} busy={transcript.busy} onClose={closeThread} />
+        </div>
+      )}
       {panelShown && (
         // Beside the chat on a wide screen; over it, from the right, on a narrower one.
-        // While a subagent's thread is open the panel steps aside, so that the chat and the thread each have half the
+        // While a subagent's thread or a pull request's changes are open the panel steps aside, so that the chat and the thread each have half the
         // width; only a very wide screen keeps all three.
-        <div className={`absolute inset-y-0 right-0 z-20 shadow-pop xl:static xl:shadow-none ${thread !== null ? "max-2xl:hidden" : ""}`}>
+        <div className={`absolute inset-y-0 right-0 z-20 shadow-pop xl:static xl:shadow-none ${beside ? "max-2xl:hidden" : ""}`}>
           <ChatPanel
             agent={agent}
             items={transcript.items}
@@ -492,11 +541,17 @@ export function Chat({
             overview={overview}
             subagents={subagents}
             thread={requestThread}
+            pulls={pulls}
+            branch={session?.branch}
+            openChanges={openedChanges}
+            onOpenChanges={(url) => {
+              openChanges(url);
+              makeRoom();
+            }}
             openSubagent={thread?.id ?? null}
             onOpenSubagent={(id) => {
               openThread(id);
-              // On a narrower screen the panel covers the chat, so it closes for the thread that takes its place.
-              if (typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1280px)").matches) choosePanel(false);
+              makeRoom();
             }}
             onClose={() => choosePanel(false)}
           />
@@ -647,6 +702,7 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
                 <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.fromCatervas.note}</p>
               </details>
             )}
+            {item.fromCatervas.from !== null && <BackToSender agent={agent} sessionId={sessionId} />}
           </div>
         );
       }
@@ -690,7 +746,7 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
         <div>
           <Markdown text={item.text} />
           <p className="mt-1 text-[12px] text-ink-2 [overflow-wrap:anywhere]">
-            {item.replyModel ? `Reply model · ${item.replyModel}` : "Model unverified"}
+            {answeredBy(item.replyModel)}
           </p>
         </div>
       );
@@ -774,7 +830,14 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
         </p>
       );
     case "notice":
-      return <p className="text-[13px] text-ink-2">{item.text}</p>;
+      return item.warn ? (
+        <p className="flex items-start gap-1.5 text-[13px] text-pretty text-wait-ink [overflow-wrap:anywhere]">
+          <TriangleAlert size={14} aria-hidden className="mt-0.5 shrink-0" />
+          {item.text}
+        </p>
+      ) : (
+        <p className="text-[13px] text-ink-2">{item.text}</p>
+      );
     case "questions":
       return sessionId === null ? null : <ChatQuestions item={item} agent={agent} sessionId={sessionId} />;
     case "asked-card":
@@ -805,13 +868,18 @@ const TOOL_STATUS: Record<Extract<ChatItem, { kind: "tool" }>["status"], Status 
   unfinished: { label: "Did not finish", tone: "idle", pulse: false },
 };
 
+/** A step that did not happen because the person did not want it, which is no failure. */
+const REFUSED: Status & { label: string } = { label: "You said no", tone: "idle", pulse: false };
+
 function show(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
 /** A tool the agent used, as one dense line. Opening it shows what went in and what came out. */
-function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
-  const status = TOOL_STATUS[item.status];
+export function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
+  const refused = item.answer === "no" && item.status !== "ok";
+  const status = refused ? REFUSED : TOOL_STATUS[item.status];
+  const { words, exact } = rowLine(item, agent.workspacePath);
   const hasDetail = item.input !== undefined || item.output !== undefined;
   // The lines of a changed file are compared only for a row that is open: a long thread has hundreds of rows.
   const [open, setOpen] = useState(false);
@@ -821,7 +889,11 @@ function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "too
       <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-md px-1 transition-colors select-none hover:bg-hover [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
         <StatusPill status={status} />
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-2">{item.name}</span>
+        <span className="min-w-0 flex-1 truncate text-ink-2" title={item.name}>
+          {words}
+          {exact !== null && <span className="font-mono text-[12px]"> {exact}</span>}
+        </span>
+        {item.answer === "yes" && <span className="shrink-0 text-[12px] text-ink-3">You allowed it</span>}
       </summary>
       {item.changes ? (
         open && (
@@ -856,7 +928,7 @@ function MailHistory({ item, agentName }: { item: Parameters<typeof mailHistoryL
   );
 }
 
-function Permission({
+export function Permission({
   item,
   agent,
   sessionId,
@@ -894,8 +966,7 @@ function Permission({
       <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
         {allowed ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {item.choice === null ? "Request withdrawn" : allowed ? "You allowed" : "You refused"}:{" "}
-          <span className="font-mono text-[12px]">{item.tool}</span>
+          {item.choice === null ? "Nobody answered, and the agent does not wait any more" : allowed ? "You allowed" : "You said no"}: <AskedWhat asked={item} />
         </span>
       </p>
     );
@@ -906,18 +977,23 @@ function Permission({
       <p className="text-[13px]">
         {asker ? (
           <>
-            <SubagentBadge subagent={asker} size={16} /> <span className="font-medium">Subagent {asker.letter}</span> of {agent.name} is asking to{" "}
+            <SubagentBadge subagent={asker} size={16} /> <span className="font-medium">Subagent {asker.letter}</span> ({asker.name}) of {agent.name} is asking to{" "}
+          </>
+        ) : item.askedBy !== undefined ? (
+          <>
+            A subagent of <span className="font-medium">{agent.name}</span> is asking to{" "}
           </>
         ) : (
           <>
             <span className="font-medium">{agent.name}</span> is asking to{" "}
           </>
         )}
-        <span className="font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{item.tool}</span>
+        <AskedWhat asked={item} />
       </p>
+      {waiting && <AskedWhy asked={waiting} />}
       {waiting && !item.changes && !item.detail && <AskedFields permission={waiting} />}
       {item.detail && (
-        <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px]">
+        <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px] text-ink">
           <Markdown text={item.detail} />
         </div>
       )}
@@ -926,18 +1002,9 @@ function Permission({
           <FileChanges agent={agent} sessionId={sessionId} changes={item.changes} stage="asked" />
         </div>
       )}
+      <AskedWarnings warnings={item.warnings} />
       <div className="mt-2.5 flex flex-wrap gap-2">
-        {orderedAnswers(item.options).map(({ option, variant }) => (
-          <Button
-            key={option.id}
-            variant={variant}
-            className="max-w-full min-w-0"
-            title={option.label}
-            onClick={onSinglePress(() => void store.answer(agent.id, item.id, option.id))}
-          >
-            <span className="truncate">{option.label}</span>
-          </Button>
-        ))}
+        <Answers agent={agent} permission={{ id: item.id, sessionId, options: item.options }} />
       </div>
     </div>
   );
@@ -947,47 +1014,62 @@ function Permission({
  * The mode, the model and the effort, chosen from the chat. They are the
  * harness's own choices, so each harness offers its own modes (Claude Code has
  * Manual, Accept edits, Plan and more; Codex has Read-only, Full access and
- * more), and a harness that offers none of them shows nothing here. A mode
- * applies to the whole agent. In an open thread, the model and the effort apply
- * to that thread alone (owner, 19 December 2026); in a new chat they are what
- * new threads open with.
+ * more), and a harness that offers none of them shows nothing here. In an open
+ * thread, each applies to that thread alone (owner, 19 and 29 December 2026), and
+ * a mode is also the one of new threads, unless the person switched that off. In
+ * a new chat, the mode is for the thread that the first message opens, and the
+ * model and the effort are what new threads open with.
  */
 function ConversationChoices({ agent, session }: { agent: AgentView; session: SessionView | null }) {
+  const held = [
+    ...(agent.waitingMessages ?? []).flatMap((message) => (message.sessionId === session?.id ? message.choices : [])),
+    ...(useCatervas().heldChoices[chatDraftKey(agent.id, session?.id ?? null)] ?? []).map((each) => ({ option: each.route.option, value: each.value })),
+  ];
+  const next = store.nextModeOf(agent.id, session?.id ?? null);
+  // An agent that opened no thread yet has said nothing of its modes, and the first message is the one that needs them.
+  const unknown = agent.state === "running" && agent.options.length === 0;
+  useEffect(() => {
+    if (unknown) void store.learnOptions(agent.id);
+  }, [unknown, agent.id]);
   const pickFrom = (options: AgentView["options"], category: string, id: string) =>
     options.find((option) => option.category === category) ?? options.find((option) => option.id === id);
   const pick = (category: string, id: string) => pickFrom(agent.options, category, id);
-  // An open thread's model and effort are its own, with the effort levels its model offers.
+  // An open thread's mode, model and effort are its own, with the effort levels its model offers.
   const ofThread = (category: string, id: string) => (session?.options && pickFrom(session.options, category, id)) || pick(category, id);
-  const shown = [pick("mode", "mode"), ofThread("model", "model"), ofThread("thought_level", "effort")].filter(
+  const shown = [ofThread("mode", "mode"), ofThread("model", "model"), ofThread("thought_level", "effort")].filter(
     (option): option is AgentView["options"][number] => option !== undefined,
   );
   if (shown.length === 0) return null;
   const mode = shown.find((option) => option.category === "mode" || option.id === "mode");
-  const modeChoice = mode?.choices.find((choice) => choice.value === mode.value);
   const own = session?.choices ?? {};
-  const isMode = (option: AgentView["options"][number]) => option === mode;
   // The thread's own value, where it chose one that is still on offer; else the agent's.
-  const valueOf = (option: AgentView["options"][number]) =>
-    !isMode(option) && own[option.id] !== undefined && option.choices.some((choice) => choice.value === own[option.id]) ? own[option.id]! : option.value;
+  const valueOf = (option: AgentView["options"][number]) => {
+    const chosen = (option === mode ? next : undefined) ?? own[option.id];
+    return chosen !== undefined && option.choices.some((choice) => choice.value === chosen) ? chosen : option.value;
+  };
+  const modeChoice = mode?.choices.find((choice) => choice.value === valueOf(mode));
   const choose = (option: AgentView["options"][number], value: string) =>
-    void (session && !isMode(option) ? store.setSessionOption(agent.id, session.id, option.id, value) : store.setOption(agent.id, option.id, value));
+    void store.makeChoice(agent.id, session?.id ?? null, option === mode ? { kind: "thread", option: option.id, atOnce: true } : { kind: session ? "thread" : "agent", option: option.id }, value);
   return (
     <div className="-mt-1.5 px-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {/* The name and the choice are one control: the whole of it lights up on hover and focus. */}
-        {shown.map((option) => (
-          <Chooser
-            key={option.id}
-            label={option.name}
-            value={valueOf(option)}
-            choices={option.choices}
-            onChange={(value) => choose(option, value)}
-          />
-        ))}
+        {shown.map((option) => {
+          const pending = held.findLast((each) => each.option === option.id);
+          return (
+            <Chooser
+              key={option.id}
+              label={pending ? `${option.name} (next message)` : option.name}
+              value={pending?.value ?? valueOf(option)}
+              choices={option.choices.map((choice) => ({ ...choice, warning: choiceWarning(choice) ?? undefined }))}
+              onChange={(value) => choose(option, value)}
+            />
+          );
+        })}
       </div>
       {modeChoice?.neverAsks && (
         <p role="note" className="mt-1 px-1.5 text-[12px] text-wait-ink">
-          In this mode the agent acts without asking you first. Its approval setting no longer applies.
+          {NEVER_ASKS}
         </p>
       )}
     </div>
@@ -1011,13 +1093,18 @@ function SentFiles({ files }: { files?: NotedAttachment[] }) {
   );
 }
 
-function ModelPause({ agent, session, cancel }: { agent: AgentView; session: SessionView; cancel: () => void }) {
+/**
+ * The program answered with another model than the one chosen, or did not say which one it uses, so the person chooses
+ * before the thread goes on. The reply that shows it is there already: only a message that waits for the choice is held.
+ */
+function ModelPause({ agent, session, waits, onTakeBack }: { agent: AgentView; session: SessionView; waits: boolean; onTakeBack: () => void }) {
   const [pending, setPending] = useState(false);
   const pause = session.modelPause!;
   const choices = (session.options ?? agent.options).find(option => option.id === pause.option)?.choices ?? [];
-  const choice = (value?: string) => choices.find(item => item.value === value);
-  const requested = choice(pause.wanted);
-  const reported = choice(pause.reported);
+  const nameOf = (value: string) => choices.find(item => item.value === value)?.name ?? value;
+  const offered = [pause.wanted, pause.reported, "default"].flatMap((value) => choices.filter((item) => item.value === value));
+  // One of them is nearly always on the list. Where none is, the person chooses from the whole list.
+  const ways = offered.length > 0 ? [...new Set(offered)] : choices;
   const disabled = pending || session.status === "working" || session.status === "waiting";
   const choose = async (value: string) => {
     setPending(true);
@@ -1027,15 +1114,19 @@ function ModelPause({ agent, session, cancel }: { agent: AgentView; session: Ses
   const button = "rounded-lg bg-active px-3 py-1.5 hover:text-ink disabled:opacity-50";
   return (
     <aside role="alert" className="mb-2 rounded-xl border border-line p-3 text-[13px] text-ink-2 [overflow-wrap:anywhere]">
-      <strong className="text-ink">Message paused</strong>
-      <p className="my-1">{pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
-        "The program did not confirm the model. Choose a model to continue."}</p>
+      <strong className="text-ink">{waits ? "Message paused" : pause.reported ? `${agent.name} used another model` : "Choose a model"}</strong>
+      <p className="my-1">
+        {pause.reported && pause.wanted ? `You chose ${nameOf(pause.wanted)}, but the program reported ${nameOf(pause.reported)}.` :
+          pause.reported ? `The program reported ${nameOf(pause.reported)}.` : "The program did not confirm the model of this thread."}{" "}
+        {waits ? "Your message goes when you choose the model." : "Choose the model for your next message."}
+      </p>
       <div className="flex flex-wrap gap-2">
-        {requested && <button className={button} disabled={disabled} onClick={() => void choose(requested.value)}>
-          Retry {requested.name}
-        </button>}
-        {reported && reported.value !== requested?.value && <button className={button} disabled={disabled} onClick={() => void choose(reported.value)}>Use {reported.name}</button>}
-        <button className={button} disabled={pending} onClick={cancel}>Cancel</button>
+        {ways.map((item) => (
+          <button key={item.value} className={button} disabled={disabled} onClick={() => void choose(item.value)}>
+            {item.value === "default" ? "Let the program choose" : `Use ${item.name}`}
+          </button>
+        ))}
+        {waits && <button className={button} disabled={pending} onClick={onTakeBack}>Take the message back</button>}
       </div>
     </aside>
   );
@@ -1119,7 +1210,8 @@ function Composer({
   const later = busy && sessionId !== null && awake;
   // A message waits for its files to reach Catervas before it can go.
   const canSend = !session?.modelPause && writable && (text.trim() !== "" || attached.length > 0) && (allUploaded(attached) || isCommandText(text));
-  const waiting = useCatervas().waiting[`${agent.id} ${sessionId}`] ?? [];
+  useCatervas();
+  const waiting = sessionId === null ? [] : store.waitingIn(agent.id, sessionId);
   const box = useRef<HTMLTextAreaElement>(null);
   // Opening an agent puts the keyboard in its message box, when there is a mouse. On a touch
   // screen it is left alone, so that the on-screen keyboard does not cover the page.
@@ -1145,16 +1237,38 @@ function Composer({
   });
 
   // While the agent works, a message can also go into its work now, where its program reads one at its next pause.
-  // A message with files always waits for the end, because only an ordinary message carries files. So does a command,
-  // which the program reads only at the start of a reply.
-  const canSteerNow = later && agent.canSteer === true && canSend && attached.length === 0 && text.trim() !== "" && !isCommandText(text);
+  // A command always waits for the end, because the program reads it only at the start of a reply.
+  const canSteerNow = later && agent.canSteer === true && canSend && !isCommandText(text);
 
   function steerNow() {
     if (!canSteerNow || sessionId === null) return;
     const message = text.trim();
+    const files = attached;
     setText("");
+    if (files.length > 0) setAttached([]);
     onRefusal(null);
-    void store.steer(agent.id, sessionId, message);
+    void store.steer(agent.id, sessionId, message, files);
+  }
+
+  // The thread that the box shows now, because the answer to `changeAgain` comes a moment later.
+  const boxFor = useRef<string | null>(draftKey);
+  useEffect(() => {
+    boxFor.current = draftKey;
+    return () => { boxFor.current = null; };
+  }, [draftKey]);
+
+  /** Put a waiting message back in the box of its thread, with its files. */
+  async function changeAgain(id: string) {
+    if (sessionId === null) return;
+    const taken = await store.takeBack(agent.id, sessionId, id);
+    if (taken === null) return;
+    if (boxFor.current !== draftKey) {
+      keepChatDraft(draftKey, afterFailedSend(taken.text, readChatDraft(draftKey) ?? ""));
+      return;
+    }
+    setText((current) => afterFailedSend(taken.text, current));
+    if (taken.attachments.length > 0) setAttached((current) => (current.length > 0 ? current : taken.attachments));
+    requestAnimationFrame(() => box.current?.focus());
   }
 
   function send(message: string) {
@@ -1242,9 +1356,12 @@ function Composer({
 
   return (
     <div>
-      {session?.modelPause && <ModelPause agent={agent} session={session} cancel={() => {
-        for (const message of waiting) store.unwait(agent.id, session.id, message.id);
+      {session?.modelPause && <ModelPause agent={agent} session={session} waits={waiting.length > 0} onTakeBack={() => {
         store.dismissProblem();
+        void (async () => {
+          // The last one first, so that the box has them in the order in which they were written.
+          for (const message of [...waiting].reverse()) await changeAgain(message.id);
+        })();
       }} />}
       {/* Above the box, not below it: the box sits at the bottom of the window, so a
           line below it would push the microphone out from under the pointer. */}
@@ -1265,19 +1382,17 @@ function Composer({
         <WaitingList
           agentName={agent.name}
           messages={waiting}
-          local={store.isLocal(sessionId)}
-          asleep={!awake}
-          failed={agent.state === "error"}
-          canSteer={later && agent.canSteer === true}
+          why={
+            store.isLocal(sessionId) ? "Waiting for the new thread"
+            : session?.modelPause ? "Waiting for you to choose the model"
+            : agent.state === "error" ? `${agent.name} did not start. This waits until it does`
+            : waitsFor(agent, sessionId)
+          }
+          busy={later}
+          canSteer={agent.canSteer === true && !session?.modelPause}
           onSteer={(id) => store.steerWaiting(agent.id, sessionId, id)}
-          onRemove={(id) => store.unwait(agent.id, sessionId, id)}
-          onEdit={(id) => {
-            const taken = store.unwait(agent.id, sessionId, id);
-            if (taken === null) return;
-            setText((current) => afterFailedSend(taken.text, current));
-            if (taken.attachments) setAttached((current) => (current.length > 0 ? current : taken.attachments!));
-            requestAnimationFrame(() => box.current?.focus());
-          }}
+          onRemove={(id) => void store.takeBack(agent.id, sessionId, id)}
+          onEdit={(id) => void changeAgain(id)}
         />
       )}
       {slash.answer}
@@ -1334,7 +1449,7 @@ function Composer({
             !writable
               ? `${agent.name} only runs jobs, so it wakes up for its jobs, not for a message`
               : awake
-              ? later
+              ? later && attached.length === 0
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
                   : `Write your next message. It is sent when ${agent.name} has finished…`
@@ -1404,78 +1519,75 @@ function Composer({
 }
 
 /**
- * Messages written while the agent was busy, above the message box. They are
- * sent in this order, each once the agent has finished with the one before.
- * Each can be taken back into the box to change it, or removed.
+ * Messages written while the agent was busy, above the message box. Catervas sends them in this order, each once the
+ * agent has finished with the one before. Each can be taken back into the box to change it, or removed.
  */
 function WaitingList({
-  local,
-  asleep,
-  failed,
   agentName,
   messages,
+  why,
+  busy,
   canSteer,
   onSteer,
   onRemove,
   onEdit,
 }: {
   agentName: string;
-  local: boolean;
-  /** Whether the agent is not running yet, so that the messages wait for it to wake up. */
-  asleep: boolean;
-  /** Whether its last start failed, so that nothing brings it up by itself. */
-  failed: boolean;
-  messages: { id: number; text: string; attachments?: unknown[] }[];
-  /** Whether a message can go into the agent's work now, where its program reads one at its next pause. */
+  messages: WaitingCard[];
+  /** What they wait for. */
+  why: string;
+  /** Whether the agent works in this thread. */
+  busy: boolean;
+  /** Whether its program reads a message in the middle of its work. */
   canSteer: boolean;
-  onSteer: (id: number) => void;
-  onRemove: (id: number) => void;
-  onEdit: (id: number) => void;
+  onSteer: (id: string) => void;
+  onRemove: (id: string) => void;
+  onEdit: (id: string) => void;
 }) {
+  const round = "shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink";
   return (
     <section aria-label="Messages waiting to be sent" className="mb-2 space-y-1">
-      <p className="px-1.5 text-[12px] text-ink-3">
-        {local ? "Waiting for the new thread" : failed ? `${agentName} did not start. This waits until it does` : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
-      </p>
+      {!(messages[0]!.problem !== null && !busy) && <p className="px-1.5 text-[12px] text-ink-3">{why}</p>}
       <ul className="space-y-1">
-        {messages.map((message) => (
-          <li
-            key={message.id}
-            className="panel flex items-start gap-2 px-3 py-1.5 text-[13px] text-ink-2"
-          >
-            <span className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap break-words">{message.text}</span>
-            {/* A message with files waits for the end, and so does a command: the program reads neither during its work. */}
-            {canSteer && (message.attachments?.length ?? 0) === 0 && message.text.trim() !== "" && !isCommandText(message.text) && (
-              <button
-                type="button"
-                className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-                aria-label="Send this message now"
-                title={`Send it into ${agentName}'s work now. ${agentName} reads it at its next pause and goes on without stopping.`}
-                onClick={() => onSteer(message.id)}
-              >
-                <CornerDownRight size={13} aria-hidden />
-              </button>
-            )}
-            <button
-              type="button"
-              className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-              aria-label="Change this message"
-              title="Put it back in the message box to change it"
-              onClick={() => onEdit(message.id)}
-            >
-              <Pencil size={13} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-              aria-label="Remove this message"
-              title="Remove it, so it is not sent"
-              onClick={() => onRemove(message.id)}
-            >
-              <X size={13} aria-hidden />
-            </button>
-          </li>
-        ))}
+        {messages.map((message) => {
+          const command = isCommandText(message.text);
+          return (
+            <li key={message.id} className="panel flex items-start gap-2 px-3 py-1.5 text-[13px] text-ink-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                {message.text.trim() !== "" && <p className="line-clamp-2 whitespace-pre-wrap break-words"><TypedWords text={message.text} /></p>}
+                {message.files.length > 0 && (
+                  <ul aria-label="Files of this message" className="flex flex-wrap gap-1.5">
+                    {message.files.map((file, index) => <FileChip key={index} name={file.name} size={attachmentSize(file.bytes)} group={file.group} />)}
+                  </ul>
+                )}
+                {message.problem !== null ? <p className="text-[12px] text-wait-ink">{message.problem}</p>
+                  : busy && command ? <p className="text-[12px] text-ink-3">A command starts when the work has ended.</p>
+                  : busy && !canSteer && <p className="text-[12px] text-ink-3">{agentName} reads no message in the middle of its work.</p>}
+              </div>
+              {message.sending ? <span className="shrink-0 text-[12px] text-ink-3">Sending…</span> : (
+                <>
+                  {(busy ? canSteer && !command : message.problem !== null) && (
+                    <button
+                      type="button"
+                      className={round}
+                      aria-label="Send this message now"
+                      title={busy ? `Send it into ${agentName}'s work now. ${agentName} reads it at its next pause and goes on without stopping.` : "Send it now"}
+                      onClick={() => onSteer(message.id)}
+                    >
+                      <CornerDownRight size={13} aria-hidden />
+                    </button>
+                  )}
+                  <button type="button" className={round} aria-label="Change this message" title="Put it back in the message box to change it" onClick={() => onEdit(message.id)}>
+                    <Pencil size={13} aria-hidden />
+                  </button>
+                  <button type="button" className={round} aria-label="Remove this message" title="Remove it, so it is not sent" onClick={() => onRemove(message.id)}>
+                    <X size={13} aria-hidden />
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

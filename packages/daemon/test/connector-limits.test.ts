@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
+import { AGENTS_TEXT } from "../src/agents-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
 
 /*
@@ -25,6 +26,7 @@ const CONNECTORS: Connector[] = [
   { label: "catervas-workspace", instructions: workspaceInstructions(), tools: workspaceTools() as readonly Tool[] },
   { label: "catervas-jobs", instructions: JOBS_TEXT.instructions(false), tools: JOBS_TEXT.tools(false) as readonly Tool[] },
   { label: "catervas-jobs (loops)", instructions: JOBS_TEXT.instructions(true), tools: JOBS_TEXT.tools(true) as readonly Tool[] },
+  { label: "catervas-agents", instructions: AGENTS_TEXT.instructions, tools: AGENTS_TEXT.tools as readonly Tool[] },
 ];
 
 /** The names of a connector's tools and of their arguments, which its instructions may mention. */
@@ -48,7 +50,7 @@ describe("what each connector Catervas serves tells an agent", () => {
   it.each(CONNECTORS.map((each) => [each.label, each] as const))("names only tools it has: %s", (_label, connector) => {
     // A word such as create_page in the instructions must be one of the connector's own tools or their arguments,
     // or a tool of another Catervas connector that the instructions name as being there.
-    const elsewhere = new Set(["finish_step", "save_loop", "list_loops"]);
+    const elsewhere = new Set(["finish_step", "save_loop", "list_loops", "hand_to_agent"]);
     const known = knownWords(connector);
     const named = [...connector.instructions.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((match) => match[0]);
     expect(named.filter((word) => !known.has(word) && !elsewhere.has(word))).toEqual([]);
@@ -60,6 +62,16 @@ describe("what each connector Catervas serves tells an agent", () => {
     for (const tool of ["create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "list_artifacts", "search_pages", "create_page", "edit_page", "give_file", "add_request", "settle_request", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
+  });
+
+  // User test, 29 December 2026: every tool waited behind Claude Code's tool search, and an agent looked for a document
+  // with find and git clone. A few tools are there from the start. Each call to the model carries them, so they stay few.
+  it("shows Claude Code a few tools from the start, and keeps them short", () => {
+    const first = (others?: boolean) => ((workspaceTools as (others?: boolean) => readonly Tool[])(others) as readonly (Tool & { _meta?: Record<string, unknown> })[]).filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true);
+    expect(first().map((tool) => tool.name).sort()).toEqual(["add_request", "search_pages", "settle_request"]);
+    // Only where there is another agent to give work to.
+    expect(first(true).map((tool) => tool.name).sort()).toEqual(["add_request", "hand_to_agent", "search_pages", "settle_request"]);
+    expect(first(true).reduce((words, tool) => words + JSON.stringify(tool).split(/\s+/).length, 0)).toBeLessThanOrEqual(620);
   });
 
   // Owner, 25 December 2026: an agent asked to change a document sometimes made a second one, although every document

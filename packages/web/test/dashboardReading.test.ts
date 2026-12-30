@@ -1,6 +1,7 @@
 import type { StoredEvent } from "@catervas/core";
 import { describe, expect, it } from "vitest";
 import { askedGiven, changedNames, changesOf, clockWords, countLines, readGiven, readStep, tookWords, withEnds } from "../src/dashboard/reading";
+import { nowLine, stepLine } from "../src/phoneSteps";
 
 const at = (seq: number, event: object, ts = seq * 1_000) => ({ seq, sessionId: "ses_1", ts, event }) as StoredEvent;
 
@@ -70,5 +71,29 @@ describe("what a person sees of a step before they allow it", () => {
   it("shows what a command printed without the marks around it", () => {
     expect(readStep({ input: { command: "ls" }, output: "```console\na.md\nb.md\n```" }, "ag_1").output).toBe("a.md\nb.md");
     expect(readStep({ input: { command: "true" } }, "ag_1").output).toBeNull();
+  });
+});
+
+describe("one step in one line", () => {
+  it("says what the agent did, and exactly what with", () => {
+    expect(stepLine({ name: "cd /home/sam/site && pnpm test", toolKind: "execute" })).toEqual({ icon: "terminal", words: "Ran", exact: "pnpm test" });
+    expect(stepLine({ name: "Terminal", toolKind: "execute" })).toEqual({ icon: "terminal", words: "Ran a command", exact: null });
+    expect(stepLine({ name: "Read src/a.ts", toolKind: "read" })).toEqual({ icon: "file", words: "Read", exact: "src/a.ts" });
+    expect(stepLine({ name: "Write `src/a.ts`", toolKind: "edit" })).toEqual({ icon: "pencil", words: "Wrote", exact: "src/a.ts" });
+    expect(stepLine({ name: "Editing files", toolKind: "edit" })).toMatchObject({ words: "Changed", exact: "files" });
+    expect(stepLine({ name: 'grep -rn "readFile" src', toolKind: "search" })).toEqual({ icon: "search", words: "Searched", exact: '"readFile" src' });
+    expect(stepLine({ name: "mcp__catervas-workspace__create_page", toolKind: "other" })).toEqual({ icon: "copies", words: "Made a page", exact: null });
+    expect(stepLine({ name: "mcp__notion__search", toolKind: "other" })).toEqual({ icon: "plug", words: "Notion: search", exact: null });
+  });
+
+  it("says what happens when the conversation gets shorter", () => {
+    expect(nowLine({ name: "Compact conversation", toolKind: "think" }).words).toBe("Shortening the conversation to make room, which can take some minutes");
+  });
+
+  it("says it as it happens", () => {
+    expect(nowLine({ name: "pnpm build", toolKind: "execute" })).toMatchObject({ words: "Running", exact: "pnpm build" });
+    expect(nowLine({ name: "Edit src/a.ts", toolKind: "edit" })).toMatchObject({ words: "Changing", exact: "src/a.ts" });
+    expect(nowLine({ name: "Write src/a.ts", toolKind: "edit" })).toMatchObject({ words: "Writing" });
+    expect(nowLine({ name: 'grep "x" src', toolKind: "search" })).toMatchObject({ words: "Searching the files", exact: null });
   });
 });

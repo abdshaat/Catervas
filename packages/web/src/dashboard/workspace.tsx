@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import type { BrowserAccess, Session } from "./browser";
-import { SharedContext, type Shared } from "./context";
+import { SharedContext, useSpaces, type Shared } from "./context";
 import { Desk, forgetChoices, useDesk } from "./desk";
 import { Find, NewThread } from "./home";
 import { AgentPage, Artifact, Artifacts, Devices, Schedule, Settled, WaitingOnYou } from "./places";
@@ -63,7 +63,16 @@ function Screen({ desk }: { desk: Desk }) {
   useEffect(() => {
     document.title = `${TITLES[route.at]} · Catervas`;
   }, [route.at]);
+  const { space } = useSpaces();
+  const colour = useDesk(desk, (state) => state.groups.find((each) => each.id === (group ?? space?.id))?.colour);
   const address = addressOf(route);
+  // What went wrong belongs to the place where it did. What goes wrong with the press that leads here is newer, and stays.
+  const problem = useDesk(desk, (state) => state.problem);
+  const old = useRef(problem);
+  useEffect(() => {
+    if (old.current !== null && old.current === desk.get().problem) desk.closeProblem();
+  }, [desk, address]);
+  useEffect(() => void (old.current = problem), [problem]);
   const screen = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // A thread finds its place by itself (thread.tsx).
@@ -76,6 +85,7 @@ function Screen({ desk }: { desk: Desk }) {
       ref={screen}
       className="d-screen"
       data-came={came}
+      style={{ "--d-space": `var(--color-ws-${colour ?? "slate"}, var(--color-ws-slate))` } as CSSProperties}
       onScrollCapture={({ target }) => {
         if (target instanceof Element && target.matches(".d-scroll")) keepTop(address, target.scrollTop);
       }}

@@ -42,11 +42,15 @@ export function waitingBySpace(agents: readonly PhoneAgent[], threads: Readonly<
   return counts;
 }
 
+/** A thread in which nobody wrote yet, such as after a press on New thread. */
+const nobodyWrote = (thread: PhoneThread) =>
+  thread.title === null && thread.requests.length === 0 && !thread.state.settled && thread.state.reason === "idle" && !thread.state.failed;
+
 /** How many threads of an agent the sidebar shows. All of them are on the agent's own page. */
 export const RECENT = 5;
 
 export function threadsOfAgent(threads: readonly PhoneThread[], agentId: string): PhoneThread[] {
-  return threads.filter((thread) => thread.agentId === agentId).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  return threads.filter((thread) => thread.agentId === agentId && !nobodyWrote(thread)).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
 }
 
 export const recentThreads = (threads: readonly PhoneThread[], agentId: string): PhoneThread[] => threadsOfAgent(threads, agentId).slice(0, RECENT);

@@ -7,7 +7,9 @@ import {
 } from "lucide-react";
 import { openQuestion } from "./needsYou";
 import { useEffect, type ReactNode } from "react";
+import { askedLine } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
+import { AskedWhat } from "./AskedStep";
 import { isJobQuestion, jobQuestionParts, questionAbout } from "./jobAnswers";
 import {
   ago,
@@ -22,6 +24,7 @@ import {
 import { WorkspaceMark } from "./Rail";
 import { jobsHowTheyRun } from "./agentWords";
 import { store } from "./store";
+import { NEW_THREAD } from "./threadsLogic";
 import { Button, Seal } from "./ui";
 
 /*
@@ -167,7 +170,7 @@ export function RecentList({ items }: { items: RecentConversation[] }) {
           >
             <Seal agent={agent} size={24} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px]">{session.title?.trim() || "Untitled conversation"}</span>
+              <span className="block truncate text-[13px]">{session.title?.trim() || NEW_THREAD}</span>
               <span className="block truncate text-[12px] text-ink-3">
                 {agent.name} · {ago(session.createdAt)}
               </span>
@@ -282,9 +285,9 @@ export function NeedsYou({ agents, onOpen }: { agents: AgentView[]; onOpen: (age
                 {jobQuestionParts(permission.tool).question}
               </p>
             ) : (
-              <p className="min-w-0 flex-1 truncate text-[13px] text-ink" title={`${agent.name} wants to ${permission.tool}`}>
-                <span className="font-medium">{agent.name}</span> <span className="text-ink-2">wants to</span>{" "}
-                <span className="font-mono text-[12px]">{permission.tool}</span>
+              <p className="min-w-0 flex-1 truncate text-[13px] text-ink" title={`${agent.name} wants to ${askedLine(permission)}`}>
+                {permission.askedBy !== undefined && <span className="text-ink-2">A subagent of </span>}
+                <span className="font-medium">{agent.name}</span> <span className="text-ink-2">wants to</span> <AskedWhat asked={permission} oneLine />
               </p>
             )}
             <Button dense onClick={() => openQuestion(agent.id, permission.sessionId, (id, session) => store.selectSession(id, session), onOpen)}>

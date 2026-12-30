@@ -1,4 +1,5 @@
 import type { ToolKind } from "./events.js";
+import { onlyReads, ownTool } from "./step-words.js";
 
 /*
  * What a person must see of a step before they allow it, wherever the question shows: the dashboard, Home, Waiting on
@@ -28,6 +29,25 @@ const words = (name: string) => {
   const spaced = name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
+
+/**
+ * What the agent itself wrote about why it runs a command, or null when it wrote nothing. Claude Code and Codex give it
+ * beside the command. It is a claim of the agent, so the question shows it as the agent's words, never as a fact.
+ */
+export function saidWhy(asked: { tool: string; toolKind?: ToolKind | undefined; input?: string | undefined }): string | null {
+  if (asked.toolKind !== "execute" || asked.input === undefined) return null;
+  let given: unknown;
+  try {
+    given = JSON.parse(asked.input);
+  } catch {
+    return null;
+  }
+  const { description, justification } = (given ?? {}) as Record<string, unknown>;
+  const why = [description, justification].find((each) => typeof each === "string" && each.trim() !== "");
+  if (typeof why !== "string") return null;
+  const line = flat(withMarksShown(why));
+  return flat(asked.tool).includes(line) ? null : line;
+}
 
 /**
  * What a step was given and its question does not say. A program names a command in its question, but of the tool of a
@@ -73,8 +93,10 @@ export function unsaidOf(asked: { tool: string; toolKind?: ToolKind | undefined;
       ...(fields[OUTSIDE] === true ? [{ name: words(OUTSIDE), value: "true" }] : []),
     ];
   }
+  // A tool of Catervas that only reads does no more without its "false" than with it.
+  const reads = onlyReads(ownTool(tool) ?? "");
   return Object.entries(fields)
-    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .filter(([, value]) => value !== undefined && value !== null && value !== "" && !(reads && value === false))
     .map(([name, value]) => ({ name: words(name), value: typeof value === "string" ? value : JSON.stringify(value, null, 2) }))
     // A short value can be in the question by chance.
     .filter(({ value }) => value.length < 8 || !said(value));

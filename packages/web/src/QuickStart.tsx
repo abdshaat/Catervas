@@ -204,16 +204,16 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
             />
             <div className="mt-1 flex items-center gap-2 border-t border-line pt-2 text-[13px]">
               <label htmlFor={nameId} className="shrink-0 text-ink-3">
-                Project
+                {WORDS.projectName}
               </label>
               <input
                 id={nameId}
                 value={name}
                 maxLength={60}
                 autoComplete="off"
-                placeholder={START_NAME}
+                placeholder={WORDS.projectHint}
                 readOnly={busy || made !== null}
-                className="bare min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-2"
+                className="bare min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-3"
                 onChange={(event) => setName(event.target.value)}
               />
             </div>
@@ -319,6 +319,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
                   {WORDS.button(program)}
                 </Button>
                 <p className="text-[12px] text-balance text-ink-3">{WORDS.after(program)}</p>
+                <p className="text-[12px] text-balance text-ink-3">{WORDS.where}</p>
               </div>
             )
           )}

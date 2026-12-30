@@ -154,9 +154,17 @@ export const AgentEvent = z.discriminatedUnion("type", [
      */
     auto: z.boolean().optional(),
     /**
+     * What the person must know before they allow the step, in plain sentences, when Catervas knows of a danger
+     * (`dangersOf`). Only Catervas writes it. A step without one is not shown to be safe.
+     */
+    warnings: z.array(z.string()).optional(),
+    /** The files that the step is about, where the program names them beside its question and not in the input, as Codex does. */
+    files: z.array(z.string()).optional(),
+    /** What the call was given, in plain words, for a tool that Catervas knows (`jobInWords`). Only Catervas writes it. */
+    inWords: z.string().optional(),
+    /**
      * The call that started the subagent that asks, when a subagent asked in the main conversation. Not
-     * `parent`, which would take the question out of the main chat. Only conversations from before 21 December 2026
-     * hold it.
+     * `parent`, which would take the question out of the main chat.
      */
     askedBy: z.string().optional(),
   }),
@@ -184,8 +192,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
    * What the conversation is still waiting on after the reply ended, as the harness reported each one: a command
    * left running in the background, a watch on a condition, a wake-up the agent set, a helper agent, or a turn the
    * harness began by itself when one of them ended. Each list replaces the one before; an empty list means nothing.
+   *
+   * `unfinished` names the subagents that left the list now without finishing their work. Left out where nobody knows
+   * how one ended, and in events from before 29 December 2026.
    */
-  z.object({ type: z.literal("waiting.update"), items: z.array(WaitingItem) }),
+  z.object({ type: z.literal("waiting.update"), items: z.array(WaitingItem), unfinished: z.array(z.string()).optional() }),
   /** The harness's commands, as it lists them now. Each list replaces the one before. */
   z.object({ type: z.literal("commands.update"), commands: z.array(SlashCommand) }),
   /**

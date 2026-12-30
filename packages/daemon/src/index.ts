@@ -1,3 +1,4 @@
+export type { ReviewSettings } from "./code-review.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -53,10 +54,12 @@ export type {
   PendingPermission,
   SessionView,
   WorkspaceSpending,
+  HandedWork,
   WorkspaceThread,
 } from "./manager.js";
 export type { DeviceNews, PhoneView, PhonesView } from "./phones/phones.js";
 export type { WorkspaceNotice } from "./store-workspace.js";
+export type { WaitingMessageView } from "./waiting-messages.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export type { SkillCatalogEntry } from "./catalog.js";
 export { ECOSYSTEMS, type Ecosystem } from "./ecosystems.js";
@@ -97,7 +100,10 @@ export {
 export { codeMark } from "./code-mark.js";
 export type { SkillInfo } from "./library.js";
 export type { SkillContents } from "./skill-files.js";
-export type { ProjectFileView } from "./project-file.js";
+export type { MissingFile, ProjectFileView } from "./project-file.js";
+export type { ProjectRepository } from "./project-repository.js";
+export type { ChangedFile, PullRequestChanges } from "./pull-request-changes.js";
+export type { PullRequestMerge } from "./pull-request-merge.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
 export type { DiscordServer, DiscordStatus, SurfaceFactory, SurfaceHandlers } from "./discord-bridge.js";
@@ -167,6 +173,8 @@ export interface DaemonOptions {
   pullRequestCheckMs?: number;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
+  /** How long save_agent waits for the person before it lets its agent go on. For tests. */
+  agentAnswerWaitMs?: number;
   /** False to leave old tool output whole, for tests that read it; Catervas shortens it after 30 days otherwise. */
   historyTrim?: boolean;
   /** How Catervas asks whether a newer release exists. Tests give a stand-in for GitHub and a clock. */
@@ -372,6 +380,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   forgetLeftExportKeys(vault, (groupId) => store.getGroup(groupId) !== null);
   const manager = new AgentManager({
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
+    ...(options.agentAnswerWaitMs !== undefined && { agentAnswerWaitMs: options.agentAnswerWaitMs }),
     ...(options.threadRest && { threadRest: options.threadRest }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
@@ -558,6 +567,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
     manager.exports.start(options.exportCheckMs);
     // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments.
+    manager.codeReview.start(options.pullRequestCheckMs);
     manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
     // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
     manager.threadPullRequests.start();

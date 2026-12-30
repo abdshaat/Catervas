@@ -1,9 +1,10 @@
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AgentView, HomeSkill, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { CatalogPicker } from "./Catalog";
 import { AgentMark, CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
 import { DIRECTORY_CATEGORIES, directoryCategory } from "./directoryLogic";
+import { NewSkill } from "./NewSkill";
 import { pageOf } from "./paging";
 import type { Holder } from "./Settings";
 import { skillLibrary, type LibrarySkill } from "./skillLibrary";
@@ -173,12 +174,10 @@ export function SkillsPage({
   agent,
   shelf,
   catalog,
-  restartWaiting,
 }: {
   agent: AgentView;
   shelf: SkillInfo[];
   catalog: SkillCatalogEntry[];
-  restartWaiting: boolean;
 }) {
   const [homeSkills, readAgain] = useHomeSkills(agent);
   const library = skillLibrary({ catalog, shelf, own: agent.skills, inherited: agent.inheritedSkills, made: homeSkills }).filter((entry) => entry.state !== "off");
@@ -188,23 +187,12 @@ export function SkillsPage({
   const openedEntry = library.find((entry) => entry.name === opened);
   const [pageNumber, setPageNumber] = useState(1);
   const [showAll, setShowAll] = useState(false);
+  const [writing, setWriting] = useState(false);
   const page = pageOf(held, pageNumber, 6);
   const fromWorkspace = held.filter((entry) => entry.state === "workspace").length;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="@container max-w-5xl space-y-10 px-4 pt-5 pb-12 md:px-6">
-        {restartWaiting && agent.state === "running" && (
-          <div className="sticky top-0 z-10 -mt-5 bg-canvas pt-5 pb-2">
-            <div role="status" className="notice flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
-              <span className="min-w-0 flex-1">
-                Changes are waiting. They take effect when the agent restarts.
-              </span>
-              <Button variant="primary" onClick={() => void store.lifecycle(agent.id, "restart")}>
-                Restart now
-              </Button>
-            </div>
-          </div>
-        )}
         {made.length > 0 && (
           <Shelf title={`${agent.name}'s own skills`} note="In its home folder, where the agent or its program put them. They are always on.">
             <RowGrid>
@@ -256,8 +244,20 @@ export function SkillsPage({
           own={made.map((entry) => entry.name)}
           title="Add a skill"
           intro="A skill is a set of instructions the agent reads only when a task calls for it, so many skills do not slow it down."
+          actions={
+            <Button variant="primary" className="!h-10" icon={<Plus size={15} aria-hidden />} onClick={() => setWriting(true)}>
+              Write your own skill
+            </Button>
+          }
         />
       </div>
+      {writing && (
+        <NewSkill
+          intro={`Instructions ${agent.name} reads when a task needs them. You can give the skill to other agents in Catervas Skills.`}
+          onAdded={(name) => void store.attachSkill(agent.id, name)}
+          onClose={() => setWriting(false)}
+        />
+      )}
       {openedEntry && (
         <HeldSkillCard
           key={openedEntry.name}

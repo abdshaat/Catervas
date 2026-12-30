@@ -1,3 +1,4 @@
+import { RestartDialog, RestartNotice } from "./RestartNotice";
 import {
   ChevronRight,
   LoaderCircle,
@@ -283,6 +284,7 @@ export function App() {
       <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"} ${railHidden && !noRail ? "sidebar-hidden" : ""}`}>
         <ConnectionLine state={state} />
         <UpdateNotice />
+        <RestartDialog />
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
@@ -327,7 +329,6 @@ export function App() {
             skills={state.skills}
             skillCatalog={state.skillCatalog}
             github={state.github}
-            restartWaiting={state.restartWaiting}
             sessions={state.sessions}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
@@ -364,7 +365,6 @@ export function App() {
             events={state.events[agent.id] ?? []}
             skills={state.skills}
             skillCatalog={state.skillCatalog}
-            restartWaiting={state.restartWaiting[agent.id] === true}
             tab={agentTab}
             onTab={(tab) => store.showAgentTab(tab)}
             onBack={() => setNarrow("list")}
@@ -618,13 +618,11 @@ function AgentPage({
   events,
   skills,
   skillCatalog,
-  restartWaiting,
   tab,
   onTab: setTab,
   onBack,
 }: {
   onBack: () => void;
-  restartWaiting: boolean;
   skills: SkillInfo[];
   skillCatalog: SkillCatalogEntry[];
   /** The open tab, kept by the page above so Settings can lead to the Skills tab. */
@@ -640,9 +638,11 @@ function AgentPage({
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
   // the terminal leaves); the agent's ⋯ menu still opens it, and while it is open its tab shows where the person is.
   const tabList = agentTabsFor(agent).filter((each) => each !== "terminal" || tab === "terminal");
-  // In a chat the header also names the conversation. With the tab of the person's own account there too, the words of every tab would
-  // push the last ones out of sight, so on a middling screen only the open tab and that one keep theirs.
-  const tight = tab === "chat" && tabList.some(isAccountTab);
+  // The words of the tabs show where the header has room for them. The header measures itself, not the window, because the sidebars
+  // take 488 px of it and the last tabs then lay behind Stop (user test of 29 December 2026). In a chat the header also
+  // names the conversation, so there the open tab and the tab of the person's own account keep their words the longest.
+  const wordRoom = (id: Tab) =>
+    id === tab ? "@max-[47rem]:hidden" : tab !== "chat" || isAccountTab(id) ? "@max-[58rem]:hidden" : tabList.some(isAccountTab) ? "@max-[80rem]:hidden" : "@max-[66rem]:hidden";
   const tabPill = useSlidingPill(tabs, tab);
   // On a narrow screen the row of tabs scrolls, and the open tab must be in sight.
   useEffect(() => {
@@ -665,23 +665,23 @@ function AgentPage({
     <main className="relative flex min-h-0 flex-1 bg-canvas text-ink">
       <div className="flex min-w-0 flex-1 flex-col">
         {/* One thin header, as in the redesign of 16 December 2026: the agent, its state, its parts and Start or Stop. */}
-        <header className="shrink-0 border-b border-line">
+        <header className="@container shrink-0 border-b border-line">
           <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
             <Button variant="quiet" className="shrink-0 md:hidden" iconOnly title="Show the sidebar" aria-label="Show the sidebar" onClick={onBack}>
               <MenuIcon size={16} aria-hidden />
             </Button>
-            <div className="flex min-w-[5rem] flex-1 items-center gap-2 md:flex-none">
+            <div className="flex min-w-[5rem] flex-1 items-center gap-2 md:flex-initial">
               <Seal agent={agent} size={18} />
-              <h1 className="min-w-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em]" title={agent.name}>
+              <h1 className="min-w-10 shrink-[99999] truncate font-sans text-[14px] font-semibold tracking-[-0.01em]" title={agent.name}>
                 {agent.name}
               </h1>
-              <button className="shrink-0 rounded-full max-sm:hidden" title={`${status.label}. Show the details`} onClick={() => store.openSettings(agent.id, "details")}>
+              <button className="flex min-w-0 rounded-full max-sm:hidden" title={`${status.label}. Show the details`} onClick={() => store.openSettings(agent.id, "details")}>
                 <StatusPill status={status} />
               </button>
             </div>
             {/* The open conversation and its menu sit in the header, as on claude.ai, so the chat has no second bar. */}
             {tab === "chat" && (
-              <div className="flex min-w-0 items-center gap-1 max-md:hidden">
+              <div className="hidden min-w-[13.5rem] shrink-[99999] items-center gap-1 md:@min-[47rem]:flex">
                 <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />
                 <ConversationBar agent={agent} sessions={sessions} sessionId={sessionId} onPick={picked} inHeader />
               </div>
@@ -690,7 +690,7 @@ function AgentPage({
               ref={tabs}
               role="tablist"
               aria-label="Views of this agent"
-              className="relative ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto"
+              className="relative ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto md:shrink-0"
               onKeyDown={(event) => {
                 // Arrow keys move between the tabs, as in any tab list.
                 const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -721,7 +721,7 @@ function AgentPage({
                   <span aria-hidden className="inline-flex shrink-0 [&_svg]:size-[14px]">
                     {AGENT_TAB_ICONS[id]}
                   </span>
-                  <span className={tight && id !== tab && !isAccountTab(id) ? "max-2xl:hidden" : "max-xl:hidden"}>{TAB_LABELS[id]}</span>
+                  <span className={wordRoom(id)}>{TAB_LABELS[id]}</span>
                 </button>
               ))}
             </div>
@@ -753,13 +753,14 @@ function AgentPage({
           </div>
         </header>
 
+        <RestartNotice agent={agent} />
         <div ref={tabPanel} id="agent-view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="flex min-h-0 flex-1 flex-col">
           {tab === "jobs" && !agent.group ? (
             <AgentJobsView agent={agent} agents={[agent]} />
           ) : tab === "terminal" ? (
             <Terminal agent={agent} />
           ) : tab === "customize" ? (
-            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} />
+            <CustomizePage agent={agent} onOpenSkills={() => setTab("skills")} />
           ) : tab === "claude-connectors" && agent.claudeConnectors ? (
             <ClaudeConnectors key={agent.id} agent={agent} />
           ) : tab === "chatgpt-connectors" && agent.chatgptConnectors ? (
@@ -767,12 +768,14 @@ function AgentPage({
           ) : tab === "loops" ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (
-            <SkillsPage key={agent.id} agent={agent} shelf={skills} catalog={skillCatalog} restartWaiting={restartWaiting} />
+            <SkillsPage key={agent.id} agent={agent} shelf={skills} catalog={skillCatalog} />
           ) : (
             <>
-              {/* On a phone the header has no room for the conversation, so it keeps its own bar there. */}
-              <div className="md:hidden">
-                <ConversationBar agent={agent} sessions={sessions} sessionId={sessionId} onPick={picked} />
+              {/* On a phone, and beside two sidebars on a small screen, the header has no room for the conversation, so it keeps its own bar there. */}
+              <div className="@container">
+                <div className="md:@min-[47rem]:hidden">
+                  <ConversationBar agent={agent} sessions={sessions} sessionId={sessionId} onPick={picked} />
+                </div>
               </div>
               <Chat
                 agent={agent}
@@ -800,11 +803,9 @@ const TAB_LABELS = AGENT_TAB_LABELS;
  */
 function CustomizePage({
   agent,
-  restartWaiting,
   onOpenSkills,
 }: {
   agent: AgentView;
-  restartWaiting: boolean;
   onOpenSkills: () => void;
 }) {
   const state = useCatervas();
@@ -825,7 +826,6 @@ function CustomizePage({
       confirmDelete={ask.confirmDelete}
       toolchains={state.toolchains}
       github={state.github}
-      restartWaiting={restartWaiting}
       onOpenSkills={onOpenSkills}
     />
   );

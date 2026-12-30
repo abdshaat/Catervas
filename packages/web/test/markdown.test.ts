@@ -123,6 +123,25 @@ describe("reading the blocks of a reply", () => {
     expect(table.rows).toHaveLength(2);
   });
 
+  it("recognises a table right under a sentence, and one inside a list", () => {
+    expect(parseBlocks("The rows are:\n| Name | State |\n|---|---|\n| a | ready |\nThat is all.").map((each) => each.kind)).toEqual(["paragraph", "table", "paragraph"]);
+    const [list, table, more] = parseBlocks("1. Read the rows:\n   | Name | State |\n   |---|---|\n   | a | ready |\n2. Correct them");
+    expect(list).toMatchObject({ kind: "list", items: [{ content: [{ kind: "text", text: "Read the rows:" }] }] });
+    expect(table).toMatchObject({ kind: "table", rows: [[[{ text: "a" }], [{ text: "ready" }]]] });
+    expect(more).toMatchObject({ kind: "list", items: [{ number: 2 }] });
+  });
+
+  it("reads the side of each column, a divider of one dash, and a new line inside a cell", () => {
+    const [table] = parseBlocks("| Name | Rows | State |\n|:-|-:|:-:|\n| a | 1,077 | ready<br>today |");
+    expect(table).toMatchObject({ kind: "table", align: ["left", "right", "center"] });
+    if (table?.kind !== "table") throw new Error("not a table");
+    expect(table.rows[0]![2]).toEqual([{ kind: "text", text: "ready\ntoday" }]);
+  });
+
+  it("does not take a line of dashes under words with a bar for a table", () => {
+    expect(parseBlocks("a | b\n---").map((each) => each.kind)).toEqual(["paragraph", "rule"]);
+  });
+
   it("treats a line with a bar but no divider as ordinary text", () => {
     expect(parseBlocks("a | b")[0]).toMatchObject({ kind: "paragraph" });
   });

@@ -1,3 +1,4 @@
+import { ReviewInput } from "./code-review.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,6 +35,7 @@ import type { DiscordLink } from "./discord-bridge.js";
 import { registerOutsideChat, type OutsideChat } from "./outside-chat.js";
 import type { SlackLinks } from "./slack-bridge.js";
 import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
+import type { QuestionSettings } from "@catervas/core";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
 import { Autostart } from "./autostart.js";
 import { runChecks } from "./doctor.js";
@@ -66,6 +68,7 @@ import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCodemapRoutes } from "./context/codemap/routes.js";
+import { registerAgentsMcp } from "./agents-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
 import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./loop-book.js";
 import { parseJobSave } from "./job-book.js";
@@ -116,16 +119,21 @@ export interface ApiOptions {
   computerName: () => string;
 }
 
-const PromptBody = z
-  .object({
-    text: z.string(),
-    /** The files the person attached, by the ids their uploads were given. */
-    uploads: z.array(z.string().max(64)).max(MAX_ATTACHMENTS).optional(),
-  })
-  .refine((body) => body.text.trim() !== "" || (body.uploads?.length ?? 0) > 0, { message: "Write a message first." });
+const Message = z.object({
+  text: z.string(),
+  /** The files the person attached, by the ids their uploads were given. */
+  uploads: z.array(z.string().max(64)).max(MAX_ATTACHMENTS).optional(),
+});
+const saysSomething = (body: z.infer<typeof Message>) => body.text.trim() !== "" || (body.uploads?.length ?? 0) > 0;
+const PromptBody = Message.refine(saysSomething, { message: "Write a message first." });
+/** The name that the page gives a waiting message. */
+const WaitingId = z.string().regex(/^[\w-]{1,64}$/);
+const WaitingChoiceBody = z.object({ option: z.string().min(1).max(200), value: z.string().min(1).max(200) });
+const WaitingBody = Message.extend({ id: WaitingId, choices: z.array(WaitingChoiceBody).max(10).optional() }).refine(saysSomething, { message: "Write a message first." });
 
 /** The name of a file being uploaded, given in the address because the body is the file itself. */
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
+const NewThreadBody = z.strictObject({ inPlaceOf: z.string().min(1).optional() });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
 const ClaudeAllowedBody = z.object({ id: z.string().min(1).max(200), on: z.boolean() });
@@ -134,7 +142,7 @@ const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.bool
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
-  /** For a job's question answered with Ask for changes: what to change. */
+  /** What to change, for a job's question answered with Ask for changes, or what to do instead, beside a no to a step. */
   note: z.string().max(4000).optional(),
 });
 const JobSwitchBody = z.object({ on: z.boolean() });
@@ -146,6 +154,8 @@ const AddEcosystemBody = z.object({
   id: z.string(),
   skills: z.array(z.string()).max(100),
 });
+const PullRequestQuery = z.object({ url: z.string().max(500) });
+const PullRequestMergeBody = z.object({ url: z.string().max(500), commit: z.string().min(1).max(100), into: z.string().min(1).max(500) });
 const CloneBody = z.object({ fullName: z.string() });
 const DiscordBody = z.object({ token: z.string().min(1) });
 const DiscordOwnerBody = z.object({ ownerId: z.string().min(1).max(100) });
@@ -222,7 +232,7 @@ const Subscribe = z.object({
   /** Left out by a reader that wants only what happens from now on. */
   after: z.number().int().min(0).optional(),
 });
-const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
+const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional(), asked: z.string().optional() });
 const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional(), from: z.coerce.number().int().min(1).optional() });
 const MarksQuery = z.object({ before: z.coerce.number().int().min(1).optional(), words: z.string().max(200).optional() });
 const MessageSearchQuery = z.object({ words: z.string().max(200), box: z.string().max(64).optional() });
@@ -647,6 +657,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return reply.code(201).send(await manager.cloneRepository(request.params.id, body.fullName));
   });
 
+  // Put one of the workspace's repositories into the empty project folder of an agent. The agent's view says how it goes.
+  routes.post<{ Params: Params }>("/api/agents/:id/project-repository", async (request, reply) => {
+    const body = CloneBody.parse(request.body);
+    return reply.code(202).send(manager.chooseProjectRepository(request.params.id, body.fullName));
+  });
+
   // Called by git inside an agent, which proves itself with the agent's own secret.
   routes.get<{ Params: { agentId: string }; Querystring: { host?: string; path?: string } }>(
     "/agent/:agentId/git-credential",
@@ -658,6 +674,15 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         request.query.path ?? "",
       ),
   );
+
+  routes.get<{ Params: Params }>("/api/groups/:id/code-review", async request =>
+    manager.codeReview.settings(request.params.id));
+  routes.post<{ Params: Params }>("/api/groups/:id/code-review", async request =>
+    manager.codeReview.add(request.params.id, ReviewInput.parse(request.body)));
+  routes.put<{ Params: Params }>("/api/groups/:id/code-review", async request => {
+    const input = z.object({ id: z.string(), action: z.enum(["remove", "retry"]) }).parse(request.body);
+    return manager.codeReview.change(request.params.id, input.id, input.action);
+  });
 
   // The repositories a workspace's agents work on, each checked with GitHub when asked for.
   routes.get<{ Params: Params }>("/api/groups/:id/repositories", async (request) =>
@@ -772,6 +797,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The limits every loop has unless it has its own, in Settings.
   routes.get("/api/loop-settings", async () => manager.loops.settings());
   routes.put("/api/loop-settings", async (request) => manager.loops.setSettings(parseLoopSettings(request.body)));
+
+  // What Catervas asks the person beside the questions of an agent's own mode (Settings, Questions).
+  routes.get("/api/question-settings", async () => manager.questions.view());
+  routes.put("/api/question-settings", async (request) => manager.questions.change(request.body));
 
   // The goal of each workspace, which the person sets by changing the workspace itself, with PATCH
   // /api/groups/:id, and hands to the workspace's agent here.
@@ -1001,7 +1030,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A page's versions, newest first; one version's text; and restoring one as a new version.
   routes.get<{ Params: Params }>("/api/items/:id/versions", async (request) => manager.items.versions(request.params.id));
   routes.get<{ Params: Params & { number: string } }>("/api/items/:id/versions/:number", async (request) =>
-    manager.items.readVersion(request.params.id, Number(request.params.number)),
+    manager.items.versionBesideCurrent(request.params.id, Number(request.params.number)),
   );
   routes.post<{ Params: Params & { number: string } }>("/api/items/:id/versions/:number/restore", async (request) =>
     manager.items.restoreVersion(request.params.id, Number(request.params.number)),
@@ -1229,11 +1258,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   registerOutsideChat(routes, options.outsideChat);
 
-  // The model or the effort of one thread alone (owner, 19 December 2026).
+  // The mode, the model or the effort of one thread alone (owner, 19 and 29 December 2026).
   routes.put<{ Params: Params & { session: string; option: string } }>("/api/agents/:id/sessions/:session/options/:option", async (request) => {
     const { value } = OptionBody.parse(request.body);
     return manager.setSessionOption(request.params.id, request.params.session, request.params.option, value);
   });
+
+  // What an agent that opened no thread yet offers, learnt from its program.
+  routes.post<{ Params: Params }>("/api/agents/:id/options/learn", async (request) => manager.learnOptions(request.params.id));
 
   routes.put<{ Params: Params & { option: string } }>("/api/agents/:id/options/:option", async (request) => {
     const { value } = OptionBody.parse(request.body);
@@ -1284,6 +1316,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     ),
   );
 
+  // What the agent's program keeps in its own files: the services it connected, and what the person allowed for good.
+  routes.get<{ Params: Params }>("/api/agents/:id/services", async (request) => manager.services(request.params.id));
+  routes.get<{ Params: Params }>("/api/agents/:id/allowed", async (request) => manager.allowedForGood(request.params.id));
+  routes.post<{ Params: Params }>("/api/agents/:id/allowed/remove", async (request) =>
+    manager.askAgainFor(request.params.id, z.strictObject({ rule: z.string().min(1) }).parse(request.body).rule),
+  );
+
   routes.get<{ Params: Params }>("/api/agents/:id/previews", async (request) =>
     manager.previews(request.params.id),
   );
@@ -1299,7 +1338,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
     manager.refuseChatOfJobsOnly(request.params.id, null);
-    const session = await manager.newSession(request.params.id, {});
+    // A new thread in the place of one that cannot be picked up again gets that one's mode. No other choice comes in here.
+    const { inPlaceOf } = NewThreadBody.parse(request.body ?? {});
+    const session = await manager.newSession(request.params.id, inPlaceOf === undefined ? {} : { inPlaceOf });
     return reply.code(201).send(session);
   });
 
@@ -1331,6 +1372,28 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return reply.code(202).send({ ok: true, outcome });
     },
   );
+
+  // A message for an agent that works. Catervas keeps it, with its files, and sends it when the agent is free, whether a
+  // page is open or not. The page names it, so that it can ask again after a lost answer without sending it twice.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/waiting", async (request, reply) => {
+    const body = WaitingBody.parse(request.body);
+    manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+    manager.waitWithMessage(request.params.id, request.params.session!, { id: body.id, text: body.text, uploads: body.uploads ?? [], choices: body.choices ?? [] });
+    return reply.code(202).send({ ok: true });
+  });
+  // A model or an effort for the message that goes next, chosen while it waits.
+  routes.put<{ Params: Params }>("/api/agents/:id/sessions/:session/waiting/choices", async (request) => {
+    manager.chooseForWaitingMessage(request.params.id, request.params.session!, WaitingChoiceBody.parse(request.body));
+    return { ok: true };
+  });
+  routes.post<{ Params: Params & { message?: string } }>("/api/agents/:id/sessions/:session/waiting/:message/take-back", async (request) =>
+    manager.takeWaitingMessageBack(request.params.id, request.params.session!, WaitingId.parse(request.params.message)),
+  );
+  routes.post<{ Params: Params & { message?: string } }>("/api/agents/:id/sessions/:session/waiting/:message/now", async (request, reply) => {
+    manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+    const outcome = await manager.sendWaitingMessageNow(request.params.id, request.params.session!, WaitingId.parse(request.params.message));
+    return reply.code(202).send({ ok: true, outcome });
+  });
 
   // A file for a message the person is writing, sent on its own as raw bytes. The answer is the id the message
   // names it by. The file is checked now, so that a refusal is shown while the message is still being written.
@@ -1420,7 +1483,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.history(request.params.id, request.params.session!, query.before ?? null, query.from ?? null);
   });
 
-  // The messages of one conversation, or those that hold some words, for the message tree beside the chat.
+  // The important points of one conversation, or the messages that hold some words, for the message tree beside the chat.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/marks", async (request) => {
     const query = MarksQuery.parse(request.query);
     return { marks: await manager.marks(request.params.id, request.params.session!, query.before ?? null, query.words ?? null) };
@@ -1434,6 +1497,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A file that a thread tells of, as it is now in the agent's project: what to show of it, or with `download` the file.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/file", async (request, reply) => {
     const query = ProjectFileQuery.parse(request.query);
+    // Of a file that waits to be written, "it is not there" is an answer and no error, which the browser would log.
+    if (query.asked !== undefined) return manager.askedFile(request.params.id, request.params.session!, query.path);
     const file = await manager.projectFile(request.params.id, request.params.session!, query.path);
     reply.header("Cache-Control", "no-store");
     if (query.download === undefined) return viewOfFile(file);
@@ -1444,6 +1509,18 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       .header("X-Content-Type-Options", "nosniff")
       .send(Buffer.from(file.bytes));
   });
+
+  // What a pull request of a thread changes, read from GitHub at this moment.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/pull-request", async (request, reply) => {
+    const { url } = PullRequestQuery.parse(request.query);
+    reply.header("Cache-Control", "no-store");
+    return manager.pullRequestChanges(request.params.id, request.params.session!, url);
+  });
+
+  // The person merges it from the view of its changes: the commit and the target that they saw there.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/pull-request/merge", async (request) =>
+    manager.mergePullRequest(request.params.id, request.params.session!, PullRequestMergeBody.parse(request.body)),
+  );
 
   // Live updates. A reader says which agent it wants. If it gives the last
   // event number it has seen, it gets everything after that, then new events as
@@ -1521,6 +1598,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.notices.on("goal", onGoal);
     const onFirstUse = (firstUse: FirstUseView) => send({ type: "first-use", firstUse });
     options.firstUse.on("changed", onFirstUse);
+    const onQuestions = (questions: QuestionSettings) => send({ type: "questions", questions });
+    manager.questions.on("changed", onQuestions);
     // A phone or a browser came to this computer for the first time. A phone's own stream leaves this out.
     const onDevice = (device: DeviceNews) => send({ type: "new-device", device });
     const devices = options.phones();
@@ -1530,6 +1609,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
+      manager.questions.off("changed", onQuestions);
       devices.off("device", onDevice);
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
@@ -1585,7 +1665,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.context,
     manager.threads,
   );
-  await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  await registerJobsMcp(routes, manager.jobs, (agentId, secret, conversation) => manager.jobsCaller(agentId, secret, conversation), manager.loops);
+  await registerAgentsMcp(routes, (agentId, secret, conversation) => manager.agentsCaller(agentId, secret, conversation));
   registerPhoneSetup(routes, manager);
   registerPhoneCommands(routes, manager);
   registerPhoneReading(routes, manager);

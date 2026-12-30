@@ -93,13 +93,13 @@ const dictionary = {
 };
 
 /**
- * The rule that draws a blue line beside each changed block, found by the id the editor gives its block. The line is
+ * The rule that draws a line beside each changed block, blue for what is new and red for what is gone, found by the id the editor gives its block. The line is
  * the block's own left border, with the block moved left by as much, so its text stays where it was and nothing
  * around it can cut the line off.
  */
-function changedLines(ids: string[]): string {
+function changedLines(ids: string[], colour: "changed" | "fail"): string {
   const selector = ids.map((id) => `.catervas-doc .bn-block[data-id="${CSS.escape(id)}"] > .bn-block-content`).join(",\n");
-  return `${selector} { margin-left: -14px; padding-left: 11px; border-left: 3px solid var(--color-changed); }`;
+  return `${selector} { margin-left: -14px; padding-left: 11px; border-left: 3px solid var(--color-${colour}); }`;
 }
 
 /**
@@ -117,6 +117,7 @@ export default function PageEditor({
   pageId,
   editable = true,
   marked = [],
+  gone = [],
   toStart,
 }: {
   content: unknown;
@@ -133,6 +134,8 @@ export default function PageEditor({
    * built last in stage 4 so that it is easy to leave out.
    */
   marked?: string[];
+  /** In an earlier version: the blocks that the current version no longer has, by id, which get a red line. */
+  gone?: string[];
   /** Filled with a way to put the cursor at the start of the text, for Enter in the title. */
   toStart?: MutableRefObject<(() => void) | null>;
 }) {
@@ -265,7 +268,8 @@ export default function PageEditor({
 
   return (
     <div ref={sheet} className="catervas-doc catervas-doc-page mx-auto w-full flex-1 px-2 pt-3 pb-[30vh] md:px-6">
-      {marked.length > 0 && <style>{changedLines(marked)}</style>}
+      {marked.length > 0 && <style>{changedLines(marked, "changed")}</style>}
+      {gone.length > 0 && <style>{changedLines(gone, "fail")}</style>}
       {/* The text sits on the page's own surface with no frame around it, as in Notion. Until 2026-11-19 it sat on a
           bordered sheet; the room left under the text lets its last lines be read in the middle of the screen. */}
       <div className="catervas-doc-sheet min-h-[40vh]">

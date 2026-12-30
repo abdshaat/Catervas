@@ -2,9 +2,9 @@ import { useState, type ReactNode } from "react";
 import type { ThreadRequest } from "@catervas/core";
 import type { WorkspaceThread } from "@catervas/daemon";
 import { PullRequestSymbol } from "./PullRequestSymbol";
-import { store } from "./store";
-import { pullRequestWords, requestMark, requestOutcome, stoppedThreads, threadTitle } from "./threadsLogic";
-import { Button } from "./ui";
+import { store, useCatervas } from "./store";
+import { PULL_WORDS, pullRequestWords, pullState, requestMark, requestOutcome, stoppedThreads, threadTitle } from "./threadsLogic";
+import { Button, ConfirmButton } from "./ui";
 
 /**
  * What Waiting on you, Settled and the panel beside the chat draw of a thread (owner, 19 December 2026): the
@@ -36,58 +36,58 @@ const MARK_TONE: Record<ThreadRequest["state"], string> = {
  * says what came of it.
  */
 export function RequestRow({ request, outcome = false }: { request: ThreadRequest; outcome?: boolean }) {
-  const [closing, setClosing] = useState(false);
+  const { questions } = useCatervas();
   const mark = requestMark(request);
   const pulls = request.state === "merge" || request.state === "open" ? pullRequestWords(request) : null;
   const result = outcome && (request.state === "settled" || request.state === "closed") ? requestOutcome(request) : null;
   return (
-    <li className="flex min-h-7 items-start gap-2 text-[13px]">
+    <li className="flex min-h-7 flex-wrap items-start gap-x-2 gap-y-1 text-[13px]">
       <span className={`mt-px w-4 shrink-0 text-center font-medium ${MARK_TONE[request.state]}`} title={mark.label} aria-hidden>
         {mark.symbol}
       </span>
       <span className="sr-only">{mark.label}:</span>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-32">
         <span className={`[overflow-wrap:anywhere] ${request.state === "closed" ? "text-ink-3 line-through" : "text-ink"}`}>{request.words}</span>
         {pulls && <span className="ml-1.5 text-[12px] text-ink-3">{pulls}</span>}
         {result && <span className="mt-0.5 block text-[12px] text-ink-3 [overflow-wrap:anywhere]">{result}</span>}
       </span>
       {request.state === "open" && (
-        <Button
-          variant="quiet"
-          dense
-          className="-my-0.5 shrink-0"
-          aria-busy={closing || undefined}
-          disabled={closing}
-          title="Close this request: you no longer want it"
-          aria-label={`Close the request “${request.words}”`}
-          onClick={() => {
-            setClosing(true);
-            void store.closeRequest(request.agentId, request.sessionId, request.id).finally(() => setClosing(false));
-          }}
-        >
-          Close
-        </Button>
+        <span className="-my-0.5 max-w-full">
+          <ConfirmButton
+            dense
+            ask={questions.closeRequest}
+            title="Close this request: you no longer want it"
+            aria-label={`Close the request “${request.words}”`}
+            question="You no longer want it. Work that runs now goes on."
+            confirmLabel="Close the request"
+            onConfirm={() => void store.closeRequest(request.agentId, request.sessionId, request.id)}
+          >
+            Close
+          </ConfirmButton>
+        </span>
       )}
     </li>
   );
 }
 
 /** The pull requests that a thread opened and that none of its requests holds, each as a link to GitHub. */
-export function OtherPullRequests({ pulls }: { pulls: WorkspaceThread["otherPullRequests"] }) {
+export function OtherPullRequests({ thread }: { thread: Pick<WorkspaceThread, "otherPullRequests" | "requests"> }) {
+  const pulls = thread.otherPullRequests;
   if (pulls.length === 0) return null;
+  const title = `${thread.requests.some((request) => request.pullRequests.length > 0) ? "More pull" : "Pull"} requests of this thread`;
   // Two repositories can have the same number, so the repository shows when there are several.
   const several = new Set(pulls.map((pull) => pull.repo)).size > 1;
   return (
     <div className="mt-2 text-[12px] text-ink-3">
-      <p>More pull requests of this thread</p>
-      <ul aria-label="More pull requests of this thread" className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+      <p>{title}</p>
+      <ul aria-label={title} className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
         {pulls.map((pull) => (
           <li key={pull.url}>
-            <a className="inline-flex items-center gap-1 text-ink-2 hover:text-ink hover:underline" href={pull.url} target="_blank" rel="noopener noreferrer" title={`${pull.repo} #${pull.number} · ${pull.state}`}>
-              <PullRequestSymbol state={pull.state} size={13} />
+            <a className="inline-flex items-center gap-1 text-ink-2 hover:text-ink hover:underline" href={pull.url} target="_blank" rel="noopener noreferrer" title={`${pull.repo} #${pull.number} · ${PULL_WORDS[pullState(pull)]}`}>
+              <PullRequestSymbol state={pullState(pull)} size={13} />
               {several && `${pull.repo.split("/")[1]} `}#{pull.number}
               <span className="sr-only">
-                {pull.repo}, {pull.state}
+                {`${pull.repo}, ${PULL_WORDS[pullState(pull)]}`}
               </span>
             </a>
           </li>
@@ -105,24 +105,46 @@ function SettledRequests({ requests, title }: { requests: ThreadRequest[]; title
   return (
     <>
       {current ? (
-        <ul key={current.id} aria-label="Requests" className="my-3 min-h-0 flex-1 overflow-y-auto">
+        <ul key={current.id} tabIndex={0} aria-label="Requests" className="my-3 min-h-0 flex-1 overflow-y-auto">
           <RequestRow request={current} outcome />
         </ul>
       ) : (
         <p className="my-3 flex-1 text-[13px] text-ink-3">No requests</p>
       )}
-      <div role="group" aria-label={`Requests in ${title}`} className="flex items-center justify-between border-t border-line pt-2">
+      {requests.length > 1 && <div role="group" aria-label={`Requests in ${title}`} className="flex items-center justify-between border-t border-line pt-2">
         <Button dense variant="quiet" disabled={index <= 0} onClick={() => setPage(index - 1)}>
           Previous
         </Button>
         <span aria-live="polite" aria-atomic="true" className="text-[12px] tabular-nums text-ink-3">
-          {current ? `${index + 1} of ${requests.length}` : "0 of 0"}
+          {index + 1} of {requests.length}
         </span>
         <Button dense variant="quiet" disabled={index + 1 >= requests.length} onClick={() => setPage(index + 1)}>
           Show more
         </Button>
-      </div>
+      </div>}
     </>
+  );
+}
+
+/** Settles a whole thread by hand, on its card and beside the chat. */
+export function SettleButton({ thread }: { thread: Pick<WorkspaceThread, "agentId" | "sessionId" | "title"> }) {
+  const [settling, setSettling] = useState(false);
+  return (
+    <Button
+      variant="quiet"
+      dense
+      className="-my-0.5 shrink-0"
+      aria-busy={settling || undefined}
+      disabled={settling}
+      title="Settle this thread: its open requests count as finished, and it moves to Settled until you write in it again"
+      aria-label={`Settle the thread “${threadTitle(thread)}”`}
+      onClick={() => {
+        setSettling(true);
+        void store.settleThread(thread.agentId, thread.sessionId).finally(() => setSettling(false));
+      }}
+    >
+      Settle
+    </Button>
   );
 }
 
@@ -150,7 +172,7 @@ export function GoOnButton({ thread }: { thread: WorkspaceThread }) {
 /** The sentence about a thread's state, as a soft pill: pink when it needs the person, grey otherwise. */
 export function DetailPill({ detail, needsYou }: { detail: string; needsYou: boolean }) {
   return (
-    <span className={`inline-flex max-w-full rounded-full px-2 py-0.5 text-[12px] font-medium [overflow-wrap:anywhere] ${needsYou ? "bg-wait-soft text-wait-ink" : "bg-idle-soft text-idle-ink"}`}>
+    <span className={`inline-flex max-w-full rounded-xl px-2 py-0.5 text-[12px] font-medium [overflow-wrap:anywhere] ${needsYou ? "bg-wait-soft text-wait-ink" : "bg-idle-soft text-idle-ink"}`}>
       {detail}
     </span>
   );
@@ -184,7 +206,6 @@ export function ThreadCard({
   red?: boolean;
   children?: ReactNode;
 }) {
-  const [settling, setSettling] = useState(false);
   const title = threadTitle(thread);
   const detail = thread.state.settled ? null : thread.state.detail;
   return (
@@ -198,23 +219,7 @@ export function ThreadCard({
         >
           {outcome ? <span className="line-clamp-2">{title}</span> : title}
         </button>
-        {settle && !thread.state.settled && (
-          <Button
-            variant="quiet"
-            dense
-            className="-my-0.5 shrink-0"
-            aria-busy={settling || undefined}
-            disabled={settling}
-            title="Settle this thread: its open requests count as finished, and it moves to Settled until you write in it again"
-            aria-label={`Settle the thread “${title}”`}
-            onClick={() => {
-              setSettling(true);
-              void store.settleThread(thread.agentId, thread.sessionId).finally(() => setSettling(false));
-            }}
-          >
-            Settle
-          </Button>
-        )}
+        {settle && !thread.state.settled && <SettleButton thread={thread} />}
       </div>
       <p className={`mt-0.5 text-[12px] text-ink-3 ${outcome ? "truncate" : ""}`}>
         {thread.agentName} · {whenWords(when)}
@@ -228,7 +233,7 @@ export function ThreadCard({
           ))}
         </ul>
       )}
-      {!outcome && <OtherPullRequests pulls={thread.otherPullRequests} />}
+      {!outcome && <OtherPullRequests thread={thread} />}
       {detail && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <DetailPill detail={detail} needsYou={red} />

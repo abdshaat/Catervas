@@ -86,6 +86,9 @@ interface CommitChecks {
   until: number;
 }
 
+/** The questions about a repository's pull requests, and about one of them. */
+const PULLS_ROUTE = /^\/repos\/([^/]+\/[^/?]+)\/pulls(?:\/(\d+))?(?:\?|$)/;
+
 /** Catervas closed while a look went on. The look ends without a word. */
 class Closed extends Error {}
 
@@ -94,6 +97,8 @@ export interface ThreadPullRequestsHost {
   agents(): { agentId: string; groupId: string }[];
   /** The workspace's GitHub sign-in and the repositories the person chose, or null without a sign-in. */
   account(groupId: string): { accountId: string; repositories: string[] | null; login?: string } | null;
+  /** The GitHub sign-in that an agent has of its own, or null. It reads what the workspace's one may not. */
+  own?(agentId: string): { accountId: string; repositories: null } | null;
   /**
    * A GET of GitHub's API with the sign-in. The status is null when GitHub cannot be reached, and 304 when the answer
    * is still the one that came with this `etag`.
@@ -109,6 +114,7 @@ export class ThreadPullRequests {
   private readonly retryAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private going = false;
+  private again = false;
   private closed = false;
   /** At most ten questions to GitHub about the pull requests of requests at the same time. */
   private readonly few = fewAtOnce(10);
@@ -121,6 +127,13 @@ export class ThreadPullRequests {
   /** The pull requests of requests that this look came to, as "<request> <address>". */
   private readonly looked = new Set<string>();
   private expected: Expected[] = [];
+  /**
+   * The repositories and the pull requests that GitHub refused to show to a sign-in, as "<sign-in> <owner/name>" and
+   * "<sign-in> <owner/name>#<number>". Empty after a start, so that nothing counts as refused before GitHub says so.
+   */
+  private readonly hidden = new Set<string>();
+  /** The repositories whose entry in `hidden` changed since the threads were last told. */
+  private readonly turned = new Set<string>();
   /** The pull requests that this look found first, as "<conversation> <address>". */
   private readonly fresh = new Set<string>();
 
@@ -149,7 +162,69 @@ export class ThreadPullRequests {
   private async get(accountId: string, route: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }> {
     const answer = await this.host.get(accountId, route, etag);
     if (this.closed) throw new Closed();
+    this.noteSight(accountId, route, answer);
     return answer;
+  }
+
+  /** Remember whether GitHub shows a pull request. Without an answer, or with too many questions, what was known stays. */
+  private noteSight(accountId: string, route: string, { status, body }: { status: number | null; body: any }): void {
+    const [, repo, number] = PULLS_ROUTE.exec(route) ?? [];
+    if (repo === undefined) return;
+    const whole = `${accountId} ${repo}`.toLowerCase();
+    const set = (key: string, hidden: boolean) => {
+      if (this.hidden.has(key) === hidden) return;
+      if (hidden) this.hidden.add(key);
+      else this.hidden.delete(key);
+      this.turned.add(repo.toLowerCase());
+    };
+    if (status === 200) {
+      set(whole, false);
+      if (number !== undefined) set(`${whole}#${number}`, false);
+    } else if (status === 404 || status === 401 || (status === 403 && !/rate limit/i.test(String(body?.message ?? "")))) {
+      set(number === undefined ? whole : `${whole}#${number}`, true);
+    }
+  }
+
+  /**
+   * Whether Catervas can read a pull request for an agent. False when its repository is not one of the workspace's
+   * repositories, when no GitHub sign-in is there, or when GitHub last refused to show it. A merge of such a pull
+   * request never reaches Catervas, so no thread may wait for it (29 December 2026).
+   */
+  canSee(agentId: string, groupId: string | null, repo: string, number: number): boolean {
+    return this.readers(groupId === null ? null : this.host.account(groupId), agentId, repo).some(({ accountId }) => {
+      const whole = `${accountId} ${repo}`.toLowerCase();
+      return !this.hidden.has(whole) && !this.hidden.has(`${whole}#${number}`);
+    });
+  }
+
+  /** The sign-ins that may read a repository for an agent: the workspace's one, then the agent's own. */
+  private readers(account: Account | null, agentId: string, repo: string): Account[] {
+    const own = this.host.own?.(agentId) ?? null;
+    return [...(account && mayAsk(account.repositories, repo) ? [account] : []), ...(own ? [own] : [])];
+  }
+
+  /** What GitHub says about one pull request, or null when it says nothing. */
+  async state(accountId: string, repo: string, number: number): Promise<PullRequestMark["state"] | null> {
+    const { status, body } = await this.get(accountId, `/repos/${repo}/pulls/${number}`);
+    return status === 200 && body !== null && typeof body === "object" ? stateFrom(body) : null;
+  }
+
+  /** Tell the threads that hold a pull request of a repository that GitHub began or stopped to show. */
+  private tellTurned(): void {
+    if (this.turned.size === 0) return;
+    const turned = new Set(this.turned);
+    this.turned.clear();
+    for (const { agentId } of this.host.agents()) {
+      const told = new Set(this.store.threadRequests(agentId).filter((request) => requestIsOpen(request) && request.pullRequests.some((pull) => turned.has(pull.repo.toLowerCase()))).map((request) => request.sessionId));
+      for (const session of this.store.listSessions(agentId)) if (pullsOf(session.remote).some((pull) => turned.has(pull.repo.toLowerCase()))) told.add(session.id);
+      for (const sessionId of told) this.host.changed?.(agentId, sessionId);
+    }
+  }
+
+  /** Look now, or once more after the look that goes on, because a pull request just changed. */
+  async lookSoon(): Promise<void> {
+    this.again = this.going;
+    await this.tick().catch((error: Error) => console.warn(`catervas: could not check pull requests: ${error.message}`));
   }
 
   /** Ask GitHub once about every open code request. */
@@ -165,7 +240,7 @@ export class ThreadPullRequests {
       await this.scan();
       for (const { agentId, groupId } of this.host.agents()) {
         const account = this.host.account(groupId);
-        if (!account) continue;
+        if (!account && !this.host.own?.(agentId)) continue;
         const requests = this.store.threadRequests(agentId).filter(requestIsOpen);
         for (const request of requests) {
           // A single unmarked request can also be a code change. Never guess between several plain requests.
@@ -179,7 +254,7 @@ export class ThreadPullRequests {
           }
         }
         // Limit negative lookups for ordinary unanswered chats. A new message gets a fresh check.
-        if (!account.repositories?.length) continue;
+        if (!account?.repositories?.length) continue;
         let remaining = 10;
         for (const { sessionId, personAt } of this.store.unrecordedThreads(agentId)) {
           const key = `${agentId}:${sessionId}:${personAt}`;
@@ -188,7 +263,7 @@ export class ThreadPullRequests {
           try {
             const found = await this.branch(groupId, account, sessionId);
             if (!found.complete) continue;
-            const dated = found.items.filter(item => item.createdAt > 0);
+            const dated = [...found.items.filter(item => item.createdAt > 0), ...(await this.openedElsewhere(agentId, sessionId, groupId, account, found.items))];
             if (dated.length) {
               this.threads.recoverBranch(agentId, sessionId, dated.map(item => item.pull), Math.min(...dated.map(item => item.createdAt)));
             } else {
@@ -201,10 +276,12 @@ export class ThreadPullRequests {
         }
       }
       await this.readLeftChecks();
+      this.tellTurned();
     } catch (error) {
       if (!(error instanceof Closed)) throw error;
     } finally {
       this.going = false;
+      if (this.again) void this.lookSoon();
     }
   }
 
@@ -274,6 +351,7 @@ export class ThreadPullRequests {
     for (const found of items) {
       if (typeof found?.html_url !== "string" || typeof found.number !== "number") continue;
       if (Date.parse(found.updated_at) < from) continue;
+      this.hidden.delete(`${account.accountId} ${repository}#${found.number}`.toLowerCase());
       const mark = markFrom(found, repository, this.now());
       const owners = opened.get(mark.url.toLowerCase()) ?? this.ownersOf(found, agentIds, account, repository, mark.openedAt ?? 0);
       for (const { agentId, sessionId } of owners) this.keep(agentId, sessionId, mark);
@@ -422,15 +500,29 @@ export class ThreadPullRequests {
     }
   }
 
+  /** The pull requests that a thread's commands opened on other branches, once GitHub confirmed them. */
+  private async openedElsewhere(agentId: string, sessionId: string, groupId: string, account: Account, onBranch: readonly { pull: LinkedPullRequest }[]) {
+    const items: { pull: LinkedPullRequest; createdAt: number }[] = [];
+    for (const mark of pullsOf(this.store.getSession(agentId, sessionId)?.remote)) {
+      // One that was closed without a merge is not work that somebody waits for.
+      if (!mark.confirmed || !mark.openedAt || mark.state === "closed" || !mayAsk(account.repositories, mark.repo) || onBranch.some(({ pull }) => samePull(pull.url, mark.url))) continue;
+      const { url, repo, number, state } = mark;
+      const linked: LinkedPullRequest = { url, repo, number, state, title: null, checkedAt: mark.checkedAt };
+      const body = await this.pull(groupId, account, linked);
+      items.push({ createdAt: mark.openedAt, pull: { ...linked, title: typeof body?.title === "string" ? body.title : null } });
+    }
+    return items;
+  }
+
   /**
    * The pull requests on a thread's own branch, in each repository. GitHub searches a branch one time. After that, the
    * list of changes that each look reads anyway names every new one and every change (scanRepository).
    */
-  private async branch(groupId: string, account: Account, sessionId: string) {
+  private async branch(groupId: string, account: Account | null, sessionId: string) {
     const items: { pull: LinkedPullRequest; createdAt: number }[] = [];
     let complete = true;
-    for (const repository of account.repositories ?? []) {
-      const known = this.knownOf(groupId, account, repository);
+    for (const repository of account?.repositories ?? []) {
+      const known = this.knownOf(groupId, account!, repository);
       let listed: any[];
       if (known.read === "refused") {
         complete = false;
@@ -439,7 +531,7 @@ export class ThreadPullRequests {
       if (known.read === "whole" && known.searched.has(sessionId)) listed = onBranch(known, threadBranch(sessionId));
       else {
         const owner = repository.split("/")[0];
-        const answer = await this.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
+        const answer = await this.get(account!.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
         if (answer.status !== 200 || !Array.isArray(answer.body)) {
           complete = false;
           continue;
@@ -467,7 +559,7 @@ export class ThreadPullRequests {
     requestId: string,
     sessionId: string,
     linked: readonly LinkedPullRequest[],
-    account: Account,
+    account: Account | null,
     createdAt: number,
     words: string,
     code: boolean,
@@ -479,7 +571,7 @@ export class ThreadPullRequests {
       // GitHub dates have second precision. Do not reuse a previous change in this thread.
       if (!code && !item.createdAt) continue;
       if (item.createdAt && item.createdAt + 999 < createdAt) continue;
-      if (pulls.some(pull => samePull(pull.url, item.pull.url))) continue;
+      if (pulls.some(pull => samePull(pull.url, item.pull.url)) || !this.threads.takes(agentId, sessionId, requestId, item.pull.url)) continue;
       // A request that the person opened again let go of its finished pull requests, and they must not settle it again.
       const finished = item.pull.state === "merged" || item.pull.state === "closed";
       const known = pullsOf(this.store.getSession(agentId, sessionId)?.remote).some(pull => samePull(pull.url, item.pull.url));
@@ -491,13 +583,16 @@ export class ThreadPullRequests {
     pulls = await Promise.all(
       pulls.map((pull) => this.few(async () => {
         // A closed one is asked about again, because somebody can reopen it.
-        if ((pull.state === "merged" && pull.checkedAt > 0) || !mayAsk(account.repositories, pull.repo)) return pull;
+        const readers = this.readers(account, agentId, pull.repo);
+        if ((pull.state === "merged" && pull.checkedAt > 0) || readers.length === 0) return pull;
         this.looked.add(`${requestId} ${pull.url.toLowerCase()}`);
-        const body = await this.pull(groupId, account, pull);
+        let reader = readers[0]!;
+        let body = await this.pull(groupId, reader, pull);
+        if (body === null && readers[1]) body = await this.pull(groupId, (reader = readers[1]), pull);
         if (body === null) return pull;
         const state = stateFrom(body);
         const sha = typeof body.head?.sha === "string" ? (body.head.sha as string) : null;
-        const failedChecks = await this.failedChecks({ agentId, groupId, requestId, sessionId, words, url: pull.url, repo: pull.repo }, account.accountId, pull.failedChecks ?? [], state === "open" ? sha : null);
+        const failedChecks = await this.failedChecks({ agentId, groupId, requestId, sessionId, words, url: pull.url, repo: pull.repo }, reader.accountId, pull.failedChecks ?? [], state === "open" ? sha : null);
         return {
           ...pull,
           state,

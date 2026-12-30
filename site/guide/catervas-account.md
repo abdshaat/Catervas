@@ -52,22 +52,23 @@ To see everything else, press the two lines at the top, or move your finger from
 
 - **Search.** Find a thread by its title or by words in its messages.
 - **Your workspaces.** Press the name at the top to change the workspace. A pink dot means that something waits for you.
-- **Waiting on you.** Answer an approval or a question here, or open its thread.
+- **Waiting on you.** Answer an approval or a question here, or open its thread. While you read, new ones come in after the others, so nothing moves under your finger.
 - **Settled.** These threads are complete.
 - **Artifacts.** Read the documents, sheets and whiteboards of the workspace. To change one, use the main computer or ask an agent.
 - **Schedule.** Switch a job on or off, or run it now.
-- **Your agents and their latest threads.** A blue dot means that a thread has something new. Press an agent to see all of its threads, or to start or stop it.
+- **Your agents and their latest threads.** A ring that turns means that an agent works on the thread. A blue dot means that a thread has something new. Press an agent to see all of its threads, or to start or stop it.
 - **Your main computer**, at the bottom. It opens **Devices and account**. There you can name the computer, remove a browser, choose light or dark, open your passkey and sign out.
 
 ### Add files, and choose the model
 
 - **Files.** Press **+** in the message box. You can take a photo, choose photos or choose files. A message takes the same kinds of files as on your computer, up to 20 MB for each file. The browser makes a large photo smaller first. A file of 20 MB needs about four minutes, because the relay limits what a device sends in a minute.
-- **Model and effort.** Press the name of the model in the message box. Your choice holds for this thread only. Before the first message, it holds for the new thread.
+- **Model and effort.** Press the message box, then press the name of the model. Your choice holds for this thread only. Before the first message, it holds for the new thread.
 - **Commands.** Type `/` in the message box. The list shows the commands of Catervas and of the agent's program.
 
 ### Read a thread
 
-- Press a step to read what went into it and what came out.
+- The steps of the agent are one grey line, such as **Ran 2 commands, read 2 files**. Press the line to see each step. Press a step to read what went into it and what came out.
+- Move your finger sideways on a wide table or on code to see the rest. To copy code, press the two squares at its top.
 - If an agent changed files, press **Changed** to read each changed line.
 - Press a file that the agent gave you to open it. **Save** keeps it on your device.
 - Press the two squares under a reply to copy the reply.
@@ -75,7 +76,7 @@ To see everything else, press the two lines at the top, or move your finger from
 
 If the agent works, you can still send a message, with files too. The agent reads it at its next pause. The square button stops the reply.
 
-If an approval waits, it shows the command or the changed lines. **Allow** and **Reject** are for this one time. The answers below them hold for later too.
+If an approval waits, it shows the whole command or the changed lines. **More below** stands above the answers while the end is still under them. **Allow** and **Reject** are for this one time. The answers below them hold for later too. After an answer, the other approvals are dim for a moment, so that two quick presses never answer two of them.
 
 To make a workspace, change the settings, or change what an agent does without a question, use Catervas on the main computer.
 

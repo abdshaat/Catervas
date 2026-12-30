@@ -21,6 +21,7 @@ import {
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
 import { threadChoices, type ThreadChoice } from "@catervas/core";
+import { choiceWarning } from "./modeWords";
 import { exportName, replyToCopy, threadMarkdown } from "./threadExport";
 import { Button } from "./ui";
 
@@ -36,15 +37,13 @@ interface Value extends CommandChoice {
   /** What is given back: the value itself, or the thread's id for /resume. */
   id: string;
   current?: boolean;
-  warning?: string;
+  warning?: string | undefined;
 }
 
 type Row =
   | { kind: "command"; command: MenuCommand }
   | { kind: "value"; command: MenuCommand; value: Value }
   | { kind: "confirm"; yes: boolean; words: string };
-
-const NEVER_ASKS = "In this mode the agent acts without asking you first.";
 
 export interface SlashBox {
   agent: AgentView;
@@ -80,7 +79,7 @@ export interface SlashMenu {
 
 /** The "/" menu of a message box, with the commands that Catervas runs itself. The rules are in slashCommands.ts. */
 export function useSlashMenu({ agent, session, sessionId, items, place, on, text, setText, box, send }: SlashBox): SlashMenu {
-  const { sessions, harnesses } = useCatervas();
+  const { sessions, harnesses, questions } = useCatervas();
   const id = useId();
   const key = `${agent.id} ${sessionId ?? ""} ${place}`;
   // Each holds for the words or the thread it was made for, so nothing has to be cleared when those change.
@@ -95,7 +94,12 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   const listed = agent.commands ?? [];
   // A thread that still opens has no id at the service yet, so nothing can be changed in it.
   const opening = store.isLocal(sessionId);
-  const choices = useMemo(() => threadChoices(agent, opening ? null : session), [agent, session, opening]);
+  // The mode of a thread that is not open yet waits for it.
+  const next = store.nextModeOf(agent.id, sessionId);
+  const choices = useMemo(() => {
+    const all = threadChoices(agent, opening ? null : session);
+    return all.mode && next !== undefined ? { ...all, mode: { ...all.mode, value: next } } : all;
+  }, [agent, session, opening, next]);
   const commands = useMemo(
     () =>
       menuCommands(listed, {
@@ -111,7 +115,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   const threads = sessions[agent.id];
   function valuesOf(own: OwnCommand | null): Value[] | null {
     const from = (choice: ThreadChoice | null): Value[] =>
-      (choice?.choices ?? []).map((each) => ({ ...each, id: each.value, current: each.value === choice!.value, ...(each.neverAsks && { warning: NEVER_ASKS }) }));
+      (choice?.choices ?? []).map((each) => ({ ...each, id: each.value, current: each.value === choice!.value, warning: choiceWarning(each) ?? undefined }));
     if (own === "model") return from(choices.model);
     if (own === "effort") return from(choices.effort);
     if (own === "permissions") return from(choices.mode);
@@ -120,7 +124,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
         .filter((each) => each.id !== sessionId && !store.isLocal(each.id))
         .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
         .map((each) => {
-          const name = each.title?.trim() || "Untitled thread";
+          const name = each.title?.trim() || "New thread";
           return { id: each.id, value: name, name, description: ago(each.lastActiveAt) };
         });
     }
@@ -173,10 +177,11 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   }
 
   async function change(what: "Model" | "Effort" | "Mode", choice: ThreadChoice, value: { value: string; name: string; warning?: string }): Promise<boolean> {
-    const result = await store.makeChoice(agent.id, opening ? null : sessionId, choice.route, value.value);
+    const result = await store.makeChoice(agent.id, opening && !choice.route.atOnce ? null : sessionId, choice.route, value.value);
     // A change that was refused is said by the page's own notice of a problem.
     if (result === "failed") return false;
-    const where = choice.route.kind === "agent" && what === "Mode" ? `in all threads of ${agent.name}` : sessionId === null ? `for new threads of ${agent.name}` : "in this thread";
+    const onward = what === "Mode" && value.value !== "plan" && !questions.modePerThread;
+    const where = sessionId !== null ? (onward ? "in this thread and in new threads" : "in this thread") : result === "next" ? `for your next thread with ${agent.name}` : `for new threads of ${agent.name}`;
     say({
       kind: "words",
       text: result === "held" ? `${what}: ${value.name}. It changes when this reply has ended.` : `${what}: ${value.name}, ${where}.`,
@@ -349,6 +354,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
           rows={rows}
           pick={pick}
           grouped={query === ""}
+          program={program}
           line={line}
           below={place === "home"}
           onHover={(index) => setPicked({ text, index })}
@@ -378,6 +384,7 @@ function CommandList({
   rows,
   pick,
   grouped,
+  program,
   line,
   below,
   onHover,
@@ -388,6 +395,8 @@ function CommandList({
   pick: number;
   /** Whether each group has a heading, as for a "/" alone. */
   grouped: boolean;
+  /** The name of the agent's program. */
+  program: string;
   line: string | null;
   below: boolean;
   onHover: (index: number) => void;
@@ -413,7 +422,7 @@ function CommandList({
         return [
           heading && (
             <li key={`group-${heading}`} role="presentation" className="px-2.5 pt-2 pb-1 text-[11.5px] font-medium text-ink-3 first:pt-1">
-              {heading}
+              {heading === "Catervas" || heading === "Program" ? `Commands of ${heading === "Program" ? program : heading}` : heading}
             </li>
           ),
           <li
@@ -456,7 +465,7 @@ function RowWords({ row, labelled }: { row: Row; labelled: boolean }) {
         </span>
       )}
       <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{command.description}</span>
-      {labelled && command.group !== "Commands" && <span className="shrink-0 text-[11.5px] text-ink-3">{command.group === "Skills" ? "Skill" : "Connector"}</span>}
+      {labelled && (command.group === "Skills" || command.group === "Connectors") && <span className="shrink-0 text-[11.5px] text-ink-3">{command.group === "Skills" ? "Skill" : "Connector"}</span>}
     </>
   );
 }

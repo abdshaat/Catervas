@@ -1,9 +1,11 @@
 import { useLocalSearchParams } from "expo-router";
+import { sentLine } from "../../../../packages/web/src/phoneWords";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { isCommandText } from "@catervas/core";
-import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
+import { afterFailedSend, buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
+import { nowLine, stepLine } from "../../../../packages/web/src/phoneSteps";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
 import { Approval, AskCard, Questions } from "../../../src/Asked";
@@ -17,7 +19,7 @@ import { useSlash } from "../../../src/Slash";
 import { FONT, useColours } from "../../../src/theme";
 import { tick } from "../../../src/touch";
 import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../../../src/words";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, waitsFor, withSteps, type Shown } from "../../../src/words";
 
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export default function Thread() {
@@ -50,6 +52,12 @@ export default function Thread() {
   const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
+
+  const waiting = agent?.waitingMessages?.filter((each) => each.sessionId === session) ?? [];
+  const takeBack = async (id: string) => {
+    const words = await phone.takeBackWaiting(agentId, session, id);
+    if (words !== null) setText((now) => afterFailedSend(words, now));
+  };
 
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
@@ -132,13 +140,25 @@ export default function Thread() {
               </View>
             )}
             {works && permissions.length + questions.length === 0 && (
-              <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20 }}>
-                <Dot tone="working" />
-                <Words size={15} tone="ink3">
-                  {`${agent?.name ?? "The agent"} is working`}
-                </Words>
-              </View>
+              <Works agentId={agentId} items={items} />
             )}
+            {agent && waiting.map((message) => (
+              <View key={message.id} accessibilityLabel="Message waiting to be sent" style={{ marginTop: 18 }}>
+                <View style={{ opacity: 0.65 }}>
+                  <Mine text={[message.text, ...message.files.map((file) => file.name)].filter(Boolean).join("\n")} />
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 12, marginHorizontal: 16 }}>
+                  <Words size={14} tone="ink3" style={{ flexShrink: 1, textAlign: "right" }}>
+                    {message.sending ? "Sending…" : (message.problem ?? waitsFor(agent, session))}
+                  </Words>
+                  {!message.sending && (
+                    <Button kind="quiet" disabled={link !== "online"} onPress={() => void takeBack(message.id)} style={{ paddingHorizontal: 0 }}>
+                      Take back
+                    </Button>
+                  )}
+                </View>
+              </View>
+            ))}
           </View>
         }
         ListFooterComponent={chat?.loading && (shown.length === 0 ? sent === null : chat.read) ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : undefined}
@@ -202,42 +222,66 @@ function Made({ title, detail }: { title: string; detail: string }) {
   );
 }
 
-/** The steps between two messages as one line, which opens in its place. */
+/** The steps between two messages as one quiet line, which opens in its place. */
 function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"] }) {
   const colours = useColours();
   const [open, setOpen] = useState(false);
   const words = stepsWords(tools);
   return (
-    <View style={{ paddingHorizontal: 16, gap: 10 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={words}
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        hitSlop={6}
-        style={({ pressed }) => ({ alignSelf: "flex-start", maxWidth: "100%", minHeight: 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 18, borderWidth: 1, borderColor: colours.line, backgroundColor: pressed ? colours.press : "transparent" })}
-      >
-        <Icon name="list" size={18} />
-        <Words size={14} tone="ink3" style={{ flexShrink: 1 }}>
+    <View style={{ paddingHorizontal: 20, gap: 6 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} hitSlop={8} style={({ pressed }) => ({ alignSelf: "flex-start", maxWidth: "100%", minHeight: 28, flexDirection: "row", alignItems: "center", gap: 4, opacity: pressed ? 0.6 : 1 })}>
+        <Words tone="ink3" style={{ flexShrink: 1 }}>
           {words}
         </Words>
-        <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
-          <Icon name="down" size={18} />
-        </View>
+        <Icon name={open ? "down" : "next"} size={18} />
       </Pressable>
       {open && (
-        <View style={{ gap: 8, marginLeft: 18, paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: colours.line }}>
+        <View style={{ marginHorizontal: -4, paddingVertical: 4, borderRadius: 14, borderCurve: "continuous", borderWidth: 1, borderColor: colours.line }}>
           {tools.map((tool) => {
             // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
-            const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
+            const line = stepLine(tool);
+            const bad = didNotWork(tool);
+            const state = tool.asked === "waits" ? "Waits for your answer" : tool.asked ? "Not run" : bad ? "Failed" : null;
             return (
-              <Words key={tool.key} size={14} tone={didNotWork(tool) ? "problem" : "ink2"} lines={4} style={exact ? { fontFamily: FONT.mono, fontSize: 13 } : undefined}>
-                {`${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`}
-              </Words>
+              <View key={tool.key} style={{ flexDirection: "row", gap: 12, paddingHorizontal: 14, paddingVertical: 10 }}>
+                <View style={{ paddingTop: 1 }}>
+                  <Icon name={line.icon} size={18} tone={bad ? "problem" : "ink3"} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Words size={15} tone="ink2" lines={3}>
+                    {line.exact !== null && line.words === "Ran" ? "" : `${line.words} `}
+                    {line.exact !== null && <Text style={{ fontFamily: FONT.mono, fontSize: 13 }}>{line.exact}</Text>}
+                  </Words>
+                  {state !== null && (
+                    <Words size={13} tone={bad ? "problem" : "ink3"}>
+                      {state}
+                    </Words>
+                  )}
+                </View>
+              </View>
             );
           })}
         </View>
       )}
+    </View>
+  );
+}
+
+/** What the agent does now, beside its Cato: its last step while that runs. */
+function Works({ agentId, items }: { agentId: string; items: readonly ChatItem[] }) {
+  const last = items.at(-1);
+  const line = last?.kind === "tool" && (last.status === "running" || last.status === "waiting") ? nowLine(last) : null;
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20 }}>
+      <AgentCato id={agentId} size={28} />
+      <View style={{ flex: 1 }}>
+        <Words tone="ink3">{line?.words ?? "Thinking"}</Words>
+        {line?.exact && (
+          <Words size={13} tone="ink3" lines={1} style={{ fontFamily: FONT.mono }}>
+            {line.exact}
+          </Words>
+        )}
+      </View>
     </View>
   );
 }
@@ -254,7 +298,7 @@ function Mine({ text }: { text: string }) {
 const Item = memo(function Item({ item }: { item: Shown }) {
   switch (item.kind) {
     case "user":
-      if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
+      if (item.fromCatervas || item.automatic) return <Line>{sentLine(item.fromCatervas)}</Line>;
       return <Mine text={`${item.text}${item.files?.map((file) => `\n${file.name}`).join("") ?? ""}`} />;
     case "assistant":
       return (
@@ -266,9 +310,17 @@ const Item = memo(function Item({ item }: { item: Shown }) {
       return <StepLine tools={item.tools} />;
     case "permission": {
       const option = item.options.find((each) => each.id === item.choice);
+      const no = !option || option.kind.startsWith("reject");
+      const { words, exact } = stepLine({ name: item.tool, toolKind: item.toolKind ?? "execute" });
       return (
-        <View style={{ marginBottom: -12 }}>
-          <Done no={!option || option.kind.startsWith("reject")}>{`${option ? saidWords(option.kind) : "Nobody answered"}: ${item.tool}`}</Done>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20 }}>
+          <Icon name={no ? "no" : "ok"} size={20} tone={no ? "ink3" : "ready"} />
+          <View style={{ flex: 1 }}>
+            <Words tone="ink3">{option ? saidWords(option.kind) : "Nobody answered"}</Words>
+            <Words size={13} tone="ink3" lines={1} style={exact === null ? undefined : { fontFamily: FONT.mono }}>
+              {exact ?? words}
+            </Words>
+          </View>
         </View>
       );
     }
@@ -298,7 +350,7 @@ const Item = memo(function Item({ item }: { item: Shown }) {
         </Line>
       );
     case "notice":
-      return <Line>{item.text}</Line>;
+      return item.warn ? <Line icon="alert">{item.text}</Line> : <Line>{item.text}</Line>;
     case "file":
       return <Made title={item.name} detail="A file. Open it on your computer." />;
     case "item":

@@ -6,10 +6,11 @@ import { stepWords, type ToolItem } from "../phoneWords";
 import { useDeskOf, useShared } from "./context";
 import { useDesk, type OpenedFile } from "./desk";
 import { Button, Copy, Icon, Spinner, StateMark } from "./parts";
-import { changesOf, countLines, readStep, type Given, type TurnEnd } from "./reading";
+import { stepLine } from "../phoneSteps";
+import { changedNames, changesOf, countLines, readStep, type Given, type TurnEnd } from "./reading";
 import { push } from "./route";
 import { Sheet, useRead } from "./sheet";
-import { Text } from "./text";
+import { Command, Text } from "./text";
 
 /** What a person sees when they look closer at a part of a thread: a step, the changes, a file, and what it is about. */
 
@@ -23,18 +24,20 @@ function Problem({ words, onAgain }: { words: string; onAgain: () => void }) {
 }
 
 /** A block of letters of the same width, as a program printed them. */
-function Printed({ title, text }: { title: string; text: string }) {
+function Printed({ title, text, command }: { title: string; text: string; command?: boolean }) {
   return (
     <section className="d-printed">
       <header>
         <h3>{title}</h3>
-        <Copy text={text} label={`Copy: ${title}`} />
+        <Copy text={text} label={command ? "Copy: Command" : `Copy: ${title}`} />
       </header>
-      <pre>{text}</pre>
+      <pre>{command ? <Command text={text} /> : text}</pre>
     </section>
   );
 }
 
+/** The longest description that stands over its command. */
+const LONGEST_WHY = 120;
 /** How many lines of one file show before the person asks for the rest. */
 const LINES_SHOWN = 400;
 
@@ -93,12 +96,14 @@ export function Lines({ added, removed, deleted }: { added: number; removed: num
 
 /** What went into a step, with every field that it was given. */
 export function GivenParts({ given, all }: { given: Given; all?: boolean }) {
+  // The agent's own words for a command stand over it, so that the person reads first what it is for.
+  const why = given.command === null ? undefined : given.others.find(([name, value]) => name === "description" && value.length <= LONGEST_WHY && !value.includes("\n"));
   return (
     <>
-      {given.command !== null && <Printed title="Command" text={given.command} />}
+      {given.command !== null && <Printed title={why?.[1] ?? "Command"} text={given.command} command />}
       <Changes changes={given.changes} {...(all && { all })} />
-      {given.others.map(([name, value]) =>
-        value.length <= 200 && !value.includes("\n") ? (
+      {given.others.filter((each) => each !== why).map(([name, value]) =>
+        name === "description" || (value.length <= 200 && !value.includes("\n")) ? (
           <p key={name} className="d-field">
             {name && <span>{fieldWords(name)}</span>}
             {value}
@@ -121,14 +126,16 @@ export function StepSheet({ agentId, session, tool, onGone }: { agentId: string;
   const desk = useDeskOf();
   const { value, problem, again } = useRead(() => desk.step(agentId, session, tool.key), [tool.key, tool.status]);
   const step = useMemo(() => value && readStep(value, agentId), [value, agentId]);
-  const state = tool.asked === "waits" ? { words: "Waits for your answer", tone: "waiting" as const } : tool.asked ? { words: "Not run", tone: "quiet" as const } : { ok: { words: "Done", tone: "ready" as const }, failed: { words: "Did not work", tone: "problem" as const }, unfinished: { words: "Not finished", tone: "quiet" as const }, waiting: { words: "Waits", tone: "quiet" as const }, running: { words: "Runs now", tone: "working" as const } }[tool.status];
+  const state = tool.asked === "waits" ? { words: "Waits for your answer", tone: "waiting" as const } : tool.asked ? { words: "Not run", tone: "quiet" as const } : { ok: { words: "Done", tone: "ready" as const }, failed: { words: "Failed", tone: "problem" as const }, unfinished: { words: "Not finished", tone: "quiet" as const }, waiting: { words: "Waits", tone: "quiet" as const }, running: { words: "Runs now", tone: "working" as const } }[tool.status];
+  const line = stepLine(tool);
+  const title = line.exact === null ? stepWords(tool) : line.words === "Ran" ? "Ran a command" : `${line.words} ${line.exact}`;
   const nothing = step && step.command === null && step.changes.length === 0 && step.others.length === 0 && step.output === null;
   return (
-    <Sheet title={stepWords(tool)} below={<StateMark {...state} />} onGone={onGone}>
+    <Sheet title={title} below={<StateMark {...state} />} onGone={onGone}>
       {problem ? <Problem words={problem} onAgain={again} /> : !step && <Spinner />}
       {step && (
         <>
-          {step.command === null && step.changes.length === 0 && tool.name !== stepWords(tool) && <p className="d-field">{tool.name}</p>}
+          {step.command === null && step.changes.length === 0 && tool.name !== stepWords(tool) && line.exact === null && <p className="d-field">{tool.name}</p>}
           <GivenParts given={step} />
           {step.output !== null && <Printed title={step.command === null ? "Result" : "Output"} text={step.output} />}
           {nothing && <p className="d-quiet">This step says nothing more.</p>}
@@ -339,13 +346,21 @@ const REQUESTS: Record<PhoneAbout["requests"][number]["state"], { words: string;
   settled: { words: "Settled", tone: "ready" },
   closed: { words: "Closed", tone: "quiet" },
 };
+/** Whether a request waits only for pull requests that Catervas cannot see. */
+const cannotSee = (request: PhoneAbout["requests"][number]) => {
+  const waits = request.state === "merge" ? request.pullRequests.filter((pull) => pull.state === "open" || pull.state === "draft") : [];
+  return waits.length > 0 && waits.every((pull) => pull.unseen);
+};
 /** The state of a pull request as GitHub names it. */
 const pullWords = (state: string) => state.charAt(0).toUpperCase() + state.slice(1).toLowerCase().replace(/[_-]/g, " ");
 
 /** What the person asked for in a thread, the pull requests that came of it, and everything that the agent made. */
-export function AboutSheet({ agentId, session, title, onGone }: { agentId: string; session: string; title: string; onGone: () => void }) {
+export function AboutSheet({ agentId, session, title, changes, onGone }: { agentId: string; session: string; title: string; /** The steps of the thread that changed files. */ changes: TurnEnd["changes"]; onGone: () => void }) {
   const { desk } = useShared();
   const { value, problem, again } = useRead(() => desk.about(agentId, session), []);
+  const [looks, setLooks] = useState(false);
+  const names = changedNames(changes.map((each) => each.name));
+  if (looks) return <ChangesSheet agentId={agentId} session={session} steps={changes} onGone={onGone} />;
   return (
     <Sheet title="About this thread" below={title} onGone={onGone}>
       {problem ? <Problem words={problem} onAgain={again} /> : !value && <Spinner />}
@@ -354,14 +369,14 @@ export function AboutSheet({ agentId, session, title, onGone }: { agentId: strin
           {value.requests.map((request) => (
             <article key={request.id} className="d-request">
               <h4>{request.words}</h4>
-              <StateMark {...REQUESTS[request.state]} />
+              <StateMark {...(cannotSee(request) ? { words: "Catervas cannot see its pull request", tone: "quiet" } : REQUESTS[request.state])} />
               {request.result && <Text text={request.result} />}
               {request.pullRequests.map((pull) => (
                 <a key={pull.url} className="d-made" href={pull.url} target="_blank" rel="noopener noreferrer">
                   <Icon name="branch" />
                   <span>
                     <strong>{pull.title || `Pull request ${pull.number}`}</strong>
-                    <small>{`#${pull.number}, ${pullWords(pull.state)}, ${pull.repo}`}</small>
+                    <small>{`#${pull.number}, ${pull.unseen ? "Not visible to Catervas" : pullWords(pull.state)}, ${pull.repo}`}</small>
                   </span>
                   <Icon name="out" size={18} />
                 </a>
@@ -389,7 +404,15 @@ export function AboutSheet({ agentId, session, title, onGone }: { agentId: strin
           )}
         </Part>
       )}
-      {value && value.requests.length + value.made.length === 0 && <p className="d-quiet">The agent did not record a request or make something in this thread yet.</p>}
+      {value && names.length > 0 && (
+        <Part title="Files that changed">
+          <button type="button" className="d-made" onClick={() => setLooks(true)}>
+            <FileWords name={names.length > 1 ? `${names.length} files` : names[0]!} detail={names.length > 1 ? names.join(", ") : "Read each changed line"} />
+            <Icon name="next" size={18} />
+          </button>
+        </Part>
+      )}
+      {value && value.requests.length + value.made.length + names.length === 0 && <p className="d-quiet">The agent did not record a request or make something in this thread yet.</p>}
     </Sheet>
   );
 }

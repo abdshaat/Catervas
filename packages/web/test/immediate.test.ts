@@ -360,20 +360,18 @@ it("removes a restored document from Deleted immediately and reverses a refusal"
 
 it("does not send the second message until the first prompt and turn finish", async () => {
   const received: string[] = [];
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method === "GET") return Response.json([old]);
-    received.push(JSON.parse(String(init.body)).text);
+    received.push(JSON.parse(String(init.body)).text + " by " + url.split("/").at(-1));
     return new Promise<Response>(resolve => { finish = resolve; });
   });
   const sending = store.send("a", "one", "old");
   store.wait("a", "old", "two");
-  expect(received).toEqual(["one"]);
+  expect(received).toEqual(["one by prompt"]);
   finish(Response.json({}));
   await sending;
-  expect(received).toEqual(["one"]);
-  store.snapshot().events.a = [{ seq: 1, sessionId: "old", event: { type: "turn.end" } }] as never;
-  store.wait("a", "old", "three");
-  expect(received).toEqual(["one", "two"]);
+  // The agent has the first now, so the service keeps the second until the reply ends.
+  await vi.waitFor(() => expect(received).toEqual(["one by prompt", "two by waiting"]));
   finish(Response.json({}));
 });
 

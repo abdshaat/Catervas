@@ -190,6 +190,8 @@ export interface JobHost {
   say(agentId: string, sessionId: string | null, message: string): void;
   /** Put a question to the person: it shows in the chat, the Inbox, Discord and Slack like an approval request. */
   ask(agentId: string, sessionId: string | null, id: string, question: string, options: PermissionOption[]): void;
+  /** The id of the oldest question the agent's program asked in this conversation that waits for the person, or null. */
+  waitsForYes?(agentId: string, sessionId: string): string | null;
   /** Whether that question is still shown as waiting. */
   asking(agentId: string, id: string): boolean;
   closeQuestion(agentId: string, sessionId: string | null, id: string, choice: string | null): void;
@@ -215,6 +217,8 @@ export interface CodeResult {
 export interface SessionChoices {
   effort?: string;
   model?: string;
+  /** The thread that the new one takes the place of, because it cannot be picked up again. The new one gets its mode. */
+  inPlaceOf?: string;
 }
 
 /** A run as the dashboard shows it. */
@@ -231,8 +235,12 @@ export interface JobRunView {
   pass: number;
   /** The step it is on, while it is going. */
   step: { id: string; label: string } | null;
+  /** While its agent waits for the person's Yes to a step of its work: the id of that question. Left out otherwise. */
+  asks?: string;
   /** The conversations it opened, one for each pass, oldest first. */
   sessionIds: string[];
+  /** The files that its agent changed, by their full paths, as the agent's program told of them. Left out when there are none. */
+  files?: string[];
   /** What its steps reported. Left empty in what open dashboards are told at each change; see `JobRunner.news`. */
   reports: JobStepReport[];
 }
@@ -268,8 +276,25 @@ interface Going {
   /** A message that could not be sent yet, because the person was being answered in the run's conversation. */
   pending: string | null;
   turnStartedAt: number;
+  /** Since when the agent waits for the person's Yes to a step of its work. That time is not work. Null while it works. */
+  asksSince: number | null;
   /** The last error line in the run's conversation during the reply now open, if any. */
   lastError: string | null;
+  /** The files that each step of work still going is about to change, by the id of that step. */
+  changing: Map<string, string[]>;
+}
+
+/** The most files that a run names. A run that changes more is one of code, whose pull request shows them. */
+const MOST_FILES = 50;
+
+/** The files that a step of the agent's work changes, from what its program says about it ("diff" of the Agent Client Protocol). */
+function changedFiles(output: unknown): string[] {
+  const { content } = (output ?? {}) as { content?: unknown };
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block) => {
+    const { type, path } = (block ?? {}) as { type?: unknown; path?: unknown };
+    return type === "diff" && typeof path === "string" ? [path] : [];
+  });
 }
 
 /**
@@ -310,6 +335,11 @@ function stoppedByPerson(agent: AgentRecord): boolean {
 /** Whether a refusal that `modelRefusal` found is a usage limit, which ends by itself, and not a wrong key. */
 function isUsageLimit(message: string): boolean {
   return !/API Error:\s*(?!429)\d{3}\b/.test(message) && isLimitRefusal(message);
+}
+
+/** Whether an error line says that a usage limit ended the reply, so that the next message would end the same way. */
+export function saysUsageLimit(message: string): boolean {
+  return modelRefusal(message) !== null && isUsageLimit(message);
 }
 
 /** A moment in words on this computer's clock, such as "3:25 PM", with the day when it is not today. */
@@ -445,7 +475,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         const open = run.progress.sessionId !== null && this.host.busy(agentId).includes(run.progress.sessionId);
         this.memory(run).turnOpen = open;
         this.memory(run).turnStartedAt = this.now();
-        if (open) this.armWorkTimer(run);
+        if (open && this.waitsForYes(run) !== null) this.pauseWork(run);
+        else if (open) this.armWorkTimer(run);
         else void this.queue.add(agentId, () => this.resume(run));
       } else if (run.state === "waiting" && run.dueAt !== null && this.now() - run.dueAt > this.limits.catchUpMs) {
         // It never began before Catervas went down, and its wake-up is too old to catch up on now.
@@ -502,7 +533,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     if (kind === "work") {
       void this.queue.add(agentId, async () => {
         const memory = this.going.get(run.id);
-        if (!this.runs.has(run.id) || run.state !== "running" || !memory?.turnOpen) return;
+        // A question that came at the same moment stops the clock, and its answer starts it again.
+        if (!this.runs.has(run.id) || run.state !== "running" || !memory?.turnOpen || memory.asksSince !== null) return;
         if (run.progress.sessionId) await this.host.endTurn(agentId, run.progress.sessionId).catch(() => undefined);
         if (run.progress.loop && this.runs.has(run.id) && run.state === "running") return this.loopLimitMidStep(run);
         const hours = this.limits.workMs / 3_600_000;
@@ -909,8 +941,29 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** How long the agent has worked in a run, with the reply it is writing now. A run's own count grows only as each reply ends. */
   workedMs(run: JobRunRecord): number {
+    return run.progress.workMs + this.workOfTurn(run);
+  }
+
+  /** How long the agent worked on the reply now open, without the time that a question waited for the person. */
+  private workOfTurn(run: JobRunRecord): number {
     const memory = this.going.get(run.id);
-    return run.progress.workMs + (memory?.turnOpen ? Math.max(0, this.now() - memory.turnStartedAt) : 0);
+    return memory?.turnOpen ? Math.max(0, (memory.asksSince ?? this.now()) - memory.turnStartedAt) : 0;
+  }
+
+  /** The agent waits for the person's Yes, which can take a night: its work is not counted until they answer. */
+  private pauseWork(run: JobRunRecord): void {
+    const memory = this.memory(run);
+    memory.asksSince ??= this.now();
+    this.wakeups.clear(`work:${run.id}`);
+  }
+
+  /** The person answered every question of the reply: its work counts again. */
+  private resumeWork(run: JobRunRecord): void {
+    const memory = this.memory(run);
+    if (memory.asksSince === null) return;
+    memory.turnStartedAt += Math.max(0, this.now() - memory.asksSince);
+    memory.asksSince = null;
+    if (memory.turnOpen) this.armWorkTimer(run);
   }
 
   /** How every job stands. */
@@ -957,6 +1010,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   view(run: ShortRun): JobRunView {
     const chats = this.chatsOf(run);
     const step = ACTIVE.has(run.state) ? run.workflow.steps.find((each) => each.id === run.progress.stepId) : undefined;
+    const asks = this.waitsForYes(run);
     return {
       id: run.id,
       state: run.state,
@@ -969,7 +1023,9 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       agentId: run.agentId,
       pass: run.progress.pass,
       step: step ? { id: step.id, label: stepLabel(step) } : null,
+      ...(asks !== null && { asks }),
       sessionIds: chats,
+      ...(chats.length > 0 && run.progress.files && { files: run.progress.files }),
       // What the agent said in a deleted conversation goes with it. What code printed was never said in one.
       reports:
         chats.length > 0 || run.progress.sessionIds.length === 0
@@ -1089,13 +1145,32 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return [...this.runs.values()].some((run) => run.agentId === agentId && run.progress.sessionIds.includes(sessionId));
   }
 
+  /**
+   * Whether a conversation belongs to a run that can do its steps without a yes of the person. A run that a comment on a
+   * pull request started cannot: other people wrote the words that started it.
+   */
+  goesOnAlone(agentId: string, sessionId: string): boolean {
+    const run = this.current(agentId);
+    return run?.state === "running" && run.trigger !== "pull-request-comment" && run.progress.sessionIds.includes(sessionId);
+  }
+
   // ---- what the rest of Catervas tells the runs -------------------------
 
   /** Every event of every agent passes through here. */
   onEvent(agentId: string, stored: StoredEvent): void {
     const { event, sessionId } = stored;
-    if (event.type !== "turn.end" && event.type !== "turn.start" && event.type !== "permission.request" && event.type !== "error") return;
+    if (event.type === "tool.update") return this.noteFiles(agentId, sessionId, event);
+    if (event.type !== "turn.end" && event.type !== "turn.start" && event.type !== "permission.request" && event.type !== "permission.resolved" && event.type !== "error") return;
     const run = this.current(agentId);
+    if (event.type === "permission.resolved" || (event.type === "permission.request" && event.auto !== true)) {
+      // The Schedule list and the Loops tab say that a run waits for the person, from the question to its answer.
+      if (run && sessionId !== null && sessionId === run.progress.sessionId) {
+        if (this.waitsForYes(run) !== null) this.pauseWork(run);
+        else this.resumeWork(run);
+        this.changed();
+      }
+      if (event.type === "permission.resolved") return;
+    }
     if (event.type === "error") {
       // Kept for the reply's end, which tells a refused model call from a reply that was cut short.
       if (run && run.state === "running" && sessionId !== null && sessionId === run.progress.sessionId && this.memory(run).turnOpen) {
@@ -1130,15 +1205,44 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       }
       return;
     }
-    // The agent's harness asks before it uses finish_step. Catervas answers yes
-    // itself, or every step would wait in the Inbox, and so for the one tool of
-    // its own judge's and evaluator's runs. Any other tool is left to the
-    // agent's own approval setting.
-    if (run.state !== "running" || sessionId === null || sessionId !== run.progress.sessionId) return;
-    const called = event.toolCallId ? this.host.toolName(agentId, event.toolCallId) : null;
-    if (!isFinishStep(event.toolName, event.tool, called)) return;
-    const allow = event.options.find((option) => option.kind === "allow_once") ?? event.options.find((option) => option.kind === "allow_always");
+    const allow = this.answerToFinishStep(agentId, sessionId, event);
     if (allow) void this.host.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+  }
+
+  /** Keep the names of the files that a step of the agent's work changed in a run. Its program names them before it is done. */
+  private noteFiles(agentId: string, sessionId: string | null, event: Extract<StoredEvent["event"], { type: "tool.update" }>): void {
+    const run = this.current(agentId);
+    if (!run || sessionId === null || sessionId !== run.progress.sessionId) return;
+    const { changing } = this.memory(run);
+    const named = changedFiles(event.output);
+    if (named.length > 0) changing.set(event.id, named);
+    if (event.status === "running") return;
+    const had = run.progress.files ?? [];
+    const files = [...new Set([...had, ...(event.status === "ok" ? (changing.get(event.id) ?? []) : [])])].slice(0, MOST_FILES);
+    changing.delete(event.id);
+    if (files.length === had.length) return;
+    run.progress.files = files;
+    this.store.saveRun(run);
+  }
+
+  /**
+   * The answer to a question about finish_step in a run, or null for any other question. The agent's harness asks
+   * before it uses finish_step. Catervas answers yes itself, or every step would wait in the Inbox. Any other tool is
+   * left to the agent's own approval setting, or to `runMayUse` (run-tools.ts).
+   */
+  answerToFinishStep(agentId: string, sessionId: string | null, event: Extract<StoredEvent["event"], { type: "permission.request" }>): PermissionOption | null {
+    const run = this.current(agentId);
+    if (!run || run.state !== "running" || sessionId === null || sessionId !== run.progress.sessionId) return null;
+    const called = event.toolCallId ? this.host.toolName(agentId, event.toolCallId) : null;
+    if (!isFinishStep(event.toolName, event.tool, called)) return null;
+    return event.options.find((option) => option.kind === "allow_once") ?? event.options.find((option) => option.kind === "allow_always") ?? null;
+  }
+
+  /** The id of the question that a run's agent waits with for the person's Yes, or null. */
+  waitsForYes(run: ShortRun): string | null {
+    const sessionId = run.progress.sessionIds.at(-1);
+    if (run.state !== "running" || run.agentId === null || sessionId === undefined) return null;
+    return this.host.waitsForYes?.(run.agentId, sessionId) ?? null;
   }
 
   /** The agent has just started. A run that lost its reply when the agent went down goes on now. */
@@ -1188,7 +1292,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private memory(run: JobRunRecord): Going {
     let memory = this.going.get(run.id);
     if (!memory) {
-      memory = { turnOpen: false, turn: 0, pending: null, turnStartedAt: this.now(), lastError: null };
+      memory = { turnOpen: false, turn: 0, pending: null, turnStartedAt: this.now(), asksSince: null, lastError: null, changing: new Map() };
       this.going.set(run.id, memory);
     }
     return memory;
@@ -1419,7 +1523,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return lines.join("\n");
   }
 
-  /** What opens the conversation of a pass: what this is, and what earlier passes did. */
+  /**
+   * What opens the conversation of a pass: what this is, and what earlier passes did. The chat reads the first words of
+   * this message, of a step's message and of a reminder back for the person (run-message.ts in core).
+   */
   private preamble(run: JobRunRecord): string {
     if (run.progress.loop) return this.loopPreamble(run);
     const why =
@@ -1433,7 +1540,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
                 ? "because someone commented on a pull request"
                 : "on its schedule";
     const lines = [
-      `This conversation is a run of the job "${run.name}", which Catervas started ${why}. Catervas sends you the job's steps one at a time. Nobody may be reading along, so do not stop to ask a question: do each step as far as you can and report it with the finish_step tool. Do only what the step says, and nothing that a later step may be waiting for a person to approve.`,
+      `This conversation is a run of the job "${run.name}", which Catervas started ${why}. Catervas sends you the job's steps one at a time. Nobody may be reading along, so do not stop to ask a question: do each step as far as you can and report it with the finish_step tool. Do only what the step says, and nothing that a later step may be waiting for a person to approve. Remove the files that you made only for your own work, and name in your summary each file that you leave for the person.`,
     ];
     const commented = run.progress.pullRequestComment;
     if (commented) {
@@ -1486,8 +1593,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const day = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
     // Each round of a loop in a conversation of its own is named after its round; otherwise every round is in one.
     if (run.progress.loop?.eachRound) return `${run.name}, round ${run.progress.pass} · ${day}`;
-    if (run.progress.loop) return `Loop · ${run.name} · ${day}`;
-    return `${run.name} · ${date.getDate()} ${MONTHS[date.getMonth()]} · ${run.progress.pass}`;
+    // The time tells two runs of one day apart.
+    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+    if (run.progress.loop) return `Loop · ${run.name} · ${day}, ${time}`;
+    return `${run.name} · ${day}, ${time}${run.progress.pass > 1 ? ` · pass ${run.progress.pass}` : ""}`;
   }
 
   /**
@@ -1515,6 +1624,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       delete progress.placeWaitSince;
       run.reason = null;
     }
+    let inPlaceOf: string | null = null;
     for (let attempt = 0; ; attempt += 1) {
       let opened = false;
       try {
@@ -1523,6 +1633,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
           const effort = progress.effort === undefined ? JOB_RUN_EFFORT : progress.effort;
           const choices: SessionChoices = effort === null ? {} : { effort };
           if (progress.model) choices.model = progress.model;
+          if (inPlaceOf !== null) choices.inPlaceOf = inPlaceOf;
           const session = await this.host.newSession(agentId, choices);
           progress.sessionId = session.id;
           progress.sessionIds.push(session.id);
@@ -1542,6 +1653,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         memory.turn += 1;
         memory.turnOpen = true;
         memory.turnStartedAt = this.now();
+        memory.asksSince = null;
         memory.lastError = null;
         this.store.saveRun(run);
         const first = opened || progress.firstWaits === true;
@@ -1550,13 +1662,15 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
           delete progress.firstWaits;
           this.store.saveRun(run);
         }
-        this.armWorkTimer(run);
+        // The agent can have asked before Catervas heard that the message was sent.
+        if (memory.asksSince === null) this.armWorkTimer(run);
         this.changed();
         return;
       } catch (error) {
         memory.turnOpen = false;
         const status = error instanceof CatervasError ? error.status : 0;
         if (attempt === 0 && !opened && (status === 404 || status === 409) && this.host.agent(agentId)?.state === "running") {
+          inPlaceOf = progress.sessionId;
           progress.sessionId = null;
           continue;
         }
@@ -1592,7 +1706,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private armWorkTimer(run: JobRunRecord): void {
     const loop = run.progress.loop;
     // A loop's limit of work is its own, counted from when the person last said to go on.
-    const left = loop ? Math.max(0, loop.fromWorkMs + loop.workMs - run.progress.workMs) : Math.max(0, this.limits.workMs - run.progress.workMs);
+    const left = Math.max(0, (loop ? loop.fromWorkMs + loop.workMs : this.limits.workMs) - this.workedMs(run));
     this.wakeups.set(`work:${run.id}`, this.now() + left);
   }
 
@@ -1604,8 +1718,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     // Another message has been sent since: this is word of an earlier reply.
     if (turn !== memory.turn) return;
     if (memory.turnOpen) {
+      run.progress.workMs += this.workOfTurn(run);
       memory.turnOpen = false;
-      run.progress.workMs += Math.max(0, this.now() - memory.turnStartedAt);
     }
     this.wakeups.clear(`work:${run.id}`);
     if (run.progress.result) return this.advance(run);
@@ -1879,7 +1993,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private async loopLimitMidStep(run: JobRunRecord): Promise<void> {
     const memory = this.memory(run);
     if (memory.turnOpen) {
-      run.progress.workMs += Math.max(0, this.now() - memory.turnStartedAt);
+      run.progress.workMs += this.workOfTurn(run);
       memory.turnOpen = false;
     }
     // Word of the reply that was just stopped is not acted on.

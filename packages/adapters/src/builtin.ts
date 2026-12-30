@@ -53,6 +53,13 @@ const MANIFESTS: HarnessManifestInput[] = [
         description: "What this agent is told at the start of every conversation.",
       },
       {
+        // Written by packages/daemon/src/agent-profile.ts, which also names it in the settings file.
+        path: "{{profile}}/.claude/agents/catervas-role.md",
+        label: "Role",
+        description: "Who this agent is and how it works. It takes the place of Claude Code's own instructions for programmers.",
+        onlyIfThere: true,
+      },
+      {
         path: "{{profile}}/.claude/settings.json",
         label: "Settings",
         description: "Claude Code's own settings file for this agent.",
@@ -136,7 +143,7 @@ const MANIFESTS: HarnessManifestInput[] = [
     // Its modes, as claude-agent-acp 0.116.0 reports them: Manual ("default"),
     // Accept edits, Plan, Auto (Claude decides what to ask) and Bypass permissions,
     // which never asks.
-    askMode: { option: "mode", value: "default", neverAsks: ["bypassPermissions"] },
+    askMode: { option: "mode", value: "default", neverAsks: ["bypassPermissions"], order: ["plan", "dontAsk", "default", "acceptEdits", "auto", "bypassPermissions"] },
     // Its helper accepts a system prompt when a conversation opens or is picked up again.
     briefing: "session",
     docker: {
@@ -195,7 +202,7 @@ const MANIFESTS: HarnessManifestInput[] = [
     // "read-only" it needs approval before it changes a file or uses the network.
     // Its modes, as codex-acp 2.6.0 reports them: Read-only, Workspace access,
     // Auto review ("agent") and Full access, which never asks.
-    askMode: { option: "mode", value: "read-only", neverAsks: ["agent-full-access"] },
+    askMode: { option: "mode", value: "read-only", neverAsks: ["agent-full-access"], order: ["read-only", "workspace-write", "agent", "agent-full-access"] },
     docker: {
       install: ["npm install -g @openai/codex@{{version}}"],
       bin: "/usr/local/bin/codex",
@@ -223,6 +230,13 @@ const MANIFESTS: HarnessManifestInput[] = [
     files: [
       { path: "{{profile}}/.gemini/GEMINI.md", label: "Instructions", description: "Instructions for every Gemini thread." },
       {
+        // Written by packages/daemon/src/agent-profile.ts. Antigravity CLI cuts a longer file at some 24,000 bytes.
+        path: "{{profile}}/.gemini/config/rules/catervas-role.md",
+        label: "Role",
+        description: "Who this agent is and how it works.",
+        onlyIfThere: true,
+      },
+      {
         path: "{{profile}}/.gemini/antigravity-cli/settings.json",
         label: "Settings",
         description: "Antigravity CLI settings for this agent. Keep modelProvider set to gemini.",
@@ -236,7 +250,7 @@ const MANIFESTS: HarnessManifestInput[] = [
         proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" },
       },
     },
-    askMode: { option: "mode", value: "default", neverAsks: [] },
+    askMode: { option: "mode", value: "default", neverAsks: [], order: ["default"] },
   },
 ];
 

@@ -98,4 +98,36 @@ describe("the checkpoints of the latest reply", () => {
     expect(reply.steps.at(-1)).toMatchObject({ title: "Searched the web", failed: true, at: "1:09" });
     expect(reply).toMatchObject({ running: false, activity: null });
   });
+
+  const reply = (...parts: StoredEvent["event"][]) => replyCheckpoints([{ type: "message.delta", role: "user", text: "Go" } as const, { type: "turn.start" } as const, ...parts].map((event, index) => at(index + 1, index * 1000, event)), "s1");
+  const ran = (id: string, name: string): StoredEvent["event"][] => [{ type: "tool.call", id, name, kind: "execute" }, { type: "tool.update", id, status: "ok" }];
+
+  it("names each command, and the commands of a run", () => {
+    expect(reply(...ran("a", "cd /home/ann/site && npm test")).steps.map((step) => step.title)).toEqual(["Ran npm test"]);
+    expect(reply(...ran("a", "npm test"), ...ran("b", "git status"), ...ran("c", "node server.js")).steps.map((step) => step.title)).toEqual(["Ran 3 commands: npm test, git status, node server.js"]);
+    expect(reply(...ran("a", "Terminal")).steps.map((step) => step.title)).toEqual(["Ran a command"]);
+  });
+
+  it("says in plain words that the person said no, and not that the step failed", () => {
+    const options = [{ id: "yes", label: "Yes", kind: "allow_once" as const }, { id: "no", label: "No", kind: "reject_once" as const }];
+    const plan = reply(
+      { type: "tool.call", id: "p", name: "Approve Plan", kind: "switch_mode" },
+      { type: "permission.request", id: "q", tool: "Approve Plan", toolKind: "switch_mode", toolCallId: "p", options },
+      { type: "permission.resolved", id: "q", choice: "no" },
+      { type: "tool.update", id: "p", status: "failed" },
+    );
+    expect(plan.steps).toMatchObject([{ title: "Begin the work of its plan", failed: false, refused: true }]);
+    const allowed = reply(
+      { type: "tool.call", id: "t", name: "npm test", kind: "execute" },
+      { type: "permission.request", id: "q", tool: "npm test", toolKind: "execute", toolCallId: "t", options },
+      { type: "permission.resolved", id: "q", choice: "yes" },
+      { type: "tool.update", id: "t", status: "failed" },
+    );
+    expect(allowed.steps).toMatchObject([{ failed: true }]);
+    expect(allowed.steps[0]!.refused).toBeUndefined();
+  });
+
+  it("tells that a shorter conversation takes some minutes to make", () => {
+    expect(reply({ type: "tool.call", id: "c", name: "Compact conversation", kind: "think" }).activity).toBe("Shortening the conversation to make room, which can take some minutes");
+  });
 });

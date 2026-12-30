@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PhoneJob, PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
 import { phoneConnections, artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
-import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread, type Tone } from "../phoneWords";
+import { LEFT, queueOf } from "../phoneQueue";
+import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, waitingWords, whenWords, type PhoneThread, type Waiting } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
@@ -33,6 +34,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
   if (!agent) return <PlaceOf title="Agent">{away ? <Away /> : loaded ? <Calm title="This agent is not here" words={`It was deleted, or it left ${computer}.`} /> : <Spinner />}</PlaceOf>;
   const runs = agent.state === "running" || agent.state === "starting";
   const trouble = agent.retired ?? agent.error;
+  const waiting = waitingWords(agent);
   return (
     <>
       <Bar title={agent.name} below={online ? agentState(agent).words : <Connection />}>
@@ -45,6 +47,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
         <div className="d-column">
           <Problem />
           {away && <Away />}
+          {waiting !== null && <p className="d-trouble">{waiting}</p>}
           {trouble && (
             <p className="d-trouble">
               <Icon name="alert" size={20} />
@@ -88,6 +91,11 @@ const NONE: PhoneThread[] = [];
 
 /** What waits on the person in this workspace, with its answers, then the work that goes on. Other workspaces are named below. */
 export function WaitingOnYou() {
+  const { space } = useSpaces();
+  // Another workspace is another list.
+  return <WaitingHere key={space?.id ?? ""} />;
+}
+function WaitingHere() {
   const desk = useDeskOf();
   const loaded = useDesk(desk, (state) => state.loaded);
   const everybody = useDesk(desk, (state) => state.agents);
@@ -95,19 +103,22 @@ export function WaitingOnYou() {
   const all = useDesk(desk, (state) => state.threads[space?.id ?? ""]) ?? NONE;
   const away = useAway();
   // What the person answered shows where the question was, until they leave this place.
-  const [said, setSaid] = useState<{ key: string; thread: string; title: string; askedAt: number; words: string; no: boolean }[]>([]);
+  const [said, setSaid] = useState<{ key: string; thread: string; title: string; words: string; no: boolean; about?: string | undefined }[]>([]);
+  const had = useRef<Waiting[]>([]);
 
   const agents = everybody.filter((agent) => agent.groupId === space?.id);
   const elsewhere = spaces.filter((each) => each.id !== space?.id && (counts[each.id] ?? 0) > 0);
   const waiting = waitingOf(agents).filter((each) => !said.some(({ key }) => key === each.key));
-  const cards = [...waiting, ...said].sort((a, b) => b.askedAt - a.askedAt);
+  const cards = queueOf(had.current, waitingOf(agents));
+  had.current = cards.map((each) => each.card);
+  const titleOf = (each: Waiting) => all.find((thread) => thread.agentId === each.agent.id && thread.sessionId === each.sessionId)?.title?.trim() || "New thread";
   // The list of threads follows an answer about a second later, so a thread that was answered is not named meanwhile.
   const others = needsYou(all, waitingOf(agents)).filter((thread) => !said.some((each) => each.thread === thread.sessionId));
-  const rows = (list: PhoneThread[]) => list.map((thread) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" || !thread.state.detail ? thread.agentName : thread.state.detail} />);
-  const group = (words: string, tone: Tone, list: PhoneThread[]) =>
+  const rows = (list: PhoneThread[]) => list.map((thread) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" ? undefined : (thread.state.detail ?? undefined)} />);
+  const group = (words: string, list: PhoneThread[]) =>
     list.length > 0 && (
       <section>
-        <Heading mark={<Dot tone={tone} />}>{words}</Heading>
+        <Heading>{words}</Heading>
         {rows(list)}
       </section>
     );
@@ -121,18 +132,28 @@ export function WaitingOnYou() {
   return (
     <PlaceOf title="Waiting on you" below={space?.name}>
       {!loaded && <Spinner />}
-      {cards.map((each) => {
-        if ("words" in each)
+      {cards.map(({ card: each, waits }) => {
+        const answer = said.find(({ key }) => key === each.key);
+        if (answer)
           return (
-            <Done key={each.key} no={each.no}>
-              <span className="d-done-words">{each.words}</span>
-              <small>{each.title}</small>
+            <Done key={each.key} no={answer.no} fresh>
+              <span className="d-done-words">{answer.words}</span>
+              {answer.about && <code>{answer.about}</code>}
+              <small>{answer.title}</small>
+            </Done>
+          );
+        // Answered somewhere else, or the agent took it back.
+        if (!waits)
+          return (
+            <Done key={`${each.key} left`} no>
+              <span className="d-done-words">{LEFT}</span>
+              <small>{titleOf(each)}</small>
             </Done>
           );
         const { sessionId } = each;
         const openThread = () => sessionId && push({ at: "thread", agent: each.agent.id, session: sessionId });
-        const title = all.find((thread) => thread.agentId === each.agent.id && thread.sessionId === sessionId)?.title?.trim() || "New thread";
-        const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, askedAt: each.askedAt, words, no }]);
+        const title = titleOf(each);
+        const onSaid = (words: string, no: boolean, about?: string) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, words, no, about }]);
         const detail = `${each.agent.name}, ${ago(each.askedAt, Date.now())}`;
         return (
           <AskCard
@@ -155,7 +176,7 @@ export function WaitingOnYou() {
         );
       })}
       {rows(others)}
-      {loaded && waiting.length === 0 && others.length === 0 && <Calm title="Nothing waits on you" words="Your agents go on with their work." />}
+      {loaded && waiting.length === 0 && others.length === 0 && <Calm title={elsewhere.length > 0 ? "Nothing waits on you here" : "Nothing waits on you"} words={elsewhere.length > 0 ? "Another workspace waits for you." : "Your agents go on with their work."} />}
       {elsewhere.length > 0 && (
         <section>
           <Heading>In other workspaces</Heading>
@@ -164,9 +185,9 @@ export function WaitingOnYou() {
           ))}
         </section>
       )}
-      {group("Working", "working", threadsOf(all, "working"))}
-      {group("Waiting for merge", "merge", threadsOf(all, "merge"))}
-      {group("Idle", "quiet", threadsOf(all, "idle").slice(0, IDLE_SHOWN))}
+      {group("Working", threadsOf(all, "working"))}
+      {group("Waiting for merge", threadsOf(all, "merge"))}
+      {group("Idle", threadsOf(all, "idle").slice(0, IDLE_SHOWN))}
     </PlaceOf>
   );
 }
@@ -202,7 +223,7 @@ export function Settled() {
           <section key={day.label}>
             <Heading>{day.label}</Heading>
             {day.threads.map((thread) => (
-              <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent at={settledAt(thread)} detail={cameTo(thread.requests) ?? thread.agentName} />
+              <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent at={settledAt(thread)} detail={cameTo(thread.requests)} />
             ))}
           </section>
         ))}
@@ -232,7 +253,7 @@ export function Artifacts() {
       {!away && artifacts && artifacts.length >= SEARCH_FROM && <Search label="Search the artifacts" words={words} onWords={setWords} />}
       {!away &&
         rows.map(({ artifact, depth }) => (
-          <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 20 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
+          <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 16 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
             <span className="d-artifact-mark">{artifact.emoji ?? <Icon name={artifact.kind === "whiteboard" ? "whiteboard" : artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}</span>
             <span className="d-artifact-name">{artifact.name}</span>
             <small>{ago(artifact.updatedAt, Date.now())}</small>
@@ -438,7 +459,7 @@ function Job({ job, group }: { job: PhoneJob; group: string }) {
       <div className="d-job-last">
         {last ? <StateMark words={`${last.words}${job.lastRun.at ? `, ${ago(job.lastRun.at, Date.now())}` : ""}`} tone={last.tone} /> : <span>{job.on && job.nextWake ? `Next: ${whenWords(job.nextWake, Date.now())}` : job.ready ? "Not run yet" : `Complete it on ${computer}`}</span>}
       </div>
-      {job.ready && job.lastRun.result !== "running" && (
+      {job.ready && job.lastRun.result !== "running" && job.lastRun.result !== "waiting-for-you" && (
         <Button
           kind="quiet"
           icon="play"

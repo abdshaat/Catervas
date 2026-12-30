@@ -1,7 +1,9 @@
 import zlib from "node:zlib";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import type { DiscordServer, SurfaceFactory, SurfaceHandlers } from "../src/index.js";
 
 /** A stand-in for GitHub: the code-confirmation sign-in and the few account details Catervas reads. */
@@ -127,6 +129,43 @@ export class FakeGitHub {
     });
   }
 
+  /** What a pull request says of itself besides its state, and the files that it changes, by "owner/name#number". */
+  private readonly changes = new Map<string, { about: Record<string, unknown>; files: Record<string, unknown>[] }>();
+
+  /** Say which files a pull request changes, as GitHub lists them. */
+  setChanges(repo: string, number: number, about: Record<string, unknown>, files: Record<string, unknown>[]): void {
+    this.changes.set(`${repo}#${number}`, { about: { ...about, changed_files: files.length }, files });
+  }
+
+  /** The merges that "GitHub" was asked for, in order: which commit, in which way, and with whose sign-in. */
+  readonly mergeCalls: { pull: string; sha: string | undefined; method: string | undefined; login: string }[] = [];
+  /** What "GitHub" answers to the next merge in place of its own answer. With `merges` it merges all the same, as when its answer is lost. */
+  mergeAnswer: { status: number; message: string; merges?: boolean } | null = null;
+  /** How long "GitHub" takes for a merge. */
+  mergeDelayMs = 0;
+
+  /** The checks of a commit, as GitHub's check runs and as its older statuses. Without them GitHub names none. */
+  private readonly checksOf = new Map<string, { runs: Record<string, unknown>[] | null; statuses: Record<string, unknown>[] }>();
+
+  /** Say what the checks of a commit came to. With null, the sign-in may not read them. */
+  setChecks(sha: string, runs: Record<string, unknown>[] | null, statuses: Record<string, unknown>[] = []): void {
+    this.checksOf.set(sha, { runs, statuses });
+  }
+
+  /** Settings of a repository that a person changed on GitHub, such as `allow_merge_commit`. */
+  readonly repositorySettings = new Map<string, Record<string, unknown>>();
+
+  /** The pull request of a branch, by "owner/name:branch", for the question that names one branch. */
+  readonly branchPulls = new Map<string, Record<string, unknown>>();
+
+  /** The folders of bare repositories, which "GitHub" hands to git over plain HTTP, by "owner/name". */
+  readonly bareRepositories = new Map<string, string>();
+  /** How many copies of a repository git began, and how long "GitHub" waits before it answers each question of git. */
+  gitCopies = 0;
+  gitDelayMs = 0;
+  /** While this is set, "GitHub" answers no question of git until it is done. */
+  gitHeld: Promise<void> | null = null;
+
   /** Comments on pull requests, as GitHub lists them, by repository. */
   private readonly comments = new Map<string, Record<string, unknown>[]>();
 
@@ -178,6 +217,17 @@ export class FakeGitHub {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(data));
     };
+    const git = /^\/([^/]+\/[^/]+)\.git\/([\w./-]+)$/.exec(request.url?.split("?")[0] ?? "");
+    if (git) {
+      const folder = this.bareRepositories.get(git[1]!);
+      if (git[2] === "info/refs") this.gitCopies += 1;
+      await new Promise((resolve) => setTimeout(resolve, this.gitDelayMs));
+      await this.gitHeld;
+      const file = folder && !git[2]!.includes("..") ? path.join(folder, git[2]!) : null;
+      if (!file || !fs.existsSync(file)) return json({ message: "Not Found" }, 404);
+      response.writeHead(200, { "content-type": "text/plain" });
+      return response.end(fs.readFileSync(file));
+    }
     // A renewed sign-in carries a number after the login, as "ghu_name.3".
     const login = request.headers.authorization?.replace(/^Bearer gh[ou]_/, "").replace(/\.\d+$/, "");
     if (login && this.expired.has(login)) return json({ message: "Bad credentials", status: "401" }, 401);
@@ -228,7 +278,51 @@ export class FakeGitHub {
     if (pull) {
       const state = this.pulls.get(`${pull[1]}#${pull[2]}`);
       if (!login) return json({}, 401);
-      return state ? json(state) : json({ message: "Not Found" }, 404);
+      const { about } = this.changes.get(`${pull[1]}#${pull[2]}`) ?? {};
+      return state ? json({ ...about, ...state }) : json({ message: "Not Found" }, 404);
+    }
+    const merge = request.method === "PUT" ? /^\/repos\/(.+)\/pulls\/(\d+)\/merge$/.exec(request.url ?? "") : null;
+    if (merge) {
+      if (!login) return json({}, 401);
+      const key = `${merge[1]}#${merge[2]}`;
+      this.mergeCalls.push({ pull: key, sha: body.sha, method: body.merge_method, login });
+      await new Promise((resolve) => setTimeout(resolve, this.mergeDelayMs));
+      const answer = this.mergeAnswer;
+      this.mergeAnswer = null;
+      if (answer && !answer.merges) return json({ message: answer.message }, answer.status);
+      const state = this.pulls.get(key);
+      if (!state) return json({ message: "Not Found" }, 404);
+      if (state.merged || state.state === "closed" || state.draft) return json({ message: "Pull Request is not mergeable" }, 405);
+      const head = this.changes.get(key)?.about.head as { sha?: string } | undefined;
+      if (body.sha !== undefined && body.sha !== head?.sha) return json({ message: "Head branch was modified. Review and try the merge again." }, 409);
+      this.setPull(merge[1]!, Number(merge[2]), "merged");
+      return answer ? json({ message: answer.message }, answer.status) : json({ sha: "merge-commit", merged: true, message: "Pull Request successfully merged" });
+    }
+    const checks = /^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)\/(check-runs|status)$/.exec(request.url?.split("?")[0] ?? "");
+    if (checks) {
+      if (!login) return json({}, 401);
+      const { runs, statuses } = this.checksOf.get(checks[2]!) ?? { runs: [], statuses: [] };
+      if (checks[3] === "status") return json({ statuses, total_count: statuses.length });
+      if (runs === null) return json({ message: "Resource not accessible by integration" }, 403);
+      const query = new URL(request.url!, this.origin).searchParams;
+      const [size, page] = [Number(query.get("per_page") ?? 30), Number(query.get("page") ?? 1)];
+      return json({ total_count: runs.length, check_runs: runs.slice((page - 1) * size, page * size) });
+    }
+    const files = /^\/repos\/(.+)\/pulls\/(\d+)\/files$/.exec(request.url?.split("?")[0] ?? "");
+    if (files) {
+      if (!login) return json({}, 401);
+      const query = new URL(request.url!, this.origin).searchParams;
+      const [size, page] = [Number(query.get("per_page") ?? 30), Number(query.get("page") ?? 1)];
+      const known = this.changes.get(`${files[1]}#${files[2]}`);
+      return known ? json(known.files.slice((page - 1) * size, page * size)) : json({ message: "Not Found" }, 404);
+    }
+    const ofBranch = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(request.url?.split("?")[0] ?? "");
+    const head = ofBranch && new URL(request.url!, this.origin).searchParams.get("head");
+    if (ofBranch) {
+      if (!login) return json({}, 401);
+      // The list of a whole repository names none here: Catervas then asks about each pull request by its number.
+      const found = head && this.branchPulls.get(`${ofBranch[1]}:${head.split(":")[1]}`);
+      return json(found ? [found] : []);
     }
     const repo = /^\/repos\/([^/]+\/[^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
     if (repo) {
@@ -242,6 +336,7 @@ export class FakeGitHub {
         archived: found.archived === true,
         permissions: { pull: true, push: found.push !== false, admin: false },
         default_branch: "main",
+        ...this.repositorySettings.get(found.fullName),
       });
     }
     const listed = /^\/repos\/([^/]+\/[^/]+)\/(issues|pulls)\/comments$/.exec(request.url?.split("?")[0] ?? "");

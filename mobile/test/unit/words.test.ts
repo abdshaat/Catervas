@@ -4,7 +4,7 @@ import { phoneAnswer } from "../../../packages/daemon/src/phones/phone-views";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
 import { settledAt } from "../../src/places";
-import { ago, agentState, answered, answeredWords, askedSteps, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, askedSteps, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, waitingWords, whenWords, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -20,6 +20,21 @@ const permission: PhonePermission = {
 };
 
 describe("what the app says", () => {
+  it("says of a waiting message what it waits for, in the words of the dashboard", async () => {
+    const words = (await import("../../src/words")) as unknown as Record<string, ((agent: unknown, session: string) => string) | undefined>;
+    expect(words.waitsFor?.(agent, "ses_1")).toBe("Waiting for Website-agent to finish");
+    expect(words.waitsFor?.({ ...agent, pendingPermissions: [permission] }, "ses_1")).toBe("Website-agent waits for your answer above. This goes after it");
+    expect(words.waitsFor?.({ ...agent, pendingPermissions: [permission] }, "ses_2")).toBe("Waiting for Website-agent to finish");
+    expect(words.waitsFor?.({ ...agent, state: "stopped" }, "ses_1")).toBe("Waiting for Website-agent to start");
+  });
+
+  it("tells of a change that waits for the next start of an agent", () => {
+    expect(waitingWords(agent)).toBeNull();
+    expect(waitingWords({ ...agent, restartWaiting: { itself: false } })).toBe("Changes are waiting. They take effect when Website-agent restarts.");
+    expect(waitingWords({ ...agent, activity: "busy", restartWaiting: { itself: true } })).toBe("A new connection waits. Website-agent restarts by itself when its work has ended.");
+    expect(waitingWords({ ...agent, state: "stopped", restartWaiting: { itself: false } })).toBeNull();
+  });
+
   it("names the state of an agent, and what needs the person comes first", () => {
     expect(agentState(agent)).toEqual({ words: "Ready", tone: "ready" });
     expect(agentState({ ...agent, activity: "busy" }).words).toBe("Working");
@@ -105,7 +120,9 @@ describe("the steps of a reply", () => {
     expect(stepsWords([tool("execute")])).toBe("Ran 1 command");
     expect(stepsWords([tool("other", "mcp__catervas-workspace__create_page")])).toBe("Made a page");
     expect(stepsWords([tool("read"), tool("other", "mcp__catervas-workspace__create_page"), tool("other", "mcp__catervas-workspace__edit_page")])).toBe("Read 1 file, 2 other steps");
-    expect(stepsWords([tool("execute"), { ...tool("execute"), status: "failed" }])).toBe("Ran 2 commands, 1 did not work");
+    expect(stepsWords([tool("execute"), { ...tool("execute"), status: "failed" }])).toBe("Ran 2 commands, 1 failed");
+    expect(stepsWords([tool("read"), tool("search", 'grep -rn "readFile" src'), tool("search", "Find `**/*.ts`")])).toBe("Read 1 file, searched files");
+    expect(stepsWords([tool("fetch", "Fetch https://catervas.com"), tool("fetch", 'Search "prices"')])).toBe("Searched the web, read 1 web page");
   });
   it("are never told as done before the person said yes", () => {
     const options = [{ id: "yes", label: "Yes", kind: "allow_once" as const }, { id: "no", label: "No", kind: "reject_once" as const }];

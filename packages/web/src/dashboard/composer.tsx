@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { acceptedExtensions, attachmentSize } from "@catervas/core";
 import type { PhoneAgent, PhoneChoice } from "@catervas/remote";
 import type { ChatItem } from "../chatLogic";
@@ -13,10 +13,10 @@ import { Sheet } from "./sheet";
 import { useSlash } from "./slash";
 
 /** Whether a name fits in the grey words of the message box. A longer one stands above or below the box already. */
-export const fits = (name: string): boolean => name.length <= 20;
+export const fits = (name: string): boolean => name.length <= Math.min(20, Math.floor((innerWidth - 152) / 8.6) - 10);
 
 /** Whether Enter ends the message. On a screen keyboard it makes a new line, because Send is under the thumb. */
-const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
+export const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 const NO_FILES: BoxFile[] = [];
 const NO_ITEMS: ChatItem[] = [];
@@ -40,15 +40,50 @@ export interface BoxProps {
   title?: string | undefined;
   /** Stands above the words, such as the choice of the agent. */
   above?: ReactNode;
+  /** The box asks for something, so it opens for the person to write. */
+  asksFor?: boolean;
+}
+
+/**
+ * Whether the box has its two rows, while the person is in it. A press on something else ends that only after the finger
+ * went up. The thread moves when the box gets smaller, and the press must still meet what it was for.
+ */
+function useOpen(box: RefObject<HTMLTextAreaElement | null>) {
+  const [open, setOpen] = useState(false);
+  const pressed = useRef(false);
+  const left = useRef(false);
+  useEffect(() => {
+    const close = () => {
+      if (!left.current || pressed.current) return;
+      left.current = false;
+      if (!box.current?.parentElement?.contains(document.activeElement)) setOpen(false);
+    };
+    const down = () => void (pressed.current = true);
+    // The click comes right after the finger went up, and the field loses the focus between the two.
+    const soon = () => void setTimeout(close, 60);
+    const up = () => ((pressed.current = false), soon());
+    addEventListener("pointerdown", down, true);
+    addEventListener("pointerup", up, true);
+    addEventListener("pointercancel", up, true);
+    addEventListener("focusout", soon);
+    return () => {
+      removeEventListener("pointerdown", down, true);
+      removeEventListener("pointerup", up, true);
+      removeEventListener("pointercancel", up, true);
+      removeEventListener("focusout", soon);
+    };
+  }, [box]);
+  return { open, setOpen, closes: () => void (left.current = true) };
 }
 
 /**
  * The message box. Its words have the whole width, and under them stand + for files, the model with its effort, and
  * Send. While the agent works, Stop stands beside Send, so that no press on one ever meets the other.
  */
-export function MessageBox({ place, agent, session, label, placeholder, text, onText, onSend, sending, onStop, items = NO_ITEMS, title, above }: BoxProps) {
+export function MessageBox({ place, agent, session, label, placeholder, text, onText, onSend, sending, onStop, items = NO_ITEMS, title, above, asksFor }: BoxProps) {
   const desk = useDeskOf();
   const box = useRef<HTMLTextAreaElement>(null);
+  const { open, setOpen, closes } = useOpen(box);
   const online = useDesk(desk, (state) => state.link === "online");
   const files = useDesk(desk, (state) => state.files[place]) ?? NO_FILES;
   const takesFiles = useDesk(desk, (state) => state.can.includes("files"));
@@ -60,9 +95,16 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
 
   useLayoutEffect(() => {
     const field = box.current!;
+    const around = field.parentElement!;
+    // The box keeps its height while its words are measured. A lower box moves the thread behind it.
+    around.style.minHeight = `${around.offsetHeight}px`;
     field.style.height = "auto";
     field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
+    around.style.minHeight = "";
   }, [text]);
+  useLayoutEffect(() => {
+    if (asksFor) box.current?.focus();
+  }, [asksFor]);
   useEffect(() => {
     if (online && chooses) void desk.readCommands(agent.id, session);
   }, [desk, online, chooses, agent.id, session]);
@@ -78,6 +120,10 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
       {slash.above}
       <div
         className="d-box-field"
+        data-open={open || undefined}
+        onFocus={() => setOpen(true)}
+        onBlur={closes}
+        data-full={text !== "" || files.length > 0 || undefined}
         onClick={(event) => event.target === event.currentTarget && box.current?.focus()}
         onDragOver={(event) => takesFiles && event.preventDefault()}
         onDrop={(event) => {
@@ -101,21 +147,20 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
             if (!off) slash.submit();
           }}
         />
-        <div className="d-box-row">
-          <AddButton
-            onFiles={attach}
-            takesFiles={takesFiles}
-            onCommands={
-              chooses
-                ? () => {
-                    onText(startMenu(text));
-                    box.current?.focus();
-                  }
-                : null
-            }
-          />
-          <ModelButton agent={agent} session={session} />
-          <span className="d-box-gap" />
+        <AddButton
+          onFiles={attach}
+          takesFiles={takesFiles}
+          onCommands={
+            chooses
+              ? () => {
+                  onText(startMenu(text));
+                  box.current?.focus();
+                }
+              : null
+          }
+        />
+        <ModelButton agent={agent} session={session} />
+        <div className="d-box-ends">
           {onStop && (
             <button type="button" className="d-stop-button" aria-label="Stop the reply" disabled={!online} {...keepsKeyboard} onClick={onStop}>
               <span className="d-stop" />

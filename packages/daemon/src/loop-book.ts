@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { buildWorkflow, checkWorkflow, describeWorkflow, WORKFLOW_LIMITS, type Workflow } from "@catervas/core";
+import { buildWorkflow, checkWorkflow, describeWorkflow, NEW_LOOP_OPENING, shortTitle, WORKFLOW_LIMITS, type Workflow } from "@catervas/core";
 import { z, ZodError } from "zod";
 import { CatervasError } from "./errors.js";
 import { AGENT_EFFORT, loopLimitWords, roundSummary, type EffortLevels, type JobRunner, type LoopLimits } from "./job-runs.js";
@@ -113,6 +113,8 @@ export interface LoopRunView {
   stopAfterRound: boolean;
   /** Why it waits for the person, while it does. */
   waitingFor: "limit" | "failed" | null;
+  /** While its agent waits for the person's Yes to a step of the round: the id of that question. Left out otherwise. */
+  asks?: string;
   /**
    * Where it stops and asks: the last round, and the work in all, that it may reach. After the person says to go on,
    * both lie further on.
@@ -239,6 +241,7 @@ export class LoopBook {
     const records = this.runner.records(job.id, 4);
     const going = records.find((record) => record.endedAt === null) ?? null;
     const last = records.find((record) => record.endedAt !== null && record.startedAt !== null) ?? null;
+    const asks = going === null ? null : this.runner.waitsForYes(going);
     const state: LoopState = going === null ? "stopped" : going.state === "asking" ? "asking" : going.state === "waiting" ? "waiting" : "running";
     return {
       id: job.id,
@@ -253,7 +256,7 @@ export class LoopBook {
       effort: job.effort,
       efforts: this.host.efforts(job.loop!.agentId),
       state,
-      run: going ? { ...runView(going, this.runner.chatsOf(going)), workedMs: this.runner.workedMs(going) } : null,
+      run: going ? { ...runView(going, this.runner.chatsOf(going)), workedMs: this.runner.workedMs(going), ...(asks !== null && { asks }) } : null,
       last: last ? runView(last, this.runner.chatsOf(last)) : null,
       updatedAt: job.updatedAt,
       version: job.version,
@@ -354,7 +357,7 @@ export class LoopBook {
     if (text.length > 4000) throw new CatervasError(400, "Describe the loop in at most 4,000 characters.");
     if (!this.host.converse) throw new CatervasError(409, "Loops cannot be written by an agent here.");
     const message = [
-      "The person wants a loop, which they described on your Loops tab in these words:",
+      `${NEW_LOOP_OPENING}, which they described on your Loops tab in these words:`,
       "",
       text,
       "",
@@ -364,7 +367,7 @@ export class LoopBook {
       "- go_on: the yes-or-no question you answer after each round, where yes means there is more to do, such as \"Is there still an open issue?\".",
       "Leave the limits out unless the person named some. Do not start the loop and do not do any of its work now: the person reads it on the Loops tab and starts it there. When it is saved, say in one or two sentences what you wrote.",
     ].join("\n");
-    const sessionId = await this.host.converse(agentId, "Writing a loop", message);
+    const sessionId = await this.host.converse(agentId, shortTitle(`New loop: ${text}`), message);
     return { sessionId };
   }
 

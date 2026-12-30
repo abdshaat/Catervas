@@ -64,7 +64,8 @@ export function subagentLetter(at: number): string {
 
 /** A model's name in plain words: "claude-haiku-5-5" is "Claude Haiku 5.5", and Claude Code's "haiku" is "Haiku". */
 export function modelWords(model: string): string {
-  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(model);
+  // After the version can come the day it was made, such as "-20250514", and Claude Code's mark of a large context, "[1m]".
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$/i.exec(model);
   if (claude) return `Claude ${claude[1]![0]!.toUpperCase()}${claude[1]!.slice(1)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
   if (/^(haiku|sonnet|opus|fable)$/i.test(model)) return model[0]!.toUpperCase() + model.slice(1).toLowerCase();
   const slash = model.lastIndexOf("/");
@@ -166,6 +167,8 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
   const marked = new Set<string>();
   const childSteps = new Map<string, { count: number; latest: string | null; running: Set<string>; last: number; failed: boolean; report: string | null }>();
   const waits: { seq: number; ids: Set<string> }[] = [];
+  /** For each subagent in the background whose end the program told: whether it finished. */
+  const finished = new Map<string, boolean>();
   for (const { event, seq, ts } of own) {
     const parent = "parent" in event ? event.parent : undefined;
     if (parent !== undefined) {
@@ -188,8 +191,14 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
     if (event.type === "turn.end") {
       // A call that never finished in its turn did not finish, unless it runs in the background.
       for (const call of calls.values()) if (call.status === "waiting" || call.status === "running") call.finishedInTurn = false;
-    } else if (event.type === "waiting.update") waits.push({ seq, ids: new Set(event.items.map((item) => item.id)) });
-    else if (event.type === "tool.call") {
+    } else if (event.type === "waiting.update") {
+      const ids = new Set(event.items.map((item) => item.id));
+      if (event.unfinished) {
+        for (const id of waits.at(-1)?.ids ?? []) if (!ids.has(id)) finished.set(id, true);
+        for (const id of event.unfinished) finished.set(id, false);
+      }
+      waits.push({ seq, ids });
+    } else if (event.type === "tool.call") {
       calls.set(event.id, { id: event.id, first: event.name, name: event.name, input: record(event.input), status: "waiting", output: undefined, task: null, seq, ts, endTs: null, finishedInTurn: true, model: null });
     } else if (event.type === "tool.update") {
       const call = calls.get(event.id);
@@ -224,7 +233,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       // Still on the waiting list, but the conversation no longer waits: the agent stopped before the subagent ended.
       const cut = task !== null && last !== undefined && last.ids.has(task) && !busy && !waitingForResult;
       const working = !gone && !cut && (busy || waitingForResult);
-      state = working ? "working" : cut ? "stopped" : child?.failed ? "failed" : "done";
+      state = working ? "working" : cut ? "stopped" : ((gone ? finished.get(task) : undefined) ?? !child?.failed) ? "done" : "failed";
       ended = working ? null : (child?.last ?? call.endTs);
     } else if (call.status === "ok") state = "done";
     else if (call.status === "failed") state = "failed";
@@ -299,7 +308,8 @@ export function subagentThread(events: StoredEvent[], sessionId: string, subagen
   if (subagent.state !== "working") {
     for (const item of items) if (item.kind === "tool" && (item.status === "waiting" || item.status === "running")) item.status = "unfinished";
   }
-  return { items, busy: subagent.state === "working" };
+  const busy = subagent.state === "working";
+  return { items, busy, since: busy ? subagent.started : null };
 }
 
 /** How long a subagent took or has taken so far, such as "45 s" or "3 min". */

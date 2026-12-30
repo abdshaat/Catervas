@@ -25,11 +25,46 @@ This sign-in is GitHub's device sign-in, the same way that the `gh` command line
 
 A connected agent can push with git and open pull requests with `gh`, GitHub's command-line tool, both as its own account. You do not need to run `gh auth login` inside the agent. Each time the agent runs `gh`, Catervas hands it the agent's sign-in for that one command. As a result, the sign-in is never saved in the agent's folder. When you disconnect the agent from GitHub, Catervas stops giving it the sign-in at once. If you think that a program copied the sign-in before, also remove the app in your GitHub settings, under **Applications**. GitHub then refuses the sign-in everywhere.
 
+If the workspace did not choose the repository of a command, Catervas refuses the sign-in. The agent then reads one sentence that names the repository and says that you can connect it.
+
 For this, the agent needs `gh` on the computer where it runs. For an agent on your computer, you must install `gh` on your computer. Catervas's containers do not include `gh` yet. As a result, an agent in a container can push but cannot open pull requests with `gh`.
+
+If the agent pushed a branch and opened no pull request for it, the thread says so. The panel **Progress** then has a link that opens a pull request for this branch on GitHub.
 
 If your app with GitHub is a **GitHub App** rather than an **OAuth App**, it also needs **Pull requests: Read and write** under its permissions on GitHub. Otherwise GitHub refuses to open the pull request.
 
 In a workspace, Catervas follows each pull request that an agent opens for a request of a thread. The request settles when the pull request is merged. [Threads](/guide/threads#requests-that-change-code) tells how.
+
+## See what a pull request changes
+
+You can read the changes of a pull request beside the thread before you decide about it:
+
+1. Open the thread, and select **Progress** if the panel is closed.
+2. Under **Changed files**, select the pull request.
+
+Each changed file shows its added lines in green with a plus sign and its removed lines in red with a minus sign. Catervas reads them from GitHub at that moment, and again when the agent replies. For a picture or a very large file, the view gives only the name.
+
+If the pull request has no description, or if its description is only the name of a file, a red line at the top says so. Ask the agent to write the description again.
+
+The view is in the dashboard on your computer. The phone app and the phone dashboard do not have it yet.
+
+## Merge a pull request
+
+You can merge the pull request at the end of the same view, without a visit to GitHub:
+
+1. Read the changes, and look at the line beside the button **Merge**. It says which checks passed, failed or still run. A check is a test that GitHub runs on the change.
+2. Select **Merge**. Catervas asks one time, and names the branch and the GitHub account.
+3. Select **Yes, merge**. If you change your mind, select **Cancel**.
+
+To merge with one press, switch off **Ask before a merge** under **Settings**, [**Questions**](/guide/settings#questions).
+
+The thread then shows the pull request as merged, and the request that waited for it settles.
+
+Catervas merges only the version that you saw. If the agent or a person changes the pull request in the meantime, Catervas merges nothing and shows the new changes. A failed check does not stop the merge, unless the rules of your repository need that check. The button is then red and says **Merge all the same**.
+
+There is no button when a merge is not possible, for example for a draft, for a change with conflicts, or when a rule of your repository is not met. The line then says why. Catervas follows the rules of your repository even if your account is an administrator there.
+
+Catervas uses a merge commit. If your repository does not allow merge commits, Catervas uses the way that it allows. You can also merge on GitHub, or tell the agent to merge.
 
 ::: warning The approval goes to the account that your browser uses
 Warning: If you connect two workspaces or agents to two different GitHub accounts, switch accounts in your browser between the two sign-ins, or open the GitHub page in a private window. If you do not, both get the same account. The dashboard shows which account each agent got, so you can easily see a mistake.
@@ -60,7 +95,7 @@ To change the template, open the agent's **Settings**, then **General**, and fin
 
 When you pick a template, its text goes in the box below. You can change the text there before you save it, or you can write your own template from the start. Check it under **Preview** and press **Save**.
 
-Nothing changes until you save. Picking a template can replace text of your own that you did not save yet. If that happens, **Undo** restores your text. The agent uses the new template from its next start. If the agent runs at that time, Catervas offers to restart it.
+Nothing changes until you save. Picking a template can replace text of your own that you did not save yet. If that happens, **Undo** restores your text. The agent uses the new template from its next start. If the agent runs at that time, a line above its pages says that the change waits, and offers **Restart now**.
 
 When a repository has a pull request template of its own, the agent follows that template. At the end, the agent adds anything that your template asks for and the repository's template lacks.
 
@@ -106,7 +141,19 @@ The other repositories that you ticked are saved all the same. Each time you ope
 
 If you remove the last tick, the agents cannot use any repository on GitHub.
 
-After you choose, Catervas gives the GitHub sign-in to the agents' git and `gh` only for the ticked repositories. Catervas also offers only those repositories when you copy a repository into an agent. At their next start, Catervas tells the agents which repositories they can use. An agent that needs another repository asks you to connect it. **All repositories** removes the choice again.
+After you choose, Catervas gives the GitHub sign-in to the agents' git and `gh` only for the ticked repositories. Catervas also offers only those repositories when you copy a repository into an agent. Catervas tells the agents which account and repositories they have now with your next message in each thread. You do not need to restart an agent after you connect GitHub or change the choice. An agent that needs another repository asks you to connect it. **All repositories** removes the choice again.
+
+### The repository of a new agent
+
+An agent whose project is still empty gets the repository from Catervas:
+
+- If you ticked one repository, Catervas copies it before your next message arrives. A line above the message box names it. A large repository can take some minutes, and your message waits for it.
+- If you ticked several, the line asks which one the agent works on. Press its name, or write your message and let the agent choose. The question goes away with your first message to the agent.
+- If you ticked none, Catervas copies nothing.
+
+If the copy fails, the line says why, and your message still arrives. Press **Try again** after you corrected the problem.
+
+Catervas does this only while the project holds nothing. If the project holds any file, Catervas copies no repository and changes no file.
 
 ::: tip The firm limit is on GitHub
 Catervas checks the repository each time git asks for the sign-in. This check keeps the agents to the connected repositories in their normal work. It is not a wall against a program that reads the sign-in and uses it by itself. GitHub itself limits only what the account, or the app that it signed in through, got there.

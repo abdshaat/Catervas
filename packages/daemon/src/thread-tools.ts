@@ -1,7 +1,7 @@
 import { readPersonQuestion, type ChatQuestion } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { READS } from "./mcp-server.js";
-import { requestLine, stateLine, type Threads } from "./threads.js";
+import { pullStateWords, requestLine, stateLine, type Threads } from "./threads.js";
 
 /**
  * The tools of threads (owner, 19 December 2026): the agent records each request of the person, settles it with its
@@ -139,7 +139,8 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
       : "";
   switch (name) {
     case "add_request": {
-      const request = threads.add(agentId, sessionId, text(args, "words"), args.code === true);
+      const { request, again } = threads.record(agentId, sessionId, text(args, "words"), args.code === true);
+      if (again) return answer(`This request is recorded already as ${request.id}, so no second one was made. Settle it with settle_request when it is finished.`);
       return answer(`Recorded the request ${request.id}${request.code ? ", which changes code" : ""}. Settle it with settle_request when it is finished.`);
     }
     case "settle_request": {
@@ -162,8 +163,8 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
       return answer(`The request "${request.words}" is open again.`);
     }
     case "close_request": {
-      const request = threads.close(agentId, sessionId, text(args, "request"));
-      return answer(`Closed the request "${request.words}" because the person asked for it.`);
+      const request = threads.close(agentId, sessionId, text(args, "request"), "agent");
+      return answer(`Closed the request "${request.words}". The person sees that you closed it. A pull request that is still open stays with them until it is merged or closed on GitHub.`);
     }
     case "no_new_request":
       threads.noNewRequest(agentId, sessionId);
@@ -174,7 +175,7 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
         const status = threads.reviewStatus(request);
         return requestLine(request) + (status ? ` · Context review: ${status}` : "");
       });
-      const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pull.state}`).join(", ");
+      const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pullStateWords(pull)}`).join(", ");
       return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}${others && `\nPull requests of this thread that no request holds: ${others}.`}\n${stateLine(view.state)}${unanswered()}`;
     }
     case "link_pull_request": {
@@ -233,7 +234,7 @@ export async function callAskPerson(ask: (question: ChatQuestion) => Promise<{ i
 export const HAND_TO_AGENT_TOOL = {
   name: "hand_to_agent",
   description:
-    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once. When you run in a container and the other agent runs on the person's computer, the person is asked first, and the work goes over only if they say yes.",
+    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. When the person names another agent, use this, never a subagent of your own. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once. When you run in a container and the other agent runs on the person's computer, the person is asked first, and the work goes over only if they say yes.",
   inputSchema: {
     type: "object",
     properties: {

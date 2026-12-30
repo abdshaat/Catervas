@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ThreadCard } from "../src/Threads";
+import { readFileSync } from "node:fs";
+import { RequestRow, ThreadCard } from "../src/Threads";
 import { describe, expect, it } from "vitest";
 import type { ThreadRequest, ThreadState } from "@catervas/core";
 import type { GroupView, WorkspaceThread } from "@catervas/daemon";
@@ -25,6 +26,7 @@ import {
   needsPerson,
   unsettledGroups,
 } from "../src/threadsLogic";
+import * as logic from "../src/threadsLogic";
 
 // Threads (owner, 19 December 2026): every conversation is a thread, and Catervas works out whether it is settled.
 
@@ -202,16 +204,18 @@ describe("Settled, by day", () => {
     expect(firstLine(null)).toBeNull();
     expect(firstLine(" \n ")).toBeNull();
     expect(requestOutcome(request("a", { state: "closed", result: "ignored" }))).toBe("Closed by you");
+    expect(requestOutcome(request("a", { state: "closed", result: "Closed by the agent." }))).toBe("Closed by the agent");
     expect(requestOutcome(request("a", { state: "settled", result: "Done: https://example.com (merged)" }))).toBe("Done: https://example.com (merged)");
   });
 });
 
 describe("a request's mark", () => {
   it("marks open ○, waiting for merge ◐, settled ✓ and closed ✕, each with words", () => {
-    expect(requestMark({ state: "open" })).toEqual({ symbol: "○", label: "Open" });
-    expect(requestMark({ state: "merge" })).toEqual({ symbol: "◐", label: "Waiting for merge" });
-    expect(requestMark({ state: "settled" })).toEqual({ symbol: "✓", label: "Settled" });
-    expect(requestMark({ state: "closed" })).toEqual({ symbol: "✕", label: "Closed by you" });
+    expect(requestMark({ state: "open", result: null })).toEqual({ symbol: "○", label: "Open" });
+    expect(requestMark({ state: "merge", result: null })).toEqual({ symbol: "◐", label: "Waiting for merge" });
+    expect(requestMark({ state: "settled", result: null })).toEqual({ symbol: "✓", label: "Settled" });
+    expect(requestMark({ state: "closed", result: null })).toEqual({ symbol: "✕", label: "Closed by you" });
+    expect(requestMark({ state: "closed", result: "Closed by the agent.\nBuilt it." })).toEqual({ symbol: "✕", label: "Closed by the agent" });
   });
 
   it("names the pull requests still open, such as \"PR 344 open\"", () => {
@@ -280,7 +284,7 @@ describe("Settled cards", () => {
     for (const requests of [[], [request("a", { state: "closed" })]]) {
       const html = render(requests);
       expect(html).toContain(requests.length ? "Closed by you" : "No requests");
-      expect(html).toMatch(/<button[^>]*disabled[^>]*>Show more<\/button>/);
+      for (const control of ["Previous", "Show more", "1 of 1", "0 of 0"]) expect(html).not.toContain(control);
     }
   });
 });
@@ -298,5 +302,52 @@ describe("threads that a restart cut short", () => {
     expect(card(stopped)).toContain("Stopped by a restart.");
     expect(card(stopped)).toContain("Go on with the thread");
     expect(card(unsettled("needs-you"))).not.toContain("Go on with the thread");
+  });
+});
+
+describe("the first line of Waiting on you", () => {
+  it("names the threads that wait for a merge, which the number leaves out", () => {
+    expect(logic.waitingLine(0, 0)).toBe("Nothing is waiting for you.");
+    expect(logic.waitingLine(2, 0)).toBe("2 things are waiting for you.");
+    expect(logic.waitingLine(1, 3)).toBe("1 thing is waiting for you. 3 threads wait for a merge.");
+    expect(logic.waitingLine(0, 1)).toBe("No question is waiting for you. 1 thread waits for a merge.");
+  });
+});
+
+describe("a pull request that Catervas cannot see", () => {
+  const pull = (number: number, more: object = {}) => ({ url: `https://github.com/catervas/site/pull/${number}`, repo: "catervas/site", number, state: "open" as const, title: null, checkedAt: 0, ...more });
+  const waits = request("a", { code: true, state: "merge", pullRequests: [pull(2, { unseen: true })] });
+
+  it("is not called open or waiting for its merge", () => {
+    expect(requestMark(waits).label).toBe("Catervas cannot see its pull request");
+    expect(requestMark({ ...waits, pullRequests: [pull(1)] }).label).toBe("Waiting for merge");
+    expect(pullRequestWords(waits)).toBe("PR 2 not visible to Catervas");
+    expect(pullRequestWords({ pullRequests: [pull(1), pull(2, { unseen: true })] })).toBe("PR 1 open, PR 2 not visible to Catervas");
+  });
+
+  it("says so on the card, also for one that no request holds, and the card can be settled", () => {
+    const state = unsettled("idle", "Catervas cannot see PR 2. Settle the thread when it is merged or closed.");
+    const other = { url: "https://github.com/catervas/site/pull/3", repo: "catervas/site", number: 3, state: "open" as const, unseen: true as const };
+    const html = renderToStaticMarkup(createElement(ThreadCard, { thread: thread("s", state, 1, { requests: [waits], otherPullRequests: [other] }), onOpen: () => {}, settle: true }));
+    expect(html).toContain("PR 2 not visible to Catervas");
+    expect(html).toContain("not visible to Catervas</span>");
+    expect(html).not.toContain("text-pr-open");
+    expect(html).toContain("Settle the thread “");
+  });
+});
+
+it("can ask before it closes a request, and then says what goes on", () => {
+  const html = renderToStaticMarkup(createElement(RequestRow, { request: request("a") }));
+  expect(html).toContain("Close the request “Request a”");
+  const source = readFileSync(new URL("../src/Threads.tsx", import.meta.url), "utf8");
+  expect(source).toMatch(/<ConfirmButton[\s\S]*?question="[^"]*Work that runs now goes on\."[\s\S]*?confirmLabel="Close the request"/);
+});
+
+describe("the Settle button of a thread", () => {
+  it("is offered beside the chat for a thread that is not settled and in which nothing goes on", () => {
+    for (const reason of ["merge", "idle"] as const) expect(logic.canSettle(unsettled(reason))).toBe(true);
+    for (const state of [SETTLED, unsettled("working"), unsettled("needs-you")]) expect(logic.canSettle(state)).toBe(false);
+    // Catervas waits for the person to look, and no question is open.
+    expect(logic.canSettle(unsettled("needs-you", "PR 7 was closed without a merge."))).toBe(true);
   });
 });

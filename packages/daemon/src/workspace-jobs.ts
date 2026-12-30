@@ -1,6 +1,7 @@
+import { jobInWords, ownTool, type NewJobSettings } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { READS } from "./mcp-server.js";
-import { type JobBook, parseJobSave, scheduleWords, type JobDetail, type JobSummary } from "./job-book.js";
+import { type JobBook, parseJobSave, type JobDetail, type JobSummary } from "./job-book.js";
 
 /**
  * Jobs, for the agents of a workspace, which an agent can list, read, make,
@@ -169,6 +170,12 @@ export const JOB_TOOLS = [
 
 export const JOB_TOOL_NAMES: ReadonlySet<string> = new Set(JOB_TOOLS.map((tool) => tool.name));
 
+/** The settings that the person chose on New job, and whether they wrote again in that conversation since. */
+export interface AskedNewJob {
+  settings: NewJobSettings;
+  saidMore: boolean;
+}
+
 /** Who is asking, as the job tools need to know. */
 export interface JobCaller {
   agentId: string;
@@ -177,6 +184,10 @@ export interface JobCaller {
   fullAccess: boolean;
   /** Every job of Catervas, reached here only for the caller's own workspace. */
   book: JobBook;
+  /** What the person chose on New job for the job that this conversation is about, until that job is made. */
+  newJob?: () => AskedNewJob | null;
+  /** The job of this conversation is made. */
+  jobMade?: () => void;
   ask: (question: string) => Promise<boolean>;
   /** How long a delete waits for the owner before telling the agent it is still waiting. */
   waitMs: number;
@@ -199,7 +210,7 @@ function flag(args: Args, name: string): boolean | undefined {
 }
 
 /** Find a job of the workspace by id or exact name. */
-function findJob(caller: JobCaller, wanted: string): JobSummary {
+function findJob(caller: Pick<JobCaller, "groupId" | "book">, wanted: string): JobSummary {
   const jobs = caller.book.list({ groupId: caller.groupId });
   const byId = jobs.find((each) => each.id === wanted);
   if (byId) return byId;
@@ -207,6 +218,20 @@ function findJob(caller: JobCaller, wanted: string): JobSummary {
   if (named.length === 0) throw new CatervasError(404, `There is no job with the id or name "${wanted}" in this workspace. Use list_jobs to see them.`);
   if (named.length > 1) throw new CatervasError(409, `More than one job is called "${wanted}". Name it by its id; list_jobs gives them.`);
   return named[0]!;
+}
+
+/** What an agent asks to make or change in a job, in plain words for the person, or null when a step is about no job. */
+export function askedJob(name: string, input: unknown, groupId: string, book: JobBook): string | null {
+  const called = ownTool(name);
+  if (called === "create_job") return jobInWords(input);
+  if (called !== "update_job" && called !== "delete_job") return null;
+  const wanted = (input as { job?: unknown } | null | undefined)?.job;
+  try {
+    const found = book.detail(findJob({ groupId, book }, String(wanted)).id, { groupId });
+    return jobInWords(input, { ...wakeOfSummary(found), name: found.name, runner: found.agent?.name ?? null, on: found.on, effort: found.effort, model: found.model, skills: found.skills, steps: found.steps });
+  } catch {
+    return jobInWords(input, null);
+  }
 }
 
 /** The job's own model and skills, as far as the tool call gives them. */
@@ -235,6 +260,40 @@ function summary(job: JobSummary | JobDetail, problems?: string[]) {
     ready: job.ready,
     ...(problems && problems.length > 0 && { toFix: problems }),
   };
+}
+
+/**
+ * The arguments of create_job with the settings that the person chose on New job. They count over those of the agent, until
+ * the person writes again in the conversation: from then on the agent possibly follows newer words, so they only fill
+ * what it left out. The chosen agent gets the job only when the caller is allowed to give it to that agent.
+ */
+function withChosen(caller: JobCaller, args: Args): { args: Args; words: string } {
+  const asked = caller.newJob?.();
+  if (!asked) return { args, words: "" };
+  const { settings, saidMore } = asked;
+  const given = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
+  let refused = "";
+  if (given.runner === undefined || !saidMore) {
+    try {
+      refuseRunner(caller, settings.runner, given.steps);
+    } catch (error) {
+      refused = ` The person chose ${settings.runner} as the runner, but the job stays with another agent. ${(error as Error).message} Tell the person.`;
+    }
+  }
+  const { runner, effort, model } = settings;
+  const chosen: Args = { on: false, ...(refused === "" && { runner, model, ...(effort !== undefined && { effort }) }) };
+  const wakes = given.schedule !== undefined || given.card !== undefined || given.pullRequestComment !== undefined || given.email !== undefined;
+  if (!wakes || !saidMore) chosen.schedule = settings.schedule;
+  if (saidMore) return { args: { ...chosen, ...given }, words: refused };
+  const { card: _card, pullRequestComment: _comment, email: _email, ...rest } = given;
+  return { args: { ...rest, ...chosen }, words: ` The person chose these settings on the Schedule page, so Catervas put them on the job.${refused}` };
+}
+
+/** Refuse a runner that the caller cannot give a job with these steps to. */
+function refuseRunner({ book, groupId, agentId }: JobCaller, runner: string, steps: unknown): void {
+  book.refuseHandOver(groupId, runner, agentId);
+  if (hasCode(steps)) book.refuseCodeHandOver(groupId, runner, agentId);
+  book.refuseOutOfContainer(groupId, runner, agentId);
 }
 
 function owner(caller: JobCaller) {
@@ -272,10 +331,10 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
     }
     case "create_job": {
       refuseDrawing(args);
+      const chosen = withChosen(caller, args);
+      args = chosen.args;
       const wantedRunner = runnerArg(args);
-      if (wantedRunner !== undefined) book.refuseHandOver(caller.groupId, wantedRunner, caller.agentId);
-      if (wantedRunner !== undefined && hasCode(args.steps)) book.refuseCodeHandOver(caller.groupId, wantedRunner, caller.agentId);
-      if (wantedRunner !== undefined) book.refuseOutOfContainer(caller.groupId, wantedRunner, caller.agentId);
+      if (wantedRunner !== undefined) refuseRunner(caller, wantedRunner, args.steps);
       book.refuseHiddenSkills(caller.groupId, extrasArgs(args).skills ?? [], []);
       const input = parseJobSave({
         name: args.name,
@@ -291,10 +350,12 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       });
       const on = flag(args, "on") ?? true;
       const made = book.create(mine, input, { on, defaultRunner: caller.agentId });
+      caller.jobMade?.();
       const shown = book.summary(made);
+      const comments = shown.pullRequestComment ? " Tell the person that a comment from the workspace's own GitHub account does not start it, also when they write that comment themselves." : "";
       return {
         ...summary(shown),
-        message: `The job "${shown.name}" was set up, at ${shown.effort} effort, and it is switched ${on ? `on: it wakes up ${shown.scheduleWords}` : "off, so it will not wake up until it is switched on"}. ${HOW_JOBS_RUN}`,
+        message: `The job "${shown.name}" was set up, at ${shown.effort} effort, and it is switched ${on ? `on: it wakes up ${shown.scheduleWords}` : "off, so it will not wake up until it is switched on"}.${chosen.words}${comments} ${HOW_JOBS_RUN}`,
       };
     }
     case "update_job": {
@@ -380,8 +441,6 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       throw new CatervasError(404, `There is no tool named "${name}".`);
   }
 }
-
-export { scheduleWords };
 
 /**
  * Jobs are separate from whiteboard artifacts. A call that still asks to draw one, or to take a drawing off,

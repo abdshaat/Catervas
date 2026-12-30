@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import { PullRequestSymbol } from "./PullRequestSymbol";
-import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } from "./conversationMenu";
+import { buttonTitle, conversationGroups, isWorking, listedSessions, shownSessions, UNTITLED } from "./conversationMenu";
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
 import { MessageHitList, useMessageHits } from "./messageSearch";
 import { store, useCatervas } from "./store";
@@ -85,7 +85,9 @@ function placeBelow(button: HTMLElement, width: number, alignRight = false): { l
  * What the agent is serving, beside the conversations button. One thing served
  * is a link that opens it; several are a button with a short list of links.
  */
-export function PreviewButton({ previews }: { previews: Preview[] }) {
+export function PreviewButton({ previews, inHeader = false }: { previews: Preview[]; inHeader?: boolean }) {
+  // In the agent's header the words leave first, so that its tabs keep their room.
+  const words = inHeader ? "@max-[66rem]:hidden" : "@max-[40rem]:hidden";
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -101,9 +103,9 @@ export function PreviewButton({ previews }: { previews: Preview[] }) {
   if (previews.length === 1) {
     const only = previews[0]!;
     return (
-      <a href={only.url} target="_blank" rel="noreferrer" title={`Open what the agent serves on port ${only.port}`} className={buttonClass({ variant: "quiet", dense: true })}>
+      <a href={only.url} target="_blank" rel="noreferrer" title={`Open what the agent serves on port ${only.port}`} aria-label={`Port ${only.port}`} className={buttonClass({ variant: "quiet", dense: true })}>
         <ExternalLink size={13} aria-hidden />
-        <span className="max-sm:hidden">Port {only.port}</span>
+        <span className={words}>Port {only.port}</span>
       </a>
     );
   }
@@ -120,7 +122,7 @@ export function PreviewButton({ previews }: { previews: Preview[] }) {
         onClick={() => (open ? close(false) : setOpen(true))}
       >
         <ExternalLink size={13} aria-hidden />
-        <span className="max-sm:hidden">Previews</span>
+        <span className={words}>Previews</span>
         <span className="text-ink-3">{previews.length}</span>
         <ChevronDown size={12} aria-hidden className={`text-ink-3 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -287,7 +289,7 @@ function ConversationRow({
 /**
  * The line above the chat: a button naming the open conversation, which opens
  * a menu of the agent's conversations, with the ones it is busy in at the top
- * and the rest below by day; a New conversation button; and, while the agent
+ * and the rest below by day; a New thread button; and, while the agent
  * serves something, a link to open it.
  */
 export function ConversationBar({
@@ -305,16 +307,16 @@ export function ConversationBar({
   /** Drawn inside the agent's thin header (redesign of 16 December 2026), with its buttons as icons only. */
   inHeader?: boolean;
 }) {
-  const { jobStatuses } = useCatervas();
+  const { jobStatuses, waiting } = useCatervas();
   const sidePanel = usePanelChoice();
   const sessions = useMemo(
     () =>
       shownSessions(
-        allSessions,
+        listedSessions(agent.id, allSessions, sessionId, waiting),
         agent.jobsOnly === true,
         jobStatuses.flatMap((status) => (status.run && status.run.agentId === agent.id ? status.run.sessionIds : [])),
       ),
-    [agent.jobsOnly, agent.id, allSessions, jobStatuses],
+    [agent.jobsOnly, agent.id, allSessions, jobStatuses, sessionId, waiting],
   );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -393,13 +395,14 @@ export function ConversationBar({
             title={`${agent.name} is busy in ${busy === 1 ? "one conversation" : `${busy} conversations`}`}
           >
             <LoaderCircle size={11} aria-hidden className="animate-spin motion-reduce:animate-none" />
-            {busy} working
+            {busy}
+            <span className={inHeader ? "@max-[66rem]:hidden" : ""}>working</span>
           </span>
         )}
         <ChevronDown size={14} aria-hidden className={`shrink-0 text-ink-3 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
       {!inHeader && <span className="flex-1" />}
-      <PreviewButton previews={previews} />
+      <PreviewButton previews={previews} inHeader={inHeader} />
       {sidePanel.available && !sidePanel.open && (
         // Opens the panel beside the chat again once it was closed.
         <Button
@@ -410,7 +413,7 @@ export function ConversationBar({
           title="Show the progress panel"
           onClick={() => choosePanel(true)}
         >
-          {!inHeader && <span className="max-sm:hidden">Progress</span>}
+          {!inHeader && <span className="@max-[40rem]:hidden">Progress</span>}
           {sidePanel.working > 0 && (
             // The subagents at work, so that the person knows where to look while the panel is closed.
             <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-work-soft px-1.5 py-px text-[11px] font-medium text-work-ink" aria-hidden>
@@ -425,14 +428,14 @@ export function ConversationBar({
           variant="quiet"
           dense
           icon={<SquarePen size={14} aria-hidden />}
-          aria-label="New conversation"
-          title={running ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`}
+          aria-label="New thread"
+          title={running ? "Begin a new thread" : `Begin a new thread. ${agent.name} wakes up for it.`}
           onClick={() => {
             newChatWith(agent);
             onPick();
           }}
         >
-          {!inHeader && <span className="max-sm:hidden">New conversation</span>}
+          {!inHeader && <span className="@max-[40rem]:hidden">New thread</span>}
         </Button>
       )}
       {open &&
