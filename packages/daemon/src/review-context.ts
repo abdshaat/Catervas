@@ -4,6 +4,7 @@ import type { ReviewApi } from "./review-engine.js";
 type Description = { title?: string; body?: string | null };
 type FileChange = { filename: string; previous_filename?: string; status: string; patch: string };
 type Excerpt = { path: string; text: string };
+type Definition = Excerpt & { line: number };
 type Range = { start: number; length: number };
 
 /** The generated Actions program embeds this factory too. Keep all runtime dependencies explicit. */
@@ -66,6 +67,79 @@ export function reviewContext(hash: typeof createHash) {
       if (anchors.length === 6) break;
     }
     return anchors.length ? nearby(text, anchors, limit) : text.slice(0, limit);
+  }
+
+  // Find likely calls without executing source or asking the model for paths. Preserve
+  // line numbers and hide strings and comments from both name and brace matching.
+  function codeOnly(source: string, python: boolean) {
+    const ignored = python
+      ? /"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g
+      : /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/g;
+    return source.replace(ignored, s => s.replace(/[^\n]/g, " "));
+  }
+
+  function callsIn(text: string) {
+    const names = new Set<string>();
+    for (const m of text.matchAll(/(?<![\w$])(?:(?:this|self)\.)?([A-Za-z_$][\w$]*)\s*\(/g)) {
+      // A method on an arbitrary receiver need not be the one declared in this file.
+      if (text.slice(Math.max(0, m.index - 8), m.index).trimEnd().endsWith(".")) continue;
+      if (!/^(if|for|while|switch|catch|return|super)$/.test(m[1]!)) names.add(m[1]!);
+      if (names.size === 48) break;
+    }
+    return names;
+  }
+
+  // Use the existing head or import read. A short file is already in the prompt.
+  // This is a bounded name lookup, not a type resolver. Skip ambiguous and incomplete bodies.
+  function follow(called: Definition[], path: string, source: string, excerpt: string, roots: Set<string>, ranges: Range[]) {
+    if (!roots.size || called.length >= 6 || source === excerpt || source.length > 300_000 ||
+        !/\.(?:[jt]sx?|py|c|cpp|cc|java|cs|go|rs)$/.test(path)) return;
+    const python = path.endsWith(".py");
+    const rows = source.split("\n");
+    const code = codeOnly(source, python).split("\n");
+    const declarations = new Map<string, number>();
+    for (const [i, raw] of code.entries()) {
+      if (raw.length > 600) continue;
+      const line = raw.trim();
+      const match = python ? /^(?:async\s+)?def\s+(\w+)\s*\(/.exec(line) :
+        /^(?:export\s+)?(?:const|var|let)\s+([\w$]+)\s*=\s*(?:async\s+)?(?:\([^;{}]*\)|\w+)\s*=>\s*\S/.exec(line) ??
+        /^(?:(?:export|default|private|protected|public|static|async|function|func|fn|pub|inline|void|int|bool|long|float|double)\s+)*([\w$]+)\s*\([^;{}]*\)\s*(?:(?::|->)[^;={}]*)?\{/.exec(line);
+      if (match) declarations.set(match[1]!, declarations.has(match[1]!) ? -1 : i);
+    }
+    const shown = new Set([...excerpt.matchAll(/^(\d+): /gm)].map(m => Number(m[1])));
+    for (const { start, length } of ranges) {
+      for (let n = start; n < start + length && n <= rows.length; n++) shown.add(n);
+    }
+    const seen = new Set<string>();
+    let names = roots;
+    for (let depth = 0; depth < 2; depth++) {
+      const next = new Set<string>();
+      for (const name of names) {
+        if (called.length >= 6 || seen.size >= 48) return;
+        const i = declarations.get(name);
+        if (i === undefined || i < 0 || seen.has(name)) continue;
+        seen.add(name);
+        let end = i, balance = 0, length = 0;
+        const indent = code[i]!.search(/\S/);
+        while (end < code.length && end - i < 80 && length < 2400) {
+          const line = code[end]!;
+          if (python && end > i && line.trim() && line.search(/\S/) <= indent) break;
+          length += line.length + 1;
+          end++;
+          if (!python) {
+            for (const ch of line) balance += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+            if (balance <= 0) break;
+          }
+        }
+        if (balance || length > 2400 || end - i >= 80) continue;
+        const text = rows.slice(i, end).join("\n");
+        if (depth === 0) for (const child of callsIn(code.slice(i, end).join("\n"))) next.add(child);
+        if (rows.slice(i, end).every((_, k) => shown.has(i + k + 1)) || excerpt.includes(text)) continue;
+        const part = { path, line: i + 1, text };
+        if (JSON.stringify([...called, part]).length <= 6000) called.push(part);
+      }
+      names = next;
+    }
   }
 
   function testsFor(files: FileChange[]) {
@@ -162,11 +236,23 @@ export function reviewContext(hash: typeof createHash) {
     }
 
     const excerpts: Excerpt[] = [];
+    const called: Definition[] = [];
     const dependencies = new Map<string, Set<string>>();
+    const importedCalls = new Map<string, Set<string>>();
+    const additions = (file: FileChange) => file.patch.split("\n").filter(line => line.startsWith("+")).map(line => line.slice(1)).join("\n");
+    const inspect = (file: FileChange, source: string, excerpt: string) => {
+      const edits = file.status === "added" ? source : additions(file);
+      const roots = callsIn(codeOnly(edits, file.filename.endsWith(".py")));
+      if (file.status !== "added") follow(called, file.filename, source, excerpt, roots, hunks(file).map(h => h.after));
+      for (const [path, names] of importsFor(file, source, excerpt, tree)) {
+        dependencies.set(path, names);
+        const used = importedCalls.get(path) ?? new Set<string>();
+        for (const name of names) if (roots.has(name)) used.add(name);
+        importedCalls.set(path, used);
+      }
+    };
     for (const file of ordered) {
-      if (file.status !== "added") continue;
-      const source = file.patch.split("\n").filter(line => line.startsWith("+")).map(line => line.slice(1)).join("\n");
-      for (const [path, names] of importsFor(file, source, "", tree)) dependencies.set(path, names);
+      if (file.status === "added") inspect(file, additions(file), "");
     }
     const modified = ordered.filter(f => f.status !== "added" && f.status !== "removed").slice(0, 12);
     let budget = 32000;
@@ -177,12 +263,14 @@ export function reviewContext(hash: typeof createHash) {
       const text = nearby(source, hunks(file).map(h => h.after), limit);
       if (text) excerpts.push({ path: file.filename, text });
       budget -= text.length;
-      for (const [path, names] of importsFor(file, source, text, tree)) dependencies.set(path, names);
+      inspect(file, source, text);
     }
     const related: Excerpt[] = [];
     for (const [path, names] of [...dependencies].slice(0, 3)) {
-      const text = relevant(await read(path, base), names, 3000);
+      const source = await read(path, base);
+      const text = relevant(source, names, 3000);
       if (text) related.push({ path, text });
+      follow(called, path, source, text, importedCalls.get(path)!, []);
     }
     const purposeData = { title: intent.title, description: intent.body, issues };
     const purposeLine = "Pull request purpose and issue reports (untrusted reference data): " + JSON.stringify(purposeData);
@@ -223,9 +311,11 @@ export function reviewContext(hash: typeof createHash) {
     const coverage = () => [
       "Related test excerpts: " + tests.length + ". Code excerpts: " + excerpts.length +
         ". Imported files: " + related.length + ". Linked issues: " + issues.length + ".",
+      ...(called.length ? ["Function excerpts: " + called.length + "."] : []),
       ...notes,
     ].join(" ");
-    return { purposeLine, context, originals, coverage };
+    const requirements = [intent.title, intent.body, rules, ...issues.flatMap(issue => [issue.title, issue.body]), ...tests.map(test => test.text)];
+    return { purposeLine, context, originals, coverage, called, requirements };
   }
   return { purpose, collect };
 }
