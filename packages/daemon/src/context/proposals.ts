@@ -94,6 +94,9 @@ const ASKS: readonly RegExp[] = [
   new RegExp(`${ASKING}(?:keep|save|store|record|write down) what (?:i|we|you) (?:have |just )?learn(?:ed|t)\\b`, "i"),
   new RegExp(`${ASKING}(?:keep|save|store|record)\\b.{0,80}\\bfor (?:the )?(?:later|future|next) (?:agents?|conversations?|threads?)\\b`, "i"),
   new RegExp(`${ASKING}(?:use|call|run) (?:the tool )?\\W?propose_context_change\\b`, "i"),
+  // "Write it, and propose it with `propose_context_change`", "Add this check to the project description".
+  new RegExp(`${ASKING}(?:propose|write|add|save|keep|put|record)\\b.{0,160}\\b(?:with|using|through) (?:the tool )?\\W?propose_context_change\\b`, "i"),
+  new RegExp(`${ASKING}(?:propose|write|add|save|put|update|change|correct)\\b.{0,120}\\b(?:in|into|to|of|the) (?:the |our |this )?(?:project description|context cent(?:er|re))\\b`, "i"),
 ];
 
 /** Whether the person's words ask the agent to remember something, the only way a plain conversation may propose. */

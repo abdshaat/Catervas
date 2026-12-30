@@ -33,6 +33,9 @@ describe("who may propose, from the person's words", () => {
       "Record what we learned about the build in the memory.",
       "Use propose_context_change for it.",
       "Keep that for future agents.",
+      "Write it, and propose it with `propose_context_change` (file \"project\").",
+      "Add the release check to the project description.",
+      "Please update the project description: the tests need Docker.",
     ]) {
       expect(asksToRemember(asks), asks).toBe(true);
     }
@@ -46,6 +49,9 @@ describe("who may propose, from the person's words", () => {
       "Do not keep this as a lesson.",
       "Never use propose_context_change for this.",
       "Why did you call propose_context_change?",
+      "Do not propose it with propose_context_change.",
+      "What does the project description say about tests?",
+      "Write tests for the tool propose_context_change.",
       "Save the file and run the tests.",
       "Keep the lesson page of the course short.",
       "What lessons did you save for later agents?",
