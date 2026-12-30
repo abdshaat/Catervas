@@ -1,4 +1,4 @@
-import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneWhiteboard } from "@catervas/remote";
+import type { PhoneAgent, PhoneGroup, PhoneWhiteboard } from "@catervas/remote";
 import { needsYou, waitingOf, type PhoneThread } from "./phoneWords";
 
 /** The pure choices of the sidebar and the first screen: which workspace, which agent and which threads. */
@@ -85,31 +85,6 @@ export function settledAt(thread: PhoneThread): number {
 
 /** The first screen's question (owner, 22 December 2026). */
 export const greeting = (space: string | null): string => (space ? `What should happen on ${space} today?` : "What should happen today?");
-
-/** The artifacts as one list, each under the one it sits inside, with how deep it sits. */
-export function artifactTree(artifacts: readonly PhoneArtifact[], words = ""): { artifact: PhoneArtifact; depth: number }[] {
-  const wanted = words.trim().toLowerCase();
-  if (wanted !== "") return artifacts.filter((each) => each.name.toLowerCase().includes(wanted)).map((artifact) => ({ artifact, depth: 0 }));
-  const known = new Set(artifacts.map((each) => each.id));
-  const under = new Map<string | null, PhoneArtifact[]>();
-  for (const each of artifacts) {
-    // One whose place is gone stands at the top, so that nothing is ever left out.
-    const place = each.parentId !== null && known.has(each.parentId) ? each.parentId : null;
-    under.set(place, [...(under.get(place) ?? []), each]);
-  }
-  const rows: { artifact: PhoneArtifact; depth: number }[] = [];
-  const seen = new Set<string>();
-  const add = (place: string | null, depth: number) => {
-    for (const artifact of under.get(place) ?? []) {
-      if (seen.has(artifact.id)) continue;
-      seen.add(artifact.id);
-      rows.push({ artifact, depth });
-      add(artifact.id, depth + 1);
-    }
-  };
-  add(null, 0);
-  return rows;
-}
 
 /** Follow either end of a connection, one press at a time, including return paths. */
 export function phoneConnections(board: PhoneWhiteboard, at?: string) {
