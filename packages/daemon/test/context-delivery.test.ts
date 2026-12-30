@@ -266,7 +266,7 @@ describe("the context files in an agent's home folder", () => {
     expect(filesIn(profile).filter((file) => /SKILL\.md$/.test(file) && /fix-bug|new-feature|new-app/.test(file))).toEqual([]);
 
     // The note on the first message names the code map and the workflows, with the home folder that "~" stands for.
-    expect(note).toContain("- The code map of the Context center:");
+    expect(note).toContain("- The code map of the Context center.");
     expect(note).toContain("Notes on its areas, each AREA.md in ~/.catervas/context/codemap/catervas/shop/: web.");
     expect(note).toContain(`"~" is ${profile}.`);
     // A workflow that is still Catervas's own text is only a file; one that a person changed is named.

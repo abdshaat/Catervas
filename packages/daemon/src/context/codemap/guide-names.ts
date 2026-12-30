@@ -19,7 +19,8 @@ const isPath = (name: string) => name.includes("/") || FILE_ENDING.test(name);
 /** The paths and the names of code between backticks in a guide, each one time: no commands, numbers or short words. */
 export function guideCodeNames(text: string): string[] {
   const names = new Set<string>();
-  for (const [, inside] of text.matchAll(/`([^`\n]{3,200})`/g)) {
+  // Short texts count here too, or the end of one is taken for the start of the next.
+  for (const [, inside] of text.matchAll(/`([^`\n]+)`/g)) {
     // `file.py:12` and `call()` name the file and the function.
     const name = inside!.trim().replace(/:\d+(?:-\d+)?$/, "").replace(/\(\)$/, "").replace(/^\.\//, "");
     if (name.length < 4 || !(PATH.test(name) || NAME.test(name))) continue;

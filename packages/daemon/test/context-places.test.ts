@@ -5,6 +5,7 @@ import { codeGraph, type GraphFile } from "../src/context/codemap/map.js";
 import { PLACE_LIMITS, placeLines, placesFor } from "../src/context/codemap/places.js";
 import { startOf } from "../src/relevance.js";
 import { Store } from "../src/store.js";
+import { WorkspaceItems } from "../src/items.js";
 
 /*
  * What the first message of a conversation takes from the code map (30 December 2026): the files whose names fit the
@@ -76,19 +77,20 @@ describe("the names of code in a guide", () => {
     const store = new Store(":memory:");
     store.saveGroup({ id: "grp_shop", ownerId: "local", name: "Shop", connectors: [], skills: [], github: null } as never);
     const center = new ContextCenter(store.context);
+    const page = new WorkspaceItems(store).createPage("grp_shop", "Till", null, guide).id;
     const names = guideCodeNames(guide);
     const build = async (text: string) => {
       const read = await findNames([{ ...files[0]!, text }, files[1]!] as Parameters<typeof findNames>[0], new Set(names));
-      center.saveGuideNames("grp_shop", "catervas/shop", [{ id: "page_1", names, ...read }]);
+      center.saveGuideNames("grp_shop", "catervas/shop", [{ id: page, names, ...read }]);
     };
     await build("class Till { open() {} } const oldOption = 1;");
-    expect(center.goneNames("grp_shop").get("page_1")).toEqual(["src/old/", "src/gone.ts"]);
-    expect([...center.guidesNaming("grp_shop", [{ repository: "catervas/shop", path: "src/till.ts" }])]).toEqual([["page_1", 2]]);
+    expect(center.goneNames("grp_shop").get(page)).toEqual(["src/old/", "src/gone.ts"]);
+    expect([...center.guidesNaming("grp_shop", [{ repository: "catervas/shop", path: "src/till.ts" }])]).toEqual([[page, 2]]);
     expect(center.guidesNaming("grp_shop", [{ repository: "catervas/other", path: "src/till.ts" }]).size).toBe(0);
     await build("class Till { open() {} }");
-    expect(center.goneNames("grp_shop").get("page_1")).toContain("oldOption");
+    expect(center.goneNames("grp_shop").get(page)).toContain("oldOption");
     await build("class Till { open() {} } const oldOption = 1;");
-    expect(center.goneNames("grp_shop").get("page_1")).not.toContain("oldOption");
+    expect(center.goneNames("grp_shop").get(page)).not.toContain("oldOption");
   });
 });
 
