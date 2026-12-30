@@ -287,8 +287,12 @@ export async function runReview(
       const rejected = new Set<number>();
       for (const d of vote.decisions) {
         if (!Number.isInteger(d?.id) || d.id < 1 || d.id > candidates.length || seen.has(d.id) ||
-            typeof d.confirmed !== "boolean" || typeof d.fact !== "string" || !d.fact.trim() ||
+            typeof d.confirmed !== "boolean" || typeof d.fact !== "string" ||
             typeof d.evidence !== "string") throw Error("Invalid verification.");
+        // Some reviewers explain a rejection only in counterevidence. A confirmation still needs a fact.
+        const explainedRejection = !d.confirmed && (d.outcome === "match" || d.outcome === "unknown") &&
+          !d.evidence.trim() && typeof d.counterevidence === "string" && d.counterevidence.trim().length > 0;
+        if (!d.fact.trim() && !explainedRejection) throw Error("Invalid verification.");
         seen.add(d.id);
         if (!d.confirmed) {
           if (canDispute) rejected.add(d.id);
