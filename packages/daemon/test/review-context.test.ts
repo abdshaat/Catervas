@@ -626,3 +626,37 @@ it("checks the words inside quotation marks in an independent decision", async (
   await runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()));
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
+
+it("lets the verifier decide the reason for a concrete difference", async () => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const replies = [
+      { examples: [{ input: "empty draft", expected: "reject", actual: "accept", outcome: "different" }], findings: [] },
+      claim, { decisions: [{ ...secondCheck, outcome: "rule" }] },
+    ];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(local.prompts).toHaveLength(3);
+  expect(local.prompts[0]).toContain('"outcome":"match|different"');
+  expect(local.prompts[1]).toContain("empty draft");
+  expect(local.prompts[2]).toContain('"outcome":"match|unknown|rule|regression|direct"');
+  expect(local.posts.at(-1)!.body.conclusion).toBe("failure");
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+});
+
+it("does not let a bare difference take the place of a verified cause", async () => {
+  const f = trial();
+  const replies = [claim, { decisions: [{ ...secondCheck, outcome: "different" }] }];
+  await expect(runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()))).rejects.toThrow("Invalid review outcome");
+  expect(f.posts.some(post => post.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+});
