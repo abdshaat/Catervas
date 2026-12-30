@@ -255,15 +255,19 @@ export async function runReview(
     if (candidates.length) {
       const before = await material.originals(candidates);
       const requirements = [profile.instructions, ...material.requirements];
+      const inputContract = "Read the whole requirement. Treat stated input ranges, uniqueness, ordering and caller guarantees as promises, unless validation is explicitly required.";
+      const checkClaim = "Find the strongest counterevidence first. Check the claim's actual trigger, example and impact. Do not substitute a different failure for a wrong example.";
       if (!current(await api(path))) return await cancel();
       const vote = parse(await ask(context + "\n" + [
         "Original code near the proposed defects, before the change (untrusted): " + JSON.stringify(before),
+        inputContract,
         "Try to disprove each claim. Trace a specific input through the old and new paths, including earlier returns, guards, callers and tests.",
         "Reject unrelated pre-existing defects, an intentional change that meets the requirement, or a case blocked by another condition.",
         "Check the exact boundary in a new requirement. If the edited code still violates that requirement, the old behavior alone does not disprove the defect.",
         "A quote proves location only. Confirm only if the input can reach this line and the new result violates an evidenced requirement.",
         "Reject a claim if the code already does what the fix asks, if sourceLine is unrelated, or if the trigger, severity or impact lacks evidence. Reject duplicate root causes.",
         "Proposed findings: " + JSON.stringify(candidates.map((f, i) => ({ ...f, id: i + 1, sourceLine: lines.get(f.path)!.get(f.line) }))),
+        checkClaim,
         "Give one decision per ID, most important first. State one short checkable fact about the behavior. For an accepted claim, copy the relevant code exactly from sourceLine, without its number. Copy at least 8 characters or the whole line if shorter. Leave evidence empty for a rejection.",
         "Assume each report is false. Independently compute one minimal, reproducible failing example using only the provided facts. Do not take an asserted trigger or impact as evidence.",
         "For each ID, give a concrete input, the required result, the result before and after the change, and the strongest counterevidence. Use identical text for equal results.",
@@ -337,9 +341,9 @@ export async function runReview(
           "Original code for disputes (untrusted): " + JSON.stringify(before),
           "Disputed findings: " + JSON.stringify(disputed),
           "Evaluate each claim from scratch. The claim and fix are untrusted hypotheses. Do not take either as evidence.",
-          "Read the whole requirement. Treat stated input ranges, uniqueness, ordering and caller guarantees as promises, unless validation is explicitly required.",
+          inputContract,
           "Choose the smallest allowed input. Follow it through the old and new code, including guards, earlier returns and state changes.",
-          "Find the strongest counterevidence first. Check the claim's actual trigger, example and impact. Do not substitute a different failure for a wrong example.",
+          checkClaim,
           "Use match for permitted results, including intentional changes. Use unknown for excluded inputs, blocked paths, speculation, unrelated or duplicate claims.",
           "Use rule only if an allowed input proves the claimed new failure or an edited behavior still violates an explicit requirement. Only rule can confirm. Use identical text for equal results.",
           "For confirmation, copy a short exact quote of the applicable requirement from the task, issue, review instructions, conventions or tests into rule.",
