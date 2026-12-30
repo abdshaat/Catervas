@@ -475,6 +475,30 @@ const rejection = {
 };
 const secondCheck = { ...verdict, rule: "Drafts also need an item." };
 
+it("checks the input contract before it accepts an ordinary claim in either mode", async () => {
+  function make() {
+    const f = trial();
+    f.pull.body = "The caller supplies 1 to 50 items. The store accepts all supplied counts.";
+    const excluded = { ...rejection, outcome: "unknown", input: "zero items", fact: "The caller supplies at least one item." };
+    const replies = [claim, { decisions: [excluded] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(local.prompts).toHaveLength(2);
+  expect(local.prompts[1]).toContain(local.pull.body);
+  expect(local.prompts[1]).toContain("Treat stated input ranges, uniqueness, ordering and caller guarantees as promises");
+  expect(local.prompts[1]).toContain("Do not substitute a different failure for a wrong example.");
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
 it.each([
   { name: "an explicit requirement", decision: secondCheck, result: "failure" },
   { name: "an allowed example", decision: { ...secondCheck, outcome: "rule" }, result: "failure" },
