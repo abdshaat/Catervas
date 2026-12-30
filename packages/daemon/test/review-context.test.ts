@@ -19,7 +19,7 @@ function trial() {
   const files = [{ filename: source, status: "modified", additions: 2, deletions: 2,
     patch: "@@ -603 +603 @@\n-return count > 0;\n+return count >= 0;\n@@ -1203 +1203 @@\n-save(cart);\n+save(draft);" }];
   const requests: string[] = [];
-  const posts: { path: string; body: any }[] = [];
+  const posts: { path: string; method: string; body: any }[] = [];
   const prompts: string[] = [];
   const checks: any[] = [];
   const content = new Map<string, string>();
@@ -37,7 +37,7 @@ function trial() {
   content.set("src/limits.ts?ref=" + base, "export const minimum = 1;");
   const api = async (path: string, method = "GET", body?: any) => {
     if (method !== "GET") {
-      posts.push({ path, body });
+      posts.push({ path, method, body });
       return { id: 42 };
     }
     requests.push(path);
@@ -275,16 +275,15 @@ it("requires a behavioral comparison and refuses a confirmation that says the re
   expect(f.posts.at(-1)!.body.conclusion).toBe("success");
 });
 
-it("uses the same purpose, issue and code excerpts in the generated Actions program", async () => {
-  const f = trial();
-  await runReview(profile, 8, head, f.api, f.ask);
+async function runHosted(f: ReturnType<typeof trial>) {
   const workflow = reviewWorkflow(profile);
   const program = hostedReviewProgram(workflow);
   const env = { GH_TOKEN: "github", MODEL_KEY: "model", GITHUB_API_URL: "https://api.github.com", GITHUB_REPOSITORY: profile.repository };
   const requireNode = createRequire(import.meta.url);
-  const done = runInNewContext(program, {
+  const process = { env, exitCode: 0 };
+  await runInNewContext(program, {
     require: (name: string) => name === "node:fs" ? { readFileSync: () => JSON.stringify({ pull_request: f.pull }) } : requireNode(name),
-    Buffer, AbortSignal, process: { env }, console, crypto,
+    Buffer, AbortSignal, process, console: { error: () => {} }, crypto,
     fetch: async (url: string, options: RequestInit) => {
       const body = options.body ? JSON.parse(String(options.body)) : undefined;
       if (url.startsWith("https://api.openai.com/")) {
@@ -293,9 +292,75 @@ it("uses the same purpose, issue and code excerpts in the generated Actions prog
       return Response.json(await f.api(url.slice((env.GITHUB_API_URL + "/repos/" + profile.repository).length), options.method, body));
     },
   });
-  await done;
-  expect(f.prompts[1]).toContain("Final orders need an item.");
-  expect(f.prompts[1]).toEqual(f.prompts[0]);
+  return process.exitCode;
+}
+
+const strictRule = { title: "Require an item in every order", body: "Drafts also need an item. Fixes #34" };
+const draft = { ...report, cause: "A draft with no items passes.", impact: "The store saves an empty draft." };
+const claim = { findings: [draft] };
+const verdict = { id: 1, confirmed: true, input: "zero-item draft", required: "reject", before: "reject", after: "accept",
+  counterevidence: "The minimum applies only to final orders.", fact: "The comparison accepts zero.", evidence: "return count >= 0;" };
+const deleted = { findings: [{ ...draft, line: -603 }] };
+
+it.each([
+  { scenario: "a clean change", result: "success", change: {}, line: 0, replies: [{ findings: [] }] },
+  { scenario: "an intentional change", result: "success", change: {}, line: 0, replies: [
+    claim, { decisions: [{ id: 1, confirmed: false, fact: "Drafts can be empty.", evidence: "" }] },
+  ] },
+  { scenario: "a contradictory example", result: "failure", change: strictRule, line: 603, replies: [
+    { examples: [{ input: "zero-item draft", expected: "reject", actual: "accept" }], findings: [] },
+    claim, { decisions: [verdict] },
+  ] },
+  { scenario: "a verified deletion", result: "failure", change: strictRule, line: -603, replies: [
+    deleted, { decisions: [{ ...verdict, evidence: "return count > 0;" }] },
+  ] },
+  { scenario: "evidence from another deletion", result: "action_required", change: strictRule, line: 0, replies: [
+    deleted, { decisions: [{ ...verdict, evidence: "save(cart);" }] },
+  ] },
+])("replays $scenario with the same inputs and GitHub results in both modes", async ({ result, replies, change, line }) => {
+  function replay() {
+    const f = trial();
+    Object.assign(f.pull, change);
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      const reply = replies[f.prompts.length - 1];
+      if (!reply) throw Error("Unexpected model request.");
+      return JSON.stringify(reply);
+    };
+    return f;
+  }
+  const local = replay(), hosted = replay();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (result === "action_required") await expect(run).rejects.toThrow("Invalid verification");
+  else await run;
+  const exitCode = await runHosted(hosted);
+  expect(exitCode).toBe(result === "action_required" ? 1 : 0);
+  expect(local.prompts).toHaveLength(replies.length);
+  expect(local.prompts[0]).toContain(local.pull.body);
+  expect(local.prompts[0]).toContain("Final orders need an item.");
+  if (replies.length > 1) expect(local.prompts.at(-1)).toContain("if (alreadyEmpty)");
+  expect(hosted.prompts).toEqual(local.prompts);
+  expect(hosted.requests).toEqual(local.requests);
+  expect(hosted.posts).toEqual(local.posts);
+  expect(local.posts.map(p => p.method + " " + p.path)).toEqual([
+    "POST /check-runs",
+    ...(result === "action_required" ? [] : ["POST /pulls/8/reviews"]),
+    "PATCH /check-runs/42",
+  ]);
+  expect(local.posts[0]!.body.head_sha).toBe(head);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(result);
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))?.body;
+  if (result === "action_required") {
+    expect(review).toBeUndefined();
+    return;
+  }
+  expect(review).toMatchObject({ commit_id: head, event: "COMMENT" });
+  if (line < 0) {
+    expect(review.body).toContain("original line " + -line);
+    expect(review.comments).toEqual([]);
+  } else if (line > 0) {
+    expect(review.comments).toMatchObject([{ path: source, line, side: "RIGHT" }]);
+  } else expect(review.comments).toEqual([]);
 });
 
 it("keeps the runner command within GitHub's 21,000 character limit even with long instructions", () => {
