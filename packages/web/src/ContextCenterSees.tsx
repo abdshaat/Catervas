@@ -8,7 +8,7 @@ export const SEES_WORDS = {
   about: "What each agent of this workspace receives from the Context center.",
   empty: "empty",
   receives:
-    "Each agent receives the project description, the memory, the code map and the list of workflows, in the note on the first message of each conversation. The code map notes and the workflows are files in its folder ~/.catervas/context.",
+    "Each agent receives the project description, the memory, the text of the required guides, the one or two guides that fit your request, and the code files that fit it, in the note on the first message of each conversation. The code map notes and the workflows are files in its folder ~/.catervas/context.",
   agents: "Agents that receive it",
   noAgents: "This workspace has no agent yet.",
   projectFile: "Project description",

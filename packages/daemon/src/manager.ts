@@ -8,6 +8,7 @@ import { listMark, ownWordsTitle, readAttachmentNote, requestIsOpen, shortTitle,
 import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
+import { bestPlaces } from "./context/codemap/places.js";
 import { ContextCenter } from "./context/context-center.js";
 import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
@@ -111,7 +112,7 @@ import { KeptOverviews } from "./kept-overviews.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
 import { formerConnections } from "./former-connections.js";
-import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
+import { changedRequiredGuides, DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
 import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
@@ -140,7 +141,7 @@ import { chosenEcosystem, ECOSYSTEMS, ecosystemSection, hasEcosystemLines, withE
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
 import { GuideReads } from "./guide-reads.js";
-import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
+import { changedGuideLines, guidesInFull, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ChatGptConnectors, writeCodexStart } from "./chatgpt-connectors.js";
@@ -838,6 +839,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       },
       source: (accountId) => githubSource((route, accept) => this.github.download(accountId, route, accept)),
       parser: async () => (await import("./context/codemap/tree-sitter.js")).treeSitterParser(),
+      guides: (groupId) => this.items.knowledgePages(groupId).filter((page) => !page.empty).map((page) => ({ id: page.id, text: this.items.textOf(page.id) })),
       kept: path.join(this.catervasHome, "codemap"),
     });
     // context-codemap-check: after each merge to a mapped repository's base branch, build its map again and mark the
@@ -1693,8 +1695,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { note: known ? "" : github, github };
   }
 
-  /** The note for a message of a thread, from what the thread was told before. `request` is what the person wrote. */
+  /**
+   * The note for a message of a thread, from what the thread was told before. `request` is what the person wrote.
+   * `read` holds the guides whose text the note gives whole, or whose changes it gives, each with its version: once the
+   * message is sent, they count as read, so that no tool asks for them again (requiredGuidesUnread).
+   */
   private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, request: string, previous?: Record<string, string>) {
+    const reads = this.contextSession(spec.id, sessionId).guides;
+    const read = new Map<string, number>();
     const reader = { groupId, agentId: spec.id };
     const pages = this.items.knowledgePages(groupId);
     const files = this.context.list(groupId).files;
@@ -1707,17 +1715,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
     if (!previous || previous.groupId !== groupId) {
       const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
+      // After a restart of Catervas a thread gets this note again, without the guides that it read before.
+      const versionOf = new Map(pages.map((page) => [page.id, this.items.pageVersionOf(groupId, page.id)?.version]));
+      const known = pages.filter((page) => reads.has(page.id) && reads.get(page.id) === versionOf.get(page.id));
+      const files = bestPlaces(this.context.codeGraphs(groupId), request).map(({ repository, place }) => ({ repository, path: place.path }));
+      const inFull = guidesInFull(pages.filter((page) => !known.includes(page)), request, (id) => this.items.textOf(id), this.context.goneNames(groupId), this.context.guidesNaming(groupId, files));
+      for (const guide of inFull) {
+        const version = versionOf.get(guide.id);
+        if (guide.whole && version !== undefined) read.set(guide.id, version);
+      }
       const note = workspaceNote({
-        ...sources, knowledge: () => pages, request,
+        ...sources, knowledge: () => pages, request, guidesInFull: inFull,
         github: () => [stamp.github, stamp.place].filter(Boolean),
         projectContext: () => this.projectContext(spec, groupId, request),
       }, reader);
-      return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
+      return { stamp, read, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
     }
     const changes: string[] = [];
     if (stamp.github !== previous.github) changes.push("- Your GitHub account or repositories changed since your last message. The next lines hold now, in place of what you were told before.", stamp.github);
     if (stamp.place !== previous.place && stamp.place !== "") changes.push(stamp.place);
-    if (stamp.guides !== previous.guides) changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
+    if (stamp.guides !== previous.guides) {
+      changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
+      // The changed lines of a Required guide that the thread knows, so that it does not have to open the guide again.
+      const changed = changedRequiredGuides(this.items, groupId, reads);
+      for (const guide of changed) read.set(guide.id, guide.version);
+      if (changed.length > 0) changes.push(changed.map((guide) => `- ${guide.text}`).join("\n"));
+    }
     const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
     if (changed.length) {
       changes.push(`Replace the previous ${changed.join(", ")}. Discard removed rules. Read changed files again.`);
@@ -1726,7 +1749,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       for (const key of changed) Object.assign(update, { [key]: context[key] });
       changes.push(...projectContextLines(update));
     }
-    return { stamp, note: changes.join("\n") };
+    return { stamp, read, note: changes.join("\n") };
   }
 
   /** The note that tells an agent it runs under Catervas, written from its setup as it is now. */
@@ -6467,6 +6490,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     const delivery = this.contextSession(agentId, sessionId);
     let stamp: typeof delivery.stamp;
+    let given = new Map<string, number>();
     if (record.spec.group && takesWorkspaceNote(text)) {
       if (this.store.runSession(agentId, sessionId) !== null) {
         if (first) sent = withWorkspaceNote(sent, this.runNoteFor(record.spec, sessionId, record.spec.group.groupId, text));
@@ -6476,6 +6500,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const answer = !first && !automatic && !keepsQuestions ? this.threads.answerNote(agentId, sessionId) : "";
         sent = withWorkspaceNote(sent, [current.note, answer].filter((each) => each.trim() !== "").join("\n\n"));
         stamp = current.stamp;
+        given = current.read;
       }
     } else if (!record.spec.group && takesWorkspaceNote(text)) {
       const { note, github } = this.looseGitHubNote(record.spec, delivery.stamp?.github);
@@ -6486,9 +6511,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     await this.checkModel(record, session);
     await this.checkMode(session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
+    // Before the message goes, because the agent can call a tool at once.
+    const readBefore = new Map([...given.keys()].map((id) => [id, delivery.guides.get(id)]));
+    for (const [id, version] of given) delivery.guides.set(id, version);
     const send = () => this.sendToRunner(agentId, session.harnessSessionId, sent, automatic);
     await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
       .catch((error: Error) => {
+        for (const [id, version] of readBefore) version === undefined ? delivery.guides.delete(id) : delivery.guides.set(id, version);
         // Two windows can send at the same moment. The later message waits in its window for the end of this reply.
         if (error.message === STILL_WORKING) throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
         throw error;

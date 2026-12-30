@@ -3,6 +3,7 @@ import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
 import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
 import { LEARN_SOURCE, refuseLearn } from "./learn.js";
+import { lessonPlace } from "./lesson-place.js";
 import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
 
 /*
@@ -115,15 +116,16 @@ export const PROPOSE_CONTEXT_TOOL: McpTool = {
     "Such lessons about the code, tests or repository go here, not to add_knowledge, which keeps facts about the workspace and the person. " +
     "Never propose short-term things, such as how a task stands, research results or answers to questions. " +
     "In a thread with no code request, use it only when the person asks you to remember something: Catervas then records their words as the evidence. " +
-    'file: "project", "memory", or a code map note as repository/area, such as "catervas/shop/billing". ' +
+    'file: "project", "memory", or the folder or file of the code it is about, such as "src/billing": Catervas finds the note of that area. ' +
     "kind: trap (memory or note), person-rule (memory or project), project-fact (project) or codemap (note). " +
     'action: add, change or remove. For change and remove, item is the item\'s id, such as ctx_1a2b3c4d, from its line "- [id · kind · date] text", or the heading of a section of the project. ' +
-    "A new section starts with its heading. An item is one paragraph of at most 1,000 characters. " +
-    "evidence: the test, pull request or run that shows it holds. Refused: another kind, no evidence, a whole file at once, and a change over a size limit.",
+    'A rule for the end of every change, such as a check to run, goes to the project section "## Before you finish". ' +
+    "An item is one paragraph of at most 1,000 characters. " +
+    "evidence: the test, pull request or run that shows it holds. Refused: no evidence, a whole file at once, and a change over a size limit.",
   inputSchema: {
     type: "object",
     properties: {
-      file: { type: "string", description: 'Which file: "project", "memory", or a code map note as repository/area.' },
+      file: { type: "string", description: 'Where: "project", "memory", or the folder or file of the code it is about.' },
       action: { type: "string", enum: ["add", "change", "remove"] },
       item: { type: "string", description: "For change and remove: the item's id, or the section's heading in the project description." },
       text: { type: "string", description: "For add and change: the new item, or the section with its heading." },
@@ -249,7 +251,19 @@ function personEvidence(words: string, given: string | undefined): string {
 /** propose_context_change, for an agent of a workspace, from the origin the host found. */
 export function proposeContextChange(center: ContextCenter, groupId: string, origin: ProposalOrigin, args: Record<string, unknown>): unknown {
   if ("refused" in origin) throw new CatervasError(403, origin.refused);
-  const file = proposalFile(center, groupId, textArg(args, "file") ?? "");
+  // A job of Catervas names its files exactly. An agent that learned something can name the place as it knows it.
+  const place =
+    origin.from === "job"
+      ? null
+      : lessonPlace(center, groupId, {
+          file: textArg(args, "file") ?? "",
+          action: textArg(args, "action") ?? "",
+          item: textArg(args, "item") ?? null,
+          kind: textArg(args, "kind") ?? "",
+          text: textArg(args, "text") ?? "",
+        });
+  const file = place?.file ?? proposalFile(center, groupId, textArg(args, "file") ?? "");
+  const moved = place?.moved ? `${place.moved} ` : "";
   const evidence = textArg(args, "evidence");
   const source = origin.from === "thread" ? `thread ${origin.conversation}` : origin.from === "person" ? "person" : `job ${origin.job}`;
   if (source === CLEANUP_SOURCE) {
@@ -264,10 +278,10 @@ export function proposeContextChange(center: ContextCenter, groupId: string, ori
     file: file.id,
     action: textArg(args, "action") ?? "",
     item: textArg(args, "item") ?? null,
-    text: textArg(args, "text") ?? "",
+    text: place?.text ?? textArg(args, "text") ?? "",
     reason: textArg(args, "reason") ?? "",
     evidence: origin.from === "person" ? personEvidence(origin.words, evidence) : (evidence ?? ""),
-    kind: textArg(args, "kind") ?? "",
+    kind: place?.kind ?? textArg(args, "kind") ?? "",
     conversation: origin.conversation,
     source,
     different: args.different === true,
@@ -277,15 +291,15 @@ export function proposeContextChange(center: ContextCenter, groupId: string, ori
     return {
       proposal: recorded.id,
       state: recorded.state,
-      message: `The lesson is kept, but its file is full, so it waits. Catervas starts a clean-up of the file, and once there is room, ${next}. If the lesson is about one area of the code, propose it now for the note of that area (file: repository/area), which has room of its own. Else do nothing more.`,
+      message: `${moved}The lesson is kept, but its file is full, so it waits. Catervas starts a clean-up of the file, and once there is room, ${next}. If the lesson is about one area of the code, propose it now for the note of that area (file: repository/area), which has room of its own. Else do nothing more.`,
     };
   }
   const { proposal, waits } = decideByItself(center, groupId, recorded, file);
   return {
     proposal: proposal.id,
     state: proposal.state,
-    message:
-      waits ??
-      `Catervas approved it by itself, because the workspace accepts lessons by themselves. It is in the file now, at version ${proposal.appliedVersion}.`,
+    message: `${moved}${
+      waits ?? `Catervas approved it by itself, because the workspace accepts lessons by themselves. It is in the file now, at version ${proposal.appliedVersion}.`
+    }`,
   };
 }

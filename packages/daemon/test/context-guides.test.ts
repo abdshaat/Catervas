@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
-import { projectContextLines } from "../src/workspace-context.js";
+import { projectContextLines, finishPart } from "../src/workspace-context.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -144,7 +144,21 @@ describe("the project's context in the note of other programs", () => {
       "# Shop\n\nSells tea.",
       "- The memory of the Context center: lasting rules and lessons of this project. Follow them.",
       "- Never push to main.",
+      expect.stringMatching(/^- Before you finish a change to code: read the request again/),
+      expect.stringMatching(/^Run each check that the project description names/),
     ]);
+  });
+
+  it("puts what the project asks before a change is finished last, and only one time", () => {
+    const project = "# Shop\n\nSells tea.\n\n## Before you finish\n\n- Run `pnpm check`.\n\n### The changelog\n\nAdd a line.\n\n## Base branch\n\n`main`";
+    const lines = projectContextLines({ project, memory: "- Never push to main." });
+    expect(lines[1]).toBe("# Shop\n\nSells tea.\n\n\n## Base branch\n\n`main`".replace("\n\n\n", "\n\n"));
+    expect(lines.at(-2)).toMatch(/^- Before you finish a change to code/);
+    expect(lines.at(-1)).toBe("- Run `pnpm check`.\n\n### The changelog\n\nAdd a line.");
+    expect(lines.join("\n").split("pnpm check")).toHaveLength(2);
+    // A heading in a block of code is not that section, and a section with no text keeps the general words.
+    expect(finishPart("# Shop\n\n```\n## Before you finish\n```").finish).toBeNull();
+    expect(projectContextLines({ project: "# Shop\n\n## Before you finish\n", memory: "" }).at(-1)).toMatch(/^Run each check/);
   });
 
   it("adds the code map and the workflows with their full paths, and says what \"~\" stands for", () => {
@@ -156,7 +170,7 @@ describe("the project's context in the note of other programs", () => {
       workflows: [{ title: "Fix a bug", description: "Use when you fix a bug.", file: ".catervas/context/workflows/fix-bug.md" }],
     });
     expect(lines).toEqual([
-      '- The code map of the Context center: open an area\'s note at the path its line gives. "~" is /home/agent.',
+      '- The code map of the Context center. "~" is /home/agent.',
       "## catervas/shop\n\n- web: note ~/.catervas/context/codemap/catervas/shop/web.md",
       "- The workflows of the Context center: read the one whose use fits your task before you start it.",
       "  - Fix a bug: /home/agent/.catervas/context/workflows/fix-bug.md (Use when you fix a bug.)",

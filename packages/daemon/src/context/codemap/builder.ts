@@ -2,7 +2,8 @@ import { ALWAYS_LOADED_KINDS, CONTEXT_LIMITS, baseBranchOf, noteText, type Conte
 import { CatervasError } from "../../errors.js";
 import type { ContextCenter } from "../context-center.js";
 import { codemapNotePath } from "../delivery.js";
-import { buildCodemap, missingPaths, type CodeParser } from "./map.js";
+import { findNames, guideCodeNames } from "./guide-names.js";
+import { buildCodemap, codeGraph, missingPaths, type CodeParser } from "./map.js";
 import type { CodemapSource } from "./github-source.js";
 import { KeptParses } from "./kept.js";
 import { parseFiles, readFromWire, slimRead, type RepositoryRead } from "./read.js";
@@ -26,6 +27,8 @@ export interface CodemapHost {
   limits?: ContextLimits;
   /** The folder where what the parser read is kept for the next build. Left out, each build parses every file. */
   kept?: string;
+  /** The guides of a workspace, whose names of code each build looks for. Left out, no guide is checked. */
+  guides?(groupId: string): { id: string; text: string }[];
 }
 
 /** One area of a finished build. */
@@ -212,6 +215,7 @@ export class CodemapBuilder {
       const saved = context.saveCodemap(groupId, { kind: "codemap-note", repository, name: note.area, text: note.structure, describesCommit: commit });
       areas.push({ area: note.area, folder: note.folder, noteId: saved.id, characters: saved.text.length });
     }
+    context.saveCode(groupId, repository, commit, codeGraph(files, parsed));
     const index = context.saveCodemap(groupId, { kind: "codemap-index", repository, name: "index", text: map.index, describesCommit: commit });
     // A note of an earlier build whose area is gone stays, with the agents' items, but is marked old.
     const built = new Set(map.notes.map((note) => note.area));
@@ -233,7 +237,19 @@ export class CodemapBuilder {
     // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.
     const parsed = await parseFiles(files, parser, () => new Promise((resolve) => setImmediate(resolve)));
     save();
+    await this.checkGuides(groupId, repository, files);
     return { files, parsed };
+  }
+
+  /** Look for the names of code that each guide gives. A fault here never stops a build: the marks stay as they were. */
+  private async checkGuides(groupId: string, repository: string, files: RepositoryRead["files"]): Promise<void> {
+    try {
+      const guides = (this.host.guides?.(groupId) ?? []).map(({ id, text }) => ({ id, names: guideCodeNames(text) })).filter((guide) => guide.names.length > 0);
+      const read = await findNames(files, new Set(guides.flatMap((guide) => guide.names)), () => new Promise((resolve) => setImmediate(resolve)));
+      this.host.context.saveGuideNames(groupId, repository, guides.map((guide) => ({ ...guide, ...read })));
+    } catch (error) {
+      console.warn(`catervas: the guides could not be compared with ${repository}: ${(error as Error).message}`);
+    }
   }
 
   /**

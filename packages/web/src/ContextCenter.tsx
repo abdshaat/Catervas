@@ -169,7 +169,7 @@ export const CONTEXT_WORDS = {
   showMore: (count: number, left: number) => (left <= count ? `Show ${number(left)} more` : `Show ${count} more (${number(left)} not shown)`),
   showFewer: "Show fewer",
   projectEmpty:
-    "The project description is empty. Write here only what the code does not show: what the product does, who uses it, its repositories, its main rules, its base branch and the command that checks each repository. Every agent of this workspace reads it in each conversation.",
+    "The project description is empty. Write here only what the code does not show: what the product does, who uses it, its repositories, its main rules, its base branch and the command that checks each repository. Every agent of this workspace reads it in each conversation. The section \"Before you finish\" comes last in what agents read: list there each check to run and each file to update, such as the changelog.",
   outline: "Start from an outline",
 };
 
@@ -205,6 +205,8 @@ export const PROJECT_OUTLINE = [
   "main",
   "",
   "## Verify command",
+  "",
+  "## Before you finish",
   "",
 ].join("\n");
 
