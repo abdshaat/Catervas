@@ -46,7 +46,23 @@ Each changed file shows its added lines in green with a plus sign and its remove
 
 If the pull request has no description, or if its description is only the name of a file, a red line at the top says so. Ask the agent to write the description again.
 
-The view is only for reading. To merge the pull request, use GitHub or tell the agent. The view is in the dashboard on your computer. The phone app and the phone dashboard do not have it yet.
+The view is in the dashboard on your computer. The phone app and the phone dashboard do not have it yet.
+
+## Merge a pull request
+
+You can merge the pull request at the end of the same view, without a visit to GitHub:
+
+1. Read the changes, and look at the line beside the button **Merge**. It says which checks passed, failed or still run. A check is a test that GitHub runs on the change.
+2. Select **Merge**. Catervas asks one time, and names the branch and the GitHub account.
+3. Select **Yes, merge**. If you change your mind, select **Cancel**.
+
+The thread then shows the pull request as merged, and the request that waited for it settles.
+
+Catervas merges only the version that you saw. If the agent or a person changes the pull request in the meantime, Catervas merges nothing and shows the new changes. A failed check does not stop the merge, unless the rules of your repository need that check. The button is then red and says **Merge all the same**.
+
+There is no button when a merge is not possible, for example for a draft, for a change with conflicts, or when a rule of your repository is not met. The line then says why. Catervas follows the rules of your repository even if your account is an administrator there.
+
+Catervas uses a merge commit. If your repository does not allow merge commits, Catervas uses the way that it allows. You can also merge on GitHub, or tell the agent to merge.
 
 ::: warning The approval goes to the account that your browser uses
 Warning: If you connect two workspaces or agents to two different GitHub accounts, switch accounts in your browser between the two sign-ins, or open the GitHub page in a private window. If you do not, both get the same account. The dashboard shows which account each agent got, so you can easily see a mistake.

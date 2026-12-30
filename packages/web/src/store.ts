@@ -4227,6 +4227,11 @@ class Store {
     return call<PullRequestChanges>("GET", `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/pull-request?url=${encodeURIComponent(url)}`);
   }
 
+  /** Merge a pull request of a thread: the commit and the target that the person saw. Fails with the reason in words. */
+  mergePullRequest(agentId: string, sessionId: string, { url, commit, into }: Pick<PullRequestChanges, "url" | "commit" | "into">): Promise<{ state: "merged" }> {
+    return call("POST", `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/pull-request/merge`, { url, commit, into });
+  }
+
   /** What a file holds that the agent asks to write, or why there is nothing to compare with. */
   readAskedFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView | MissingFile> {
     return call<ProjectFileView | MissingFile>("GET", `${projectFileAddress(agentId, sessionId, path)}&asked`);

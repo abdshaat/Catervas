@@ -747,6 +747,23 @@ export class GitHub {
     return this.get(route, token, etag);
   }
 
+  /** A PUT of GitHub's API with an account's sign-in. The status is null when GitHub gave no answer: it can have done the work all the same. */
+  async apiPut(accountId: string, route: string, body: object): Promise<{ status: number | null; body: any }> {
+    const token = await this.signedIn(accountId);
+    try {
+      const response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {
+        method: "PUT",
+        redirect: "error",
+        headers: { accept: "application/vnd.github+json", "content-type": "application/json", authorization: `Bearer ${token}`, "user-agent": "catervas" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    } catch {
+      return { status: null, body: null };
+    }
+  }
+
   /**
    * The comments on a repository's pull requests made or changed since a moment, oldest first:
    * those in a pull request's conversation and those on a line of its changes. Answers with nothing when GitHub cannot

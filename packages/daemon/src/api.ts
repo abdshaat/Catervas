@@ -154,6 +154,7 @@ const AddEcosystemBody = z.object({
   skills: z.array(z.string()).max(100),
 });
 const PullRequestQuery = z.object({ url: z.string().max(500) });
+const PullRequestMergeBody = z.object({ url: z.string().max(500), commit: z.string().min(1).max(100), into: z.string().min(1).max(500) });
 const CloneBody = z.object({ fullName: z.string() });
 const DiscordBody = z.object({ token: z.string().min(1) });
 const DiscordOwnerBody = z.object({ ownerId: z.string().min(1).max(100) });
@@ -1510,6 +1511,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     reply.header("Cache-Control", "no-store");
     return manager.pullRequestChanges(request.params.id, request.params.session!, url);
   });
+
+  // The person merges it from the view of its changes: the commit and the target that they saw there.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/pull-request/merge", async (request) =>
+    manager.mergePullRequest(request.params.id, request.params.session!, PullRequestMergeBody.parse(request.body)),
+  );
 
   // Live updates. A reader says which agent it wants. If it gives the last
   // event number it has seen, it gets everything after that, then new events as

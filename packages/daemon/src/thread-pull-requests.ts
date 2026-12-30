@@ -114,6 +114,7 @@ export class ThreadPullRequests {
   private readonly retryAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private going = false;
+  private again = false;
   private closed = false;
   /** At most ten questions to GitHub about the pull requests of requests at the same time. */
   private readonly few = fewAtOnce(10);
@@ -220,6 +221,12 @@ export class ThreadPullRequests {
     }
   }
 
+  /** Look now, or once more after the look that goes on, because a pull request just changed. */
+  async lookSoon(): Promise<void> {
+    this.again = this.going;
+    await this.tick().catch((error: Error) => console.warn(`catervas: could not check pull requests: ${error.message}`));
+  }
+
   /** Ask GitHub once about every open code request. */
   async tick(): Promise<void> {
     if (this.going || this.closed) return;
@@ -274,6 +281,7 @@ export class ThreadPullRequests {
       if (!(error instanceof Closed)) throw error;
     } finally {
       this.going = false;
+      if (this.again) void this.lookSoon();
     }
   }
 
