@@ -121,6 +121,8 @@ The agent uses a separate review profile. It reads code as text and cannot run c
 
 Explain the expected result in the title or description of the pull request. For example, “An order of exactly 40 units qualifies for the discount.” A test for that case also helps. Put rules that apply to every pull request for this branch in **Review instructions**.
 
+If the code relies on an input limit, say which part of the program enforces it. For example, “The order form accepts 1 to 50 units. The price calculator receives only valid orders.” If the calculator must also reject invalid orders, state that requirement.
+
 To include requirements from an issue, write `Fixes #42` in the description or use the GitHub issue link. Catervas reads up to three issues in the same repository. It does not follow links inside an issue. If GitHub denies access, the summary tells you that some issues were unavailable. No additional setup is necessary for a review without issues.
 
 Catervas uses the first 6,000 characters of the description and up to 2,000 characters from each issue description. A change to the title or the part of the description that Catervas reads starts a new review. An edit to an issue alone does not start a review.
@@ -161,9 +163,13 @@ Each workflow contains the review code from the day you added the rule. To use n
 
 The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
 
-The reviewer skips minor suggestions and style preferences. If the reviewer reports no issues but gives an example with a different result than expected, Catervas asks the model to explain the difference. This extra request can increase model costs.
+The reviewer skips minor suggestions and style preferences. It compares the expected result of an example to the result of the changed code. If the reviewer reports no issues but its example shows a failure, Catervas asks for an explanation.
 
-The reviewer then checks each claim against the changed line and looks for evidence that disproves it. This step can reject a report, but it cannot add a new one. Catervas checks that the evidence matches the code. Each review shows at most three distinct issues, with the most serious first. The check shows any additional confirmed issues.
+The reviewer checks each claim against the changed line and the stated input limits. It looks for a broken requirement, a loss of earlier behavior or an error that the code itself proves. Catervas checks quotes from the requirements and the original code against the text that the reviewer received.
+
+If the reviewer gives a failing example and the next check rejects the claim, Catervas can request a separate check. The model must give its own example and quote the requirement and the changed code. This check can confirm up to three disputed claims. It cannot add new claims.
+
+A review uses up to three model requests. Extra requests can increase model costs. The review shows at most three distinct issues, with the most serious first. For a deleted line, the summary gives the original line number. The check shows any additional confirmed issues.
 
 After a new commit, Catervas checks the 100 most recent line comments. If the same reviewer already wrote the same comment on that line, Catervas keeps the original comment. The check still reports the issue.
 
@@ -174,6 +180,7 @@ The reviewer reads the changes and can also use the following sources.
 - The first 4,000 characters of `AGENTS.md` at the root of the target branch.
 - Code near the edits in up to 12 files, with a total limit of 32,000 characters. Catervas gives source files priority over tests and documentation.
 - Excerpts from up to four tests and three unchanged files that the JavaScript or TypeScript code imports. In long files, Catervas looks for names from the change.
+- Up to six short functions that the changed code calls, within 6,000 extra characters. Catervas can follow two levels of calls in files it already reads. It can miss a function if several definitions share a name or if the code selects the function at run time.
 - Original code near suspected defects in up to four files, from the last common commit of the two branches.
 
 If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.
