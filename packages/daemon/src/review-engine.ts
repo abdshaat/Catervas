@@ -273,6 +273,9 @@ export async function runReview(
         "For regression, copy at least 8 exact characters from the original code of this file into rule. For other outcomes leave rule empty. Only rule can justify the same wrong result before and after.",
         "Only confirm when the example demonstrates the new defect despite that counterevidence. If any necessary fact is unknown, use confirmed false. Keep each field short.",
         ...focus,
+        ...(candidates.some(f => f.line < 0) ? [
+          "For a negative line, copy the deleted code from sourceLine into evidence. A return or other surviving line cannot prove a deletion. Check whether the removal is intentional or another line preserves the behavior.",
+        ] : []),
         'Return JSON only: {"decisions":[{"id":1,"input":"...","required":"...","before":"...","after":"...","counterevidence":"...","outcome":"match|unknown|rule|regression|direct","rule":"...","fact":"...","evidence":"...","confirmed":true}]}.',
       ].join("\n")));
       if (!Array.isArray(vote?.decisions) || vote.decisions.length !== candidates.length) throw Error("Invalid verification.");
