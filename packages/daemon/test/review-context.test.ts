@@ -372,3 +372,92 @@ it("keeps the runner command within GitHub's 21,000 character limit even with lo
   });
   expect(output.trim()).toBe("$MODEL_KEY");
 });
+
+function distant(file: string, edit: string, definitions: string) {
+  const f = trial();
+  const gap = "// details from another part of the file\n".replace("//", file.endsWith(".py") ? "#" : "//").repeat(320);
+  const text = definitions + "\n" + gap + edit;
+  const line = text.split("\n").length;
+  f.files[0] = { filename: file, status: "modified", additions: 1, deletions: 1,
+    patch: "@@ -" + line + " +" + line + " @@\n-return 0;\n+" + edit };
+  f.content.set(file + "?ref=" + head, text);
+  return f;
+}
+
+it("follows an instance call through a second method without another read in either mode", async () => {
+  const make = () => distant(source, "return this.load(draft);", [
+    "  private async load(item: Order) {",
+    "    return this.recount(item);",
+    "  }",
+    "  private recount(item: Order) {",
+    "    const rows = this.lines(item);",
+    "    return rows.length + this.pending;",
+    "  }",
+    "  lines(item: Order) { return this.unrelatedStore.get(item); }",
+  ].join("\n"));
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(local.prompts).toHaveLength(1);
+  expect(local.prompts[0]).toContain("return this.recount(item);");
+  expect(local.prompts[0]).toContain("return rows.length + this.pending;");
+  expect(local.prompts[0]).not.toContain("unrelatedStore");
+  expect(local.requests.filter(p => p.endsWith("?ref=" + head))).toHaveLength(1);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+});
+
+it.each([
+  ["src/totals.py", "return compute(items)", "def compute(xs):\n    return sum(xs)\ndef spare():\n    return hiddenExample", "return sum(xs)"],
+  ["src/totals.js", "return compute(items);", "const compute = xs => xs.length + 5;\nconst spare = hiddenExample;", "xs.length + 5"],
+  ["src/totals.cpp", "return compute(items);", "static int compute(int x) { return x + 7; }\nint spare = hiddenExample;", "return x + 7;"],
+])("includes a bounded definition from %s only once", async (file, edit, code, visible) => {
+  const f = distant(file, edit, code);
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]!.split(visible)).toHaveLength(2);
+  expect(f.prompts[0]).not.toContain("hiddenExample");
+});
+
+it("ignores unrelated receivers, comments, strings and ambiguous definitions", async () => {
+  const f = distant(source, 'return other.find("lookup()") || count() || total(); // load()', [
+    "function find() { return unseen1; }",
+    "function lookup() { return unseen2; }",
+    "function load() { return unseen3; }",
+    "class A {",
+    "  count() { return unseen4; }",
+    "}",
+    "class B {",
+    "  count() { return unseen5; }",
+    "}",
+    "function total() { return 11; }",
+  ].join("\n"));
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain("return 11;");
+  expect(f.prompts[0]).not.toContain("unseen");
+});
+
+it("bounds the combined size of distant calls and terminates on recursion", async () => {
+  const names = Array.from({ length: 18 }, (_, i) => "helper" + i);
+  const edit = "return " + names.map(n => n + "()").join(" + ") + ";";
+  const code = names.map(n => "function " + n + "() {\n" + "  addEntry(1);\n".repeat(48) + "  return " + n + "();\n}").join("\n");
+  const f = distant(source, edit, code);
+  const plain = distant(source, edit, "// no helpers");
+  await runReview(profile, 8, head, f.api, f.ask);
+  await runReview(profile, 8, head, plain.api, plain.ask);
+  expect(f.prompts[0]!.split("function helper0(")).toHaveLength(2);
+  expect(f.prompts[0]!.match(/function helper\d+\(/g)!.length).toBeLessThanOrEqual(6);
+  expect(f.prompts[0]!.length - plain.prompts[0]!.length).toBeLessThan(6100);
+});
+
+it("follows a local helper inside an imported file without a second download", async () => {
+  const f = trial();
+  f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 1,
+    patch: "@@ -2 +2 @@\n-return count;\n+return minimum(count);" };
+  f.content.set(source + "?ref=" + head, "import { minimum } from './limits.js';\nreturn minimum(count);");
+  f.content.set("src/limits.ts?ref=" + base,
+    "export function minimum(x: number) { return rounded(x); }\n" + "// another policy\n".repeat(400) +
+    "function rounded(x: number) { return Math.ceil(x / 12); }");
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain("Math.ceil(x / 12)");
+  expect(f.requests.filter(p => p.startsWith("/contents/src/limits.ts?"))).toHaveLength(1);
+});
