@@ -35,6 +35,15 @@ describe("the soul obeys its own writing rules", () => {
     expect(text).not.toMatch(/\b(have|has|had) (been|\w+ed)\b/i);
   });
 
+  it("writes for a reader with engineering training: the exact technical term, and no everyday word in its place", () => {
+    expect(SOUL).toContain("The person has formal engineering training.");
+    expect(SOUL).toContain('1. Use the exact technical term for a technical thing, such as "API gateway"');
+    expect(SOUL).toContain('Do not replace it with an everyday word or a comparison, such as "front door".');
+    expect(SOUL).not.toMatch(/no training|words that only programmers know/);
+    // A person can ask for simpler words, and a text for somebody else, such as a customer, still explains its terms.
+    expect(SOUL).toContain("If the person's instructions ask for simpler words, or a text is for a reader who is not an engineer, explain the technical terms.");
+  });
+
   it("names every kind of rule the research turned into rules, and leaves code and quoted errors exact", () => {
     for (const heading of ["words", "verbs", "sentences and paragraphs", "instructions and warnings", "punctuation", "style and checks"]) {
       expect(SOUL).toContain(`### Writing rules: ${heading}`);

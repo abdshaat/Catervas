@@ -576,7 +576,7 @@ The list shows only servers inside the agent's own block. Development tools also
 
 Every agent program has a file of standing instructions, which the agent reads at the start of every conversation. Each agent has its own copy, and you can change it in its Settings under **Instructions**. In this way, two agents on the same program can get different instructions. For example, one agent acts as a reviewer and one as a writer.
 
-A new agent's instructions already ask it to write to you plainly. The agent puts the main point first, shows every step of its reasoning, and explains technical terms. In the instructions, this text is folded below the box, under **Catervas also tells it how to write to you**. The box holds only your own words. To change or remove the text of Catervas too, open it and press **Change this text**.
+A new agent's instructions already ask it to write to you as one engineer to another. The agent puts the main point first, shows the reasoning behind a conclusion, and uses exact technical terms without a definition. If you want simpler words, ask for them in the box, and the agent explains the technical terms. In the instructions, this text is folded below the box, under **Catervas also tells it how to write to you**. The box holds only your own words. To change or remove the text of Catervas too, open it and press **Change this text**.
 
 Each time an agent starts, Catervas also tells it that it works inside Catervas. The note tells the agent these items:
 
@@ -586,7 +586,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. When you ask such an agent for a document, it makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same style. When you ask such an agent for a document, it makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex finds the note at the top of its instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 
@@ -594,9 +594,9 @@ Claude Code gets this note together with its own built-in instructions, so the n
 
 That same note also gives every agent a soul. The soul tells how the agent behaves with you, and the rules that it obeys when it writes to you. It asks the agent to be direct and honest. Each reply must be as long as the request needs, without filler and repetition.
 
-The agent still explains what you need to follow it. It says plainly when it is not sure. It reports what failed or what it did not check, and it agrees with you only when you are correct.
+The agent assumes that you have engineering training and can read code. It writes "API gateway", not an everyday word in its place, and it defines only terms that are rare or specific to your project. In a text for a reader who is not an engineer, such as a customer, it explains the technical terms. It says plainly when it is not sure. It reports what failed or what it did not check, and it agrees with you only when you are correct.
 
-The writing rules follow ASD-STE100 Simplified Technical English. Aircraft makers wrote this standard so that people of any first language can read their manuals. The agent uses simple words, each with one meaning, and one name for each thing. It writes short sentences: no more than 20 words for a step that you must do, and 25 words for other sentences. It writes in the active voice, without contractions or semicolons. No paragraph is longer than six sentences.
+The writing rules follow ASD-STE100 Simplified Technical English. Aircraft makers wrote this standard so that people of any first language can read their manuals. The agent uses exact technical terms, simple words for everything else, and one name for each thing. It writes short sentences: no more than 20 words for a step that you must do, and 25 words for other sentences. It writes in the active voice, without contractions or semicolons. No paragraph is longer than six sentences.
 
 Steps for you are a numbered list of commands, and a risk starts with "Warning:" or "Caution:". Code, commands, file names and quoted error text stay exact. When you ask, website text, advertisements and emails in your own voice can use another style.
 
