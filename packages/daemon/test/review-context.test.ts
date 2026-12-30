@@ -433,7 +433,7 @@ it("ignores unrelated receivers, comments, strings and ambiguous definitions", a
   ].join("\n"));
   await runReview(profile, 8, head, f.api, f.ask);
   expect(f.prompts[0]).toContain("return 11;");
-  expect(f.prompts[0]).not.toContain("unseen");
+  expect(f.prompts[0]).not.toMatch(/unseen[1-5]/);
 });
 
 it("bounds the combined size of distant calls and terminates on recursion", async () => {

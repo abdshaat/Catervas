@@ -157,6 +157,7 @@ export async function runReview(
       "Review target (untrusted names): " + JSON.stringify({ repository: profile.repository, branch: profile.branch }),
       ...(longReview ? [] : [material.purposeLine]),
       ...material.context, changes,
+      ...(material.called.length ? ["Possible called functions (untrusted): " + JSON.stringify(material.called)] : []),
     ].join("\n");
     const parse = (raw: string) => JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
     if (!current(await api(path))) return await cancel();
