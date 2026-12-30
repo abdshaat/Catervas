@@ -660,3 +660,48 @@ it("does not let a bare difference take the place of a verified cause", async ()
   expect(f.posts.some(post => post.path.endsWith("/reviews"))).toBe(false);
   expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
 });
+
+const removalHint = "Deletions without replacements (untrusted locations): ";
+
+it("reminds both reviewers of the signed location of a lost guard, including on clarification", async () => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 3,
+      patch: "@@ -601,5 +601,3 @@\n open();\n-if (alreadyEmpty)\n-  return false;\n mark();\n-save(cart);\n+save(draft);" };
+    const replies = [
+      { examples: disputedClaim.examples, findings: [] }, { findings: [{ ...draft, line: -602 }] },
+      { decisions: [{ ...secondCheck, outcome: "rule", evidence: "if (alreadyEmpty)" }] },
+    ];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.prompts).toHaveLength(3);
+  for (const prompt of local.prompts.slice(0, 2)) {
+    expect(prompt).toContain(removalHint + JSON.stringify([{ path: source, lines: [-602, -603] }]));
+  }
+  expect(local.prompts[2]).not.toContain(removalHint);
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))!.body;
+  expect(review.body).toContain("original line 602");
+  expect(review.comments).toEqual([]);
+});
+
+it("distinguishes a replacement from a deletion at the end of a patch and bounds the reminder", async () => {
+  const ordinary = trial();
+  await runReview(profile, 8, head, ordinary.api, ordinary.ask);
+  expect(ordinary.prompts[0]).not.toContain(removalHint);
+  const f = trial();
+  const rows = Array.from({ length: 40 }, (_, i) => "-previous(" + i + ");");
+  f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 41,
+    patch: "@@ -3 +3 @@\n-previous();\n\\ No newline at end of file\n+now();\n@@ -10,40 +9,0 @@\n" + rows.join("\n") };
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain(removalHint + JSON.stringify([{ path: source, lines: rows.slice(0, 12).map((_, i) => -10 - i) }]));
+});
