@@ -29,6 +29,22 @@ export function subjectWords(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}]+/gu) ?? []).filter((word) => !COMMON.has(word)).map(stem);
 }
 
+/** Fewer words than this about a subject are a greeting or a title, so the next paragraph still belongs to the start. */
+const START_WORDS = 4;
+
+/**
+ * What a request is about, and the rest of it. People say first what the work is, and then how to do it, which tests to
+ * run or whom to ask; words of that second part led to files and guides of other subjects. A command to run and a block
+ * of code say nothing about the subject.
+ */
+export function startOf(request: string): { start: string; rest: string } {
+  const said = request.replace(/^[ \t]*(```|~~~)[^]*?^[ \t]*\1/gm, " ").replace(/`[^`\n]*\s-{1,2}\w[^`\n]*`/g, " ").trim();
+  const paragraphs = said.split(/\n\s*\n/);
+  let to = 1;
+  while (to < paragraphs.length && new Set(subjectWords(paragraphs.slice(0, to).join(" "))).size < START_WORDS) to += 1;
+  return { start: paragraphs.slice(0, to).join("\n\n"), rest: paragraphs.slice(to).join("\n\n") };
+}
+
 /** The most characters of a request that are read: its start says what it is about. */
 const REQUEST_READ = 2_000;
 

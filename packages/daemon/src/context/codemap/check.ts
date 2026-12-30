@@ -281,7 +281,15 @@ export class CodemapCheck {
     const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "", name);
     const tip = await source.commitOf(name, branch);
     const from = index.describesCommit;
-    if (tip === from) return { repository: name, skipped: "No new commit on the base branch." };
+    if (tip === from) {
+      if (context.hasCode(groupId, name)) return { repository: name, skipped: "No new commit on the base branch." };
+      // A map of an earlier Catervas has no graph of the code: one build of the same commit makes it. The notes that
+      // were old stay old, because a build marks each note as current.
+      const old = context.list(groupId).files.filter((file) => file.kind === "codemap-note" && file.repository === name && file.old);
+      await this.host.builder.build(groupId, name);
+      for (const note of old) context.markOld(groupId, note.id, true);
+      return { repository: name, skipped: "No new commit on the base branch. The map was built again, to read which file uses which." };
+    }
 
     // What each note held before the build, which makes every note current at the new commit.
     const before = new Map<string, NoteBefore>();

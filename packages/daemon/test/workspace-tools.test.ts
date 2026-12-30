@@ -285,11 +285,11 @@ describe("the note on the first message of a conversation", () => {
     const cal = await client.createAgent({ name: "cal", groupId: calm.id });
     await client.waitForAgent(cal.id, (view) => view.state === "running");
     // Since threads every first message in a workspace says how to keep the thread; the conversation it opens is not listed.
-    // Since 20 December 2026 (owner) every agent also gets the workflows of the Context center, which each workspace
-    // holds from the start, so the note names them even in a quiet workspace, and nothing else of the workspace.
+    // The workflows that each workspace holds from the start are files in its folder, and the note does not name them.
     const note = await client.ask(cal.id, (await client.newSession(cal.id)).id, "workspace");
     expect(note).toContain("This conversation is a thread.");
-    expect(note).toContain("- The workflows of the Context center:");
+    expect(note).not.toContain("The workflows of the Context center");
+    expect(note).not.toContain("Before you finish a change");
     expect(note).not.toContain("Threads that are not settled");
     expect(note).not.toContain("The code map of the Context center");
     const loner = await client.createAgent({ name: "loner" });

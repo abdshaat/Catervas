@@ -6,7 +6,7 @@ import { AccountData } from "./store-account.js";
 import { AgentData } from "./store-agent.js";
 import { WorkspaceData } from "./store-workspace.js";
 import { ContextData } from "./context/context-data.js";
-import { CONTEXT_TABLES_STEP_SQL } from "./context/schema.js";
+import { CONTEXT_CODE_STEP_SQL, CONTEXT_TABLES_STEP_SQL } from "./context/schema.js";
 
 export { DEFAULT_JOB_EFFORT, newJobId } from "./store-workspace.js";
 import {
@@ -2050,6 +2050,7 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (agent_id, id)
    );
    CREATE INDEX IF NOT EXISTS waiting_messages_open ON waiting_messages(agent_id, session_id) WHERE state IN ('waiting', 'sending');`,
+  CONTEXT_CODE_STEP_SQL,
 ];
 
 /** How many steps this version knows for the layout of the data. */
