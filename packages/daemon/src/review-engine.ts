@@ -182,12 +182,12 @@ export async function runReview(
       "Before choosing findings, give up to three short test examples for the material changes. For each, compare the required result with the result of the changed code.",
       "Use explicit acceptance cases first. Trace values through imports and guards. For a limit, check the boundary and both sides. Do not invent an expectation.",
       "For changes across files, follow the same value from its producer to its consumer. For stateful code, check the effect of a second operation on the first.",
-      ...classify,
+      "Compare the observable results first. Use match for the same behavior even if the wording differs. Use different for a concrete difference. Leave the explanation of uncertain causes to verification.",
       "Use identical text for equal results. A mismatch caused by a changed line needs a finding unless another condition prevents it. Examples are never published.",
       "Give the strongest distinct defects, most important first. For each, name the trigger in the cause, the observable impact and a practical fix.",
       "Use the exact positive number of the added line that causes the defect. For a deletion-only issue use its negative number, for example -27.",
       ...focus,
-      'Return JSON only: {"examples":[{"input":"...","expected":"...","actual":"...","outcome":"match|unknown|rule|regression|direct"}],"findings":[' + finding + ']}. Use an empty findings array when clean.',
+      'Return JSON only: {"examples":[{"input":"...","expected":"...","actual":"...","outcome":"match|different"}],"findings":[' + finding + ']}. Use an empty findings array when clean.',
     ].join("\n")));
     const materialFindings = (list: Finding[]) => list.filter(f => f?.severity !== "low");
     let candidates = materialFindings(result.findings);
@@ -195,7 +195,8 @@ export async function runReview(
     // A model sometimes describes a failing example and then declares the change clean.
     // Resolve that contradiction once. Only the subsequent verification can approve a claim.
     const differences = Array.isArray(result.examples) ? result.examples.slice(0, 3).filter((e: any) =>
-      e?.expected !== undefined && e?.actual !== undefined && !sameResult(e.expected, e.actual) && failure(e.outcome)) : [];
+      e?.expected !== undefined && e?.actual !== undefined && !sameResult(e.expected, e.actual) &&
+      (e.outcome === "different" || failure(e.outcome))) : [];
     // A clarification and a dispute never share a review. Keep the total at three requests.
     const canDispute = candidates.length > 0 && differences.some((e: any) => typeof e.input === "string" && e.input.trim());
     if (!candidates.length && differences.length) {
