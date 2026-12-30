@@ -26,7 +26,7 @@ export function asksFirstWords(agents: readonly Asking[], what: "loop" | "job", 
   const [first] = asking;
   const names = asking.length === 1 ? first!.name : `${asking.slice(0, -1).map((each) => each.name).join(", ")} and ${asking.at(-1)!.name}`;
   const several = asking.length > 1;
-  if (runs === "never") return `${names} ${several ? "do" : "does"} each step of ${what === "loop" ? "this loop" : "a job"} without asking you, also a command.`;
+  if (runs === "never") return `${names} ${several ? "do" : "does"} each step of a ${what} without asking you, also a command.`;
   if (runs === "dangerous") return `${names} ${several ? "ask" : "asks"} you only before a dangerous step. The ${what} then waits until you answer, also at night.`;
   const who = several ? `${names} ask you` : first!.mode === null ? `${names} asks you` : `${names} works in the mode “${first!.mode}”, so it asks you`;
   return `${who} before some steps, such as a command. The ${what} then waits until you answer, also at night.`;

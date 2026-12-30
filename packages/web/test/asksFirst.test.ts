@@ -30,7 +30,7 @@ describe("the warning before a loop or a job starts", () => {
   });
 
   it("says that the run goes on without a question, which is the first choice of Settings", () => {
-    expect(asksFirstWords([agent({ mode: "default" })], "loop", "never")).toBe("Dogs-agent does each step of this loop without asking you, also a command.");
+    expect(asksFirstWords([agent({ mode: "default" })], "loop", "never")).toBe("Dogs-agent does each step of a loop without asking you, also a command.");
     expect(asksFirstWords([agent(), agent({ name: "Cats-agent" })], "job", "never")).toBe("Dogs-agent and Cats-agent do each step of a job without asking you, also a command.");
     expect(asksFirstWords([agent({ mode: "bypassPermissions" })], "loop", "never")).toBeNull();
   });
