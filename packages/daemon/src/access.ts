@@ -144,6 +144,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Where>> = {
   "GET /api/agents/:id/sessions/:session/overview": "agent",
   "GET /api/agents/:id/sessions/:session/file": "agent",
   "GET /api/agents/:id/sessions/:session/pull-request": "agent",
+  "POST /api/agents/:id/sessions/:session/pull-request/merge": "agent",
   "GET /api/agents/:id/sessions/:session/usage": "agent",
   "GET /api/agents/:id/events": "agent",
   "GET /api/agents/:id/slack": "agent",

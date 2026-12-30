@@ -2,21 +2,23 @@ import { ChevronDown, ExternalLink, PanelRight, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChangedFile, PullRequestChanges, SessionView } from "@catervas/daemon";
 import { Line } from "./FileChanges";
-import { patchLines } from "./pullRequestChangesLogic";
+import { checksWords, patchLines } from "./pullRequestChangesLogic";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { store } from "./store";
 import { pullState } from "./threadsLogic";
-import { Button } from "./ui";
+import { Button, ConfirmButton } from "./ui";
 
 /**
  * What a pull request of a thread changes, beside the chat: each file with its added and removed lines. A person who
- * decided about a change had to open GitHub to see it (user test of 28 December 2026). It is only for reading and has
- * no button that decides anything (owner).
+ * decided about a change had to open GitHub to see it (user test of 28 December 2026). Under the files is the button that
+ * merges it, after one question (owner, 29 December 2026).
  */
 
 /** How many lines of a file show at first, and how many files are open at first. */
 const FIRST_LINES = 200;
 const FIRST_FILES = 20;
+/** How often the view asks for news while checks run. */
+const CHECKS_AGAIN_MS = 30_000;
 
 const count = (n: number) => n.toLocaleString("en-US");
 const files = (n: number) => `${count(n)} ${n === 1 ? "file" : "files"}`;
@@ -78,6 +80,27 @@ export function PullRequestView({ agentId, sessionId, url, busy, onClose }: { ag
       current = false;
     };
   }, [agentId, sessionId, url, busy, asked]);
+  // While checks run, their news comes by itself. Nobody has to open the view again to see that they passed.
+  const running = (found?.changes?.merge?.checks?.running ?? 0) > 0;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => document.visibilityState === "visible" && setAsked((times) => times + 1), CHECKS_AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [running]);
+  const [merging, setMerging] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const merge = (seen: PullRequestChanges) => {
+    setMerging(true);
+    setRefused(null);
+    store
+      .mergePullRequest(agentId, sessionId, seen)
+      .catch((error: Error) => setRefused(error.message))
+      .finally(() => {
+        setMerging(false);
+        // Whatever came of it, the view now shows the pull request as GitHub has it.
+        setAsked((times) => times + 1);
+      });
+  };
   // Escape closes the view, unless the person is typing in a box, where Escape has its own use.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -130,7 +153,55 @@ export function PullRequestView({ agentId, sessionId, url, busy, onClose }: { ag
         )}
         {changes ? <PullRequestFiles changes={changes} /> : now?.problem === undefined && <p role="status" className="text-ink-3">Reading the changes from GitHub…</p>}
       </div>
+      {/* A new commit ends a question about the old one. */}
+      {changes && <MergeBar key={`${changes.commit} ${changes.into}`} changes={changes} busy={busy} merging={merging} problem={refused} onMerge={() => merge(changes)} />}
     </aside>
+  );
+}
+
+/** The end of the view: what speaks for or against the merge, and the button, which asks one time before it merges. */
+export function MergeBar({ changes, busy, merging, problem, onMerge }: { changes: PullRequestChanges; busy: boolean; merging: boolean; problem: string | null; onMerge: () => void }) {
+  const { merge, into, number, state } = changes;
+  if (!merge && state !== "merged") return null;
+  const failed = (merge?.checks?.failed.length ?? 0) > 0;
+  return (
+    <div className="border-t border-line px-4 py-2.5">
+      {problem !== null && state !== "merged" && (
+        <p role="alert" className="mb-1.5 text-fail-ink [overflow-wrap:anywhere]">
+          {problem}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+        <p role="status" className="min-w-0 flex-1 basis-48 text-ink-2 [overflow-wrap:anywhere]">
+          {merge ? (
+            <>
+              {merge.blocked ?? <span className={failed ? "text-fail-ink" : undefined}>{checksWords(merge.checks)}</span>}
+              {busy && " The agent still works in this thread."}
+            </>
+          ) : (
+            `Merged into ${into}.`
+          )}
+        </p>
+        {merge && merge.blocked === undefined && (
+          merging ? (
+            <Button variant="primary" disabled aria-busy>
+              Merging…
+            </Button>
+          ) : (
+            <ConfirmButton
+              variant="primary"
+              confirmVariant={failed ? "danger" : "primary"}
+              aria-label={`Merge pull request ${number}`}
+              question={`Merge into ${into}${merge.method === "squash" ? " as one commit," : ""} as ${merge.as}?`}
+              confirmLabel={failed ? "Merge all the same" : "Yes, merge"}
+              onConfirm={onMerge}
+            >
+              Merge
+            </ConfirmButton>
+          )
+        )}
+      </div>
+    </div>
   );
 }
 

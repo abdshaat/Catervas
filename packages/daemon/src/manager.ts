@@ -176,6 +176,7 @@ import { runMayUse } from "./run-tools.js";
 import { githubLines, type GitHubFacts } from "./github-note.js";
 import { COPY_LIMIT_MS, COPY_SCRIPT, ProjectRepositories } from "./project-repository.js";
 import { readPullRequestChanges, type PullRequestChanges } from "./pull-request-changes.js";
+import { mergePullRequest } from "./pull-request-merge.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
@@ -565,6 +566,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly overviews: KeptOverviews;
   /** Questions to GitHub about a conversation's pull request that are under way, by "<agent id> <conversation id>". */
   private readonly pullRequestChecks = new Map<string, Promise<void>>();
+  /** Merges that the person asked for and that are under way, by "<address> <commit> <target>". */
+  private readonly merges = new Map<string, Promise<{ state: "merged" }>>();
   /** At most ten questions to GitHub about pull requests at the same time. */
   private readonly pullRequestTurn = fewAtOnce(10);
   /**
@@ -4086,6 +4089,34 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** What a pull request of a thread changes, as GitHub has it now. Only the thread's own ones can be asked for. */
   async pullRequestChanges(agentId: string, sessionId: string, url: string): Promise<PullRequestChanges> {
+    const { pull, accountId, login } = this.pullOfThread(agentId, sessionId, url);
+    return readPullRequestChanges((route) => this.github.apiGet(accountId, route), pull, login);
+  }
+
+  /**
+   * Merge a pull request of a thread, as the person asked in the view of its changes. Two presses at the same time are
+   * one merge. The thread says "merged" before this answers, and the requests that waited for the merge follow.
+   */
+  mergePullRequest(agentId: string, sessionId: string, { url, commit, into }: { url: string; commit: string; into: string }): Promise<{ state: "merged" }> {
+    const { pull, accountId, login } = this.pullOfThread(agentId, sessionId, url);
+    const key = `${pull.url.toLowerCase()} ${commit} ${into}`;
+    const running = this.merges.get(key);
+    if (running) return running;
+    const merge = (async () => {
+      const get = (route: string) => this.github.apiGet(accountId, route);
+      await mergePullRequest(get, (route, body) => this.github.apiPut(accountId, route, body), { ...pull, commit, into, login });
+      // It is merged. Trouble with the news about it must not say something else. A question from before the merge ends first.
+      await this.pullRequestChecks.get(`${agentId} ${sessionId} ${pull.url.toLowerCase()}`)?.catch(() => undefined);
+      await this.refreshPullRequest(agentId, sessionId, pull.url).catch(() => undefined);
+      void this.threadPullRequests.lookSoon();
+      return { state: "merged" as const };
+    })().finally(() => this.merges.delete(key));
+    this.merges.set(key, merge);
+    return merge;
+  }
+
+  /** A pull request that a thread opened, and the GitHub account that reads and merges it. */
+  private pullOfThread(agentId: string, sessionId: string, url: string) {
     const { spec } = this.record(agentId);
     const session = this.store.getSession(agentId, sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
@@ -4095,7 +4126,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { github } = this.uses(spec);
     if (!github) throw new CatervasError(409, "Connect a GitHub account first, so that Catervas can read the pull request.");
     if (!mayAsk(github.repositories, pull.repo)) throw new CatervasError(409, `${pull.repo} is not one of the repositories connected to this workspace, so Catervas does not read it.`);
-    return readPullRequestChanges((route) => this.github.apiGet(github.accountId, route), pull);
+    return { pull: { url: pull.url, repo: pull.repo, number: pull.number }, accountId: github.accountId, login: this.github.account(github.accountId).login };
   }
 
   /** The secret an agent presents to the daemon to prove a request is its own. */

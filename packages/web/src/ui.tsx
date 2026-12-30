@@ -354,8 +354,8 @@ export function useHarnessName(): (id: string) => string {
 }
 
 /**
- * A button for an action that throws something away. The first press only asks:
- * the button is replaced by the question, a red button that does it and a way out.
+ * A button for an action that nobody can take back, such as one that throws something away. The first press only asks:
+ * the button is replaced by the question, a button that does it (red, unless `confirmVariant` says otherwise) and a way out.
  * The question goes away by itself after a few seconds, or on Escape.
  */
 export function ConfirmButton({
@@ -364,17 +364,19 @@ export function ConfirmButton({
   question,
   onConfirm,
   variant = "quiet",
+  confirmVariant = "danger",
   dense,
   "aria-label": ariaLabel,
   title,
 }: {
   children: ReactNode;
-  /** The words on the red button, such as "Remove notion". */
+  /** The words on the button that does it, such as "Remove notion". */
   confirmLabel: string;
   /** A short sentence saying what will be lost. */
   question?: string;
   onConfirm: () => void;
-  variant?: "quiet" | "plain" | "danger";
+  variant?: ButtonProps["variant"];
+  confirmVariant?: ButtonProps["variant"];
   dense?: boolean;
   "aria-label"?: string;
   title?: string;
@@ -413,24 +415,30 @@ export function ConfirmButton({
       aria-label={confirmLabel}
       className="pop-in inline-flex flex-wrap items-center gap-1.5"
       onKeyDown={(event) => {
-        if (event.key === "Escape") back();
+        if (event.key !== "Escape") return;
+        // Escape ends only the question, not the view that it stands in.
+        event.preventDefault();
+        back();
       }}
     >
       {question && <span className="text-[12px] text-ink-2">{question}</span>}
-      <Button variant="quiet" dense={dense} onClick={back}>
-        Cancel
-      </Button>
-      <Button
-        ref={yes}
-        variant="danger"
-        dense={dense}
-        onClick={() => {
-          setAsking(false);
-          onConfirm();
-        }}
-      >
-        {confirmLabel}
-      </Button>
+      {/* On a narrow place the two buttons go under the question together. */}
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <Button variant="quiet" dense={dense} onClick={back}>
+          Cancel
+        </Button>
+        <Button
+          ref={yes}
+          variant={confirmVariant}
+          dense={dense}
+          onClick={() => {
+            setAsking(false);
+            onConfirm();
+          }}
+        >
+          {confirmLabel}
+        </Button>
+      </span>
     </span>
   );
 }

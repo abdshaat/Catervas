@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentView, PullRequestChanges } from "@catervas/daemon";
-import { PullRequestFiles } from "../src/PullRequestChanges.js";
+import { MergeBar, PullRequestFiles } from "../src/PullRequestChanges.js";
 import { ProjectRepositoryLine } from "../src/ProjectRepository.js";
 import { patchLines } from "../src/pullRequestChangesLogic.js";
 
@@ -11,7 +11,7 @@ import { patchLines } from "../src/pullRequestChangesLogic.js";
 const words = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 
 const changes = (over: Partial<PullRequestChanges> = {}): PullRequestChanges => ({
-  url: "https://github.com/catervas/site/pull/1", repo: "catervas/site", number: 1, title: "Tax for France", state: "open", branch: "tax", into: "main",
+  url: "https://github.com/catervas/site/pull/1", repo: "catervas/site", number: 1, title: "Tax for France", state: "open", branch: "tax", into: "main", commit: "abc",
   added: 12, removed: 1, fileCount: 2,
   files: [
     { path: "src/tax.js", status: "changed", added: 1, removed: 1, patch: "@@ -4,3 +4,3 @@ function tax() {\n same\n-  return 0;\n+  return 20;\n }" },
@@ -56,7 +56,7 @@ describe("the changed files of a pull request", () => {
     expect(text).toContain("Its lines cannot be shown here");
   });
 
-  it("have no button that merges or approves: the owner decides that somewhere else", () => {
+  it("have no button that merges or approves: the merge has its own place under them", () => {
     const markup = shown();
     expect(words(markup)).toContain("src/tax.js");
     expect(markup).not.toMatch(/merge|approve/i);
@@ -70,6 +70,49 @@ describe("the changed files of a pull request", () => {
 
   it("say how many files are missing from a very large one", () => {
     expect(words(shown({ fileCount: 900 }))).toContain("898 more files are on GitHub");
+  });
+});
+
+describe("the merge under the changes", () => {
+  type Merge = NonNullable<PullRequestChanges["merge"]>;
+  const bar = (merge: Partial<Merge> | undefined, over: Partial<PullRequestChanges> = {}, more: { busy?: boolean; problem?: string } = {}) =>
+    renderToStaticMarkup(
+      createElement(MergeBar, {
+        changes: changes({ ...(merge && { merge: { as: "reader", method: "merge", checks: { failed: [], running: 0, passed: 3 }, ...merge } }), ...over }),
+        busy: more.busy ?? false, merging: false, problem: more.problem ?? null, onMerge: () => {},
+      }),
+    );
+
+  it("offers one button that only asks at first, beside what the checks say", () => {
+    const markup = bar({});
+    expect(markup.match(/<button/g)).toHaveLength(1);
+    expect(words(markup)).toBe("3 checks passed. Merge");
+  });
+
+  it("says before the question what speaks against the merge", () => {
+    expect(words(bar({ checks: { failed: ["test"], running: 0, passed: 2 } }))).toContain("1 check failed: test.");
+    expect(words(bar({ checks: { failed: ["a", "b", "c", "d"], running: 1, passed: 0 } }))).toContain("4 checks failed: a, b, c and 1 more. 1 check still runs.");
+    expect(words(bar({ checks: { failed: [], running: 0, passed: 0 } }))).toContain("It has no checks.");
+    expect(words(bar({ checks: null }))).toContain("Catervas cannot read all its checks. Look at them on GitHub.");
+    expect(words(bar({}, {}, { busy: true }))).toContain("The agent still works in this thread.");
+  });
+
+  it("has no button when a merge is not possible, and says why", () => {
+    const markup = bar({ blocked: "It has conflicts with main. Ask the agent to resolve them." });
+    expect(words(markup)).toContain("It has conflicts with main. Ask the agent to resolve them.");
+    expect(markup).not.toContain("<button");
+  });
+
+  it("says that it is merged, and shows nothing for a closed one", () => {
+    expect(words(bar(undefined, { state: "merged" }))).toBe("Merged into main.");
+    expect(bar(undefined, { state: "closed" })).toBe("");
+  });
+
+  it("keeps the button beside the reason of a merge that did not work", () => {
+    const markup = bar({}, {}, { problem: "GitHub did not merge it: a review is missing." });
+    expect(markup).toContain('role="alert"');
+    expect(words(markup)).toContain("GitHub did not merge it: a review is missing.");
+    expect(markup).toContain("<button");
   });
 });
 

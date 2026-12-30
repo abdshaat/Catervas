@@ -1,3 +1,4 @@
+import type { PullRequestMerge } from "@catervas/daemon";
 import type { ChangedLine } from "./fileChangesLogic";
 
 const PLACE = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
@@ -34,4 +35,18 @@ export function patchLines(patch: string): ChangedLine[] {
     }
   }
   return lines;
+}
+
+/** What the checks of a pull request came to, in words: the failed ones first, by name. */
+export function checksWords(checks: PullRequestMerge["checks"]): string {
+  if (checks === null) return "Catervas cannot read all its checks. Look at them on GitHub.";
+  const { failed, running, passed } = checks;
+  if (failed.length + running + passed === 0) return "It has no checks.";
+  const several = (n: number) => `${n} check${n === 1 ? "" : "s"}`;
+  const names = failed.length > 3 ? `${failed.slice(0, 3).join(", ")} and ${failed.length - 3} more` : failed.join(", ");
+  return [
+    ...(failed.length > 0 ? [`${several(failed.length)} failed: ${names}.`] : []),
+    ...(running > 0 ? [`${several(running)} still ${running === 1 ? "runs" : "run"}.`] : []),
+    ...(passed > 0 ? [`${several(passed)} passed.`] : []),
+  ].join(" ");
 }
