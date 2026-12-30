@@ -283,7 +283,7 @@ function Diagram({ board }: { board: PhoneWhiteboard }) {
           <img src={picture} alt={board.name} />
         </div>
         <button type="button" aria-pressed={large} onClick={() => setLarge(!large)}>
-                    {large ? "Show whole drawing" : "Show larger"}
+          {large ? "Show whole drawing" : "Show larger"}
         </button>
       </div>
       {links.length > 0 && <h3>{label ?? "Connections"}</h3>}

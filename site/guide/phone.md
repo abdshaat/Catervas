@@ -62,7 +62,7 @@ The app opens with a new thread in one of your workspaces. Write what must happe
 
 ### An artifact in a thread
 
-When an agent makes or changes a document, a sheet or a whiteboard, a card with its name shows in the thread. Press the card to read the artifact. **Back** leads to the same place in the thread. In the browser, a dark button above the message box names the artifact while its card is out of sight below.
+When an agent makes or changes a page, a sheet or a whiteboard, a card with its name shows in the thread. Press the card to read the artifact. **Back** leads to the same place in the thread. In the browser, a dark button above the message box names the artifact while its card is out of sight below.
 
 ### Commands
 

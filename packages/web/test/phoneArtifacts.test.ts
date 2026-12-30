@@ -55,7 +55,7 @@ describe("the artifacts on a phone", () => {
   });
 
   it("says on the card of a thread what the agent did", () => {
-    expect(madeWords({ itemKind: "page", made: true })).toBe("New document");
+    expect(madeWords({ itemKind: "page", made: true })).toBe("New page");
     expect(madeWords({ itemKind: "sheet", made: false })).toBe("Sheet changed");
     expect(madeWords({ itemKind: "whiteboard", made: false, shown: true })).toBe("Whiteboard");
     expect(madeWords({ itemKind: "slides", made: true })).toBe("New artifact");

@@ -254,7 +254,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   // The agent makes a document. Its card in the thread opens it, and Back leads to the thread again.
   await box.fill(`workspace-tool create_artifact ${JSON.stringify({ kind: "document", name: "Bread for the opening", emoji: "🥖", markdown: "Bake forty loaves before eight." })}`);
   await phone.getByRole("button", { name: "Send", exact: true }).last().click();
-  const card = phone.getByRole("button", { name: "Open Bread for the opening, New document" });
+  const card = phone.getByRole("button", { name: "Open Bread for the opening, New page" });
   await card.waitFor();
   await shot(phone, "phone-artifact-card");
   await card.click();

@@ -4,8 +4,15 @@ import { ago } from "./phoneWords";
 
 /** The pure choices of the artifacts on a phone, for the phone app and for the dashboard in a phone's browser. */
 
+/**
+ * What the Artifacts place calls a page, on the computer and on the phone, as the approved mockup "Proposal: Artifacts
+ * place" names the kind (owner, 18 December 2026). Everywhere else, such as in a thread, Catervas says "page"
+ * (connected pages, stage 5); test/pageWords.test.ts allows these words only here.
+ */
+export const DOCUMENT_WORDS = { one: "Document", many: "Documents" };
+
 const KINDS: { kind: string; word: string; many: string; symbol: SymbolName }[] = [
-  { kind: "page", word: "Document", many: "Documents", symbol: "file" },
+  { kind: "page", word: DOCUMENT_WORDS.one, many: DOCUMENT_WORDS.many, symbol: "file" },
   { kind: "sheet", word: "Sheet", many: "Sheets", symbol: "grid" },
   { kind: "whiteboard", word: "Whiteboard", many: "Whiteboards", symbol: "whiteboard" },
   { kind: "design_system", word: "Design system", many: "Design systems", symbol: "palette" },
@@ -40,7 +47,7 @@ export function kindsIn(artifacts: readonly PhoneArtifact[]): { kind: string; wo
 
 /** What the card of a thread says about an artifact: its kind, and what the agent did with it. */
 export function madeWords(item: { itemKind: string; made: boolean; shown?: boolean }): string {
-  const word = kindWord(item.itemKind);
+  const word = item.itemKind === "page" ? "Page" : kindWord(item.itemKind);
   return item.shown ? word : item.made ? `New ${word.toLowerCase()}` : `${word} changed`;
 }
 
