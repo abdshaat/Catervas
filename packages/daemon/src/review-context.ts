@@ -314,7 +314,8 @@ export function reviewContext(hash: typeof createHash) {
       ...(called.length ? ["Function excerpts: " + called.length + "."] : []),
       ...notes,
     ].join(" ");
-    return { purposeLine, context, originals, coverage, called };
+    const requirements = [intent.title, intent.body, rules, ...issues.flatMap(issue => [issue.title, issue.body]), ...tests.map(test => test.text)];
+    return { purposeLine, context, originals, coverage, called, requirements };
   }
   return { purpose, collect };
 }

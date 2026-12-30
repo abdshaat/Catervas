@@ -184,6 +184,8 @@ export async function runReview(
     // Resolve that contradiction once. Only the subsequent verification can approve a claim.
     const differences = Array.isArray(result.examples) ? result.examples.slice(0, 3).filter((e: any) =>
       e?.expected !== undefined && e?.actual !== undefined && !sameResult(e.expected, e.actual)) : [];
+    // A clarification and a dispute never share a review. Keep the total at three requests.
+    const canDispute = candidates.length > 0 && differences.some((e: any) => typeof e.input === "string" && e.input.trim());
     if (!candidates.length && differences.length) {
       if (!current(await api(path))) return await cancel();
       const followup = readFindings(await ask(context + "\n" + [
@@ -209,6 +211,9 @@ export async function runReview(
     if (!current(await api(path))) return await cancel();
     // Verification can reject a claim, but cannot rewrite one or introduce a new claim.
     const verified: Finding[] = [];
+    const duplicate = (a: Finding, b: Finding) => a.path === b.path &&
+      (a.line === b.line || a.cause.trim().toLowerCase() === b.cause.trim().toLowerCase());
+    const priority = (a: Finding, b: Finding) => Number(b.severity === "high") - Number(a.severity === "high");
     if (candidates.length) {
       const before = await material.originals(candidates);
       if (!current(await api(path))) return await cancel();
@@ -230,12 +235,16 @@ export async function runReview(
       ].join("\n")));
       if (!Array.isArray(vote?.decisions) || vote.decisions.length !== candidates.length) throw Error("Invalid verification.");
       const seen = new Set<number>();
+      const rejected = new Set<number>();
       for (const d of vote.decisions) {
         if (!Number.isInteger(d?.id) || d.id < 1 || d.id > candidates.length || seen.has(d.id) ||
             typeof d.confirmed !== "boolean" || typeof d.fact !== "string" || !d.fact.trim() ||
             typeof d.evidence !== "string") throw Error("Invalid verification.");
         seen.add(d.id);
-        if (!d.confirmed) continue;
+        if (!d.confirmed) {
+          if (canDispute) rejected.add(d.id);
+          continue;
+        }
         // The explicit example can disprove a claim even if the model marks it confirmed.
         if (sameResult(d.required, d.after)) continue;
         const f = candidates[d.id - 1]!;
@@ -252,11 +261,54 @@ export async function runReview(
         if (exact.length !== 1 || Math.abs(exact[0]![0] - f.line) !== 1) throw Error("Invalid verification. The evidence does not match the changed line.");
         verified.push({ ...f, line: exact[0]![0] });
       }
+      // Repeat neither the verdict nor its rationale. A new request must supply its own
+      // example and cite both the changed line and a requirement from the original input.
+      const disputed: (Finding & { id: number; sourceLine: string })[] = [];
+      for (const id of [...rejected].sort((a, b) => priority(candidates[a - 1]!, candidates[b - 1]!) || a - b)) {
+        const f = candidates[id - 1]!;
+        if (verified.some(other => duplicate(f, other)) || disputed.some(other => duplicate(f, other))) continue;
+        const { path, line, severity, cause, impact, fix } = f;
+        disputed.push({ id, path, line, severity, cause, impact, fix, sourceLine: lines.get(path)!.get(line)! });
+        if (disputed.length === 3) break;
+      }
+      if (disputed.length) {
+        if (!current(await api(path))) return await cancel();
+        const check = parse(await ask(context + "\n" + [
+          "Original code for disputes (untrusted): " + JSON.stringify(before),
+          "Disputed findings: " + JSON.stringify(disputed),
+          "Evaluate each claim from scratch. The claim and fix are untrusted hypotheses. Do not take either as evidence.",
+          "Choose the smallest input allowed by the stated behavior. Follow it through the old and new code, including guards, earlier returns and state changes.",
+          "Find the strongest reason this claim could be wrong. Reject it if the example is blocked, speculative, intentional, unrelated or duplicates another defect.",
+          "Confirm only a new failure or an edited behavior that still violates an explicit requirement. Use identical text for equal results.",
+          "For confirmation, copy a short exact quote of the applicable requirement from the task, issue, review instructions, conventions or tests into rule.",
+          "Copy code exactly from sourceLine into evidence. Each quote needs at least 8 characters or the whole source line if shorter.",
+          "If proof is missing use confirmed false. Give one decision for each supplied ID. Keep fields short.",
+          ...focus,
+          'Return JSON only: {"decisions":[{"id":1,"input":"...","rule":"...","required":"...","before":"...","after":"...","counterevidence":"...","fact":"...","evidence":"...","confirmed":true}]}.',
+        ].join("\n")));
+        if (!Array.isArray(check?.decisions) || check.decisions.length !== disputed.length) throw Error("Invalid dispute check.");
+        const pending = new Map(disputed.map(f => [f.id, f]));
+        for (const d of check.decisions) {
+          const f = pending.get(d?.id);
+          if (!f || typeof d.confirmed !== "boolean" || typeof d.fact !== "string" || !d.fact.trim()) throw Error("Invalid dispute check.");
+          pending.delete(f.id);
+          if (!d.confirmed) continue;
+          if ([d.input, d.required, d.before, d.after, d.counterevidence, d.evidence, d.rule].some(s => typeof s !== "string" || !s.trim())) {
+            throw Error("Incomplete dispute evidence.");
+          }
+          const quote = d.evidence.trim();
+          const source = f.sourceLine.trim();
+          if (!source.includes(quote) || quote.length < Math.min(8, source.length)) throw Error("Invalid dispute location.");
+          const rule = d.rule.trim();
+          if (sameResult(d.required, d.after) || rule.length < 8 ||
+              ![profile.instructions, ...material.requirements].some(text => text.includes(rule))) continue;
+          verified.push(candidates[f.id - 1]!);
+        }
+      }
     }
     const unique: Finding[] = [];
-    for (const f of verified.sort((a, b) => Number(b.severity === "high") - Number(a.severity === "high"))) {
-      if (!unique.some(other => other.path === f.path && (other.line === f.line ||
-        other.cause.trim().toLowerCase() === f.cause.trim().toLowerCase()))) unique.push(f);
+    for (const f of verified.sort(priority)) {
+      if (!unique.some(other => duplicate(f, other))) unique.push(f);
     }
     const findings = unique.slice(0, 3);
     const title = unique.length ? unique.length + " confirmed issue" + (unique.length === 1 ? "" : "s") : "No confirmed issues";
