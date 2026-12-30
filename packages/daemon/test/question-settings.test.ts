@@ -66,7 +66,7 @@ describe("a question about a dangerous step", () => {
 
 describe("a loop of an agent that asks", () => {
   let counter = 0;
-  const loopOf = (agent: AgentView, id: string) => client.call<LoopView>("GET", `/api/agents/${agent.id}/loops/${id}`);
+  const loopOf = async (agent: AgentView, id: string) => (await client.call<LoopView[]>("GET", `/api/agents/${agent.id}/loops`)).find((each) => each.id === id)!;
   /** Run one round of this work. "asks" when the round waits for the person, or else how it ended. */
   async function round(work: string): Promise<{ agent: AgentView; loop: LoopView; came: string }> {
     const agent = await client.createAgent({ approvals: "ask", groupId: group.id });
