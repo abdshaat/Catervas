@@ -283,22 +283,70 @@ export function syncSkills(skills: { name: string; dir: string }[], harnessSkill
   }
   for (const { name, dir } of skills) {
     if (Object.hasOwn(after, name)) continue;
-    const source = path.join(dir, name);
-    if (!fs.existsSync(source)) continue;
-    const destination = path.join(harnessSkillsDir, name);
-    if (agentPlace(home, destination)) continue;
-    // Read before the copying, so that a change to the skill meanwhile is seen at the next start.
-    const from = markOf(source);
-    // First, so that a copying that is cut off leaves a folder that is known as Catervas's own, and is made anew.
-    writeAgentFile(home, path.join(destination, MARKER), "");
-    copyToAgentFolder(source, home, destination);
-    const to = markOf(home, destination);
-    if (from !== null && to !== null) after[name] = { from, to };
+    const copy = copySkillTo(path.join(dir, name), path.join(harnessSkillsDir, name), home);
+    if (copy) after[name] = copy;
   }
-  if (record === undefined || JSON.stringify(after) === JSON.stringify(before)) return;
+  if (record !== undefined && JSON.stringify(after) !== JSON.stringify(before)) noteCopies(record, after);
+}
+
+/**
+ * The same for an agent that runs, whose program reads the folder again by itself. A skill that did not change on
+ * Catervas's side stays as the agent has it. While the agent works, only new skills come: one that left, or that
+ * another takes the place of, stays until the work ends, because the work possibly uses its files.
+ *
+ * Says what came of it: "done", "later" when something waits for the end of the work, or "refused" when the folder
+ * leads out of the agent's home folder.
+ */
+export function syncSkillsLive(skills: { name: string; dir: string }[], harnessSkillsDir: string, home: string, record: string, works: boolean): "done" | "later" | "refused" {
+  try {
+    makeAgentFolder(home, harnessSkillsDir);
+  } catch (error) {
+    if (!(error instanceof UnsafePlace)) throw error;
+    return "refused";
+  }
+  const before = readCopies(record);
+  const after: Record<string, SkillCopy> = {};
+  const was = (name: string) => (Object.hasOwn(before, name) ? before[name] : undefined);
+  const stay = new Set(skills.filter(({ name, dir }) => was(name) !== undefined && was(name)!.from === markOf(path.join(dir, name))).map(({ name }) => name));
+  let later = false;
+  for (const entry of listAgentFolder(home, harnessSkillsDir)) {
+    const dir = path.join(harnessSkillsDir, entry.name);
+    if (!entry.isDirectory() || !agentPlace(home, path.join(dir, MARKER))) continue;
+    if (!stay.has(entry.name)) {
+      if (!works) {
+        removeAgentPlace(home, dir);
+        continue;
+      }
+      later = true;
+    }
+    const copy = was(entry.name);
+    if (copy) after[entry.name] = copy;
+  }
+  for (const { name, dir } of skills) {
+    const copy = copySkillTo(path.join(dir, name), path.join(harnessSkillsDir, name), home);
+    if (copy) after[name] = copy;
+  }
+  if (JSON.stringify(after) !== JSON.stringify(before)) noteCopies(record, after);
+  return later ? "later" : "done";
+}
+
+/** Copy one skill into the agent's folder, unless something of that name is there. Says how both were, where it is known. */
+function copySkillTo(source: string, destination: string, home: string): SkillCopy | null {
+  if (!fs.existsSync(source) || agentPlace(home, destination)) return null;
+  // Read before the copying, so that a change to the skill meanwhile is seen at the next start.
+  const from = markOf(source);
+  // First, so that a copying that is cut off leaves a folder that is known as Catervas's own, and is made anew.
+  writeAgentFile(home, path.join(destination, MARKER), "");
+  copyToAgentFolder(source, home, destination);
+  const to = markOf(home, destination);
+  return from !== null && to !== null ? { from, to } : null;
+}
+
+/** Note how the copies of an agent's skills are. */
+function noteCopies(record: string, copies: Record<string, SkillCopy>): void {
   try {
     fs.mkdirSync(path.dirname(record), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(record, JSON.stringify(after), { mode: 0o600 });
+    fs.writeFileSync(record, JSON.stringify(copies), { mode: 0o600 });
   } catch (error) {
     // The skills are there. The next start copies them again.
     console.error(`Catervas could not note which skills an agent has: ${(error as Error).message}`);
