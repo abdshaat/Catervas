@@ -360,13 +360,13 @@ To make the panel wider or narrower, drag its left edge. You can also press Tab 
 
 ### When a reply does not agree with its steps
 
-An agent can write that work is done when it is not. Catervas knows which steps the agent took. When the reply claims more than its steps show, an amber line stands below the reply. For example:
+An agent can write that work is done when it is not. Catervas knows which steps the agent took. In these cases, an amber line stands below the reply:
 
-- The agent used no tool in the reply, but it says that it made a file, or it answers a command that you asked it to run.
-- The agent only read files, but it says that it changed one.
 - The agent says that something is in **Artifacts**, but the reply made or changed no artifact.
 - The agent says that another agent of the workspace checked the work, but that agent got no work from the thread.
 - A subagent did not finish its work.
+
+No line tells you that a reply ran no command or changed no file. To see what the agent did, look at the steps above the reply.
 
 Catervas reads the words of the reply for this, so it does not find each false claim. A line can also stand below a reply that is correct. The line itself says only what Catervas knows of the steps.
 
