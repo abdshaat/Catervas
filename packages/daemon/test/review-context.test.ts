@@ -317,6 +317,9 @@ it.each([
   { scenario: "evidence from another deletion", result: "action_required", change: strictRule, line: 0, replies: [
     deleted, { decisions: [{ ...verdict, evidence: "save(cart);" }] },
   ] },
+  { scenario: "a new return value cited for a removed line", result: "action_required", change: strictRule, line: 0, replies: [
+    deleted, { decisions: [verdict] },
+  ] },
 ])("replays $scenario with the same inputs and GitHub results in both modes", async ({ result, replies, change, line }) => {
   function replay() {
     const f = trial();
@@ -339,6 +342,7 @@ it.each([
   expect(local.prompts[0]).toContain(local.pull.body);
   expect(local.prompts[0]).toContain("Final orders need an item.");
   if (replies.length > 1) expect(local.prompts.at(-1)).toContain("if (alreadyEmpty)");
+  expect(local.prompts.some(p => p.includes("For a negative line, copy the deleted code from sourceLine"))).toBe(replies[0] === deleted);
   expect(hosted.prompts).toEqual(local.prompts);
   expect(hosted.requests).toEqual(local.requests);
   expect(hosted.posts).toEqual(local.posts);
@@ -689,6 +693,7 @@ it("reminds both reviewers of the signed location of a lost guard, including on 
     expect(prompt).toContain(removalHint + JSON.stringify([{ path: source, lines: [-602, -603] }]));
   }
   expect(local.prompts[2]).not.toContain(removalHint);
+  expect(local.prompts[2]).toContain("For a negative line, copy the deleted code from sourceLine");
   const review = local.posts.find(p => p.path.endsWith("/reviews"))!.body;
   expect(review.body).toContain("original line 602");
   expect(review.comments).toEqual([]);
