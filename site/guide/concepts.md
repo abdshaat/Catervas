@@ -10,7 +10,7 @@ Catervas is built on a few ideas. Each idea has one name, and the dashboard uses
 
 ### Workspace
 
-A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its skills, its artifacts (pages, sheets, whiteboards and design systems), its threads and its agents. Nothing in one workspace reaches another workspace.
+A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its skills, its artifacts (pages, sheets, whiteboards and design systems), its threads and its agents. Catervas does not share these between workspaces. An agent that runs outside Docker can still read other files of your user account.
 
 Each workspace has a colour of its own. The colour shows on the workspace's tile in the sidebar and on the head of its agents' Cato. Read more in [Workspaces](/guide/workspaces).
 

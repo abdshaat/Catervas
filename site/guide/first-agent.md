@@ -1,3 +1,8 @@
+---
+title: "Set up your first project and agent"
+description: How to name your first project, choose Claude Code, Codex or Gemini, choose where the agent runs and connect an AI model.
+---
+
 # Your first agent
 
 ## The first question, and your checklist

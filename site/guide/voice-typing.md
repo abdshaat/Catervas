@@ -1,3 +1,8 @@
+---
+title: "Voice typing: speak to an agent"
+description: How to speak to an agent instead of typing, and which speech recognition Catervas uses.
+---
+
 # Voice typing
 
 You can speak to any agent instead of typing.

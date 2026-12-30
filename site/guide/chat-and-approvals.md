@@ -1,3 +1,7 @@
+---
+description: How to talk to an agent, send messages while it works, give it files, approve or refuse its steps, and preview what it builds.
+---
+
 # Chat, approvals and previews
 
 ## Talking to an agent

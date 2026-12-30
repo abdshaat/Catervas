@@ -1,3 +1,8 @@
+---
+title: "Context center: shared rules, guides and memory for agents"
+description: How the Context center gives every agent of a workspace the same project description, memory, workflows, code map and guides.
+---
+
 # Context center
 
 The Context center gives each agent the same project rules, guides and lessons. New agents receive the current context at the first ordinary message. Each workspace has its own context, and nothing in it reaches another workspace.

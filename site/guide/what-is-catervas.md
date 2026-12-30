@@ -4,7 +4,7 @@ description: Catervas gives every project its own workspace and its own AI agent
 
 # What is Catervas?
 
-**Catervas** is a free program that runs on your own computer. It gives each project that you work on a workspace of its own, with its own AI agent. Nothing from one project reaches another project. You run all your workspaces from one dashboard in your web browser.
+**Catervas** is a free program that runs on your own computer. It gives each project that you work on a workspace of its own, with its own AI agent. Each workspace keeps its own GitHub account, skills and files. An agent that runs outside Docker can still read other files of your user account. You run all your workspaces from one dashboard in your web browser.
 
 Catervas is open source under the MIT License, and it is released. [Release status](/guide/status) lists what is tried and what is not.
 

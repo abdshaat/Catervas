@@ -1,3 +1,7 @@
+---
+description: What a phone can do with the agents on your computer, how to sign in or use a code, how to remove a phone, and what catervas.com sees.
+---
+
 # Control your agents from your phone
 
 You can talk to your agents from your phone. The agents, your files and your threads stay on your computer. The phone app is not in the app stores yet.

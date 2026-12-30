@@ -1,3 +1,8 @@
+---
+title: "Where agents run: on your computer or in Docker"
+description: What an agent on your computer can read, what a Docker container keeps apart, and how to choose between the two for Claude Code and Codex.
+---
+
 # Where agents run
 
 Claude Code and Codex can run directly on your computer or in a Docker container. [Gemini](/guide/signing-in#gemini-on-this-computer) runs only **On this computer**.

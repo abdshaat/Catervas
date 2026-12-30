@@ -1,3 +1,8 @@
+---
+title: "The optional Catervas account"
+description: What the optional Catervas account is for, how to open your dashboard from another browser with it, and what stays on your own computer.
+---
+
 # Catervas account
 
 A Catervas account is optional. You can run agents on this computer without an account. You need an account for access from another browser.
