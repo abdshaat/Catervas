@@ -551,3 +551,78 @@ it("checks several disputed issues in one pass without substituting or repeating
   expect(comments[0]).toMatchObject({ line: 603, path: source });
   expect(comments[0].body).toContain(draft.cause);
 });
+
+it.each([
+  { name: "a paraphrase", outcome: "match", expected: "reject", actual: "blocked", calls: 1 },
+  { name: "an unsupported assumption", outcome: "unknown", expected: "unknown", actual: "accept", calls: 1 },
+  { name: "a violated rule", outcome: "rule", expected: "reject", actual: "accept", calls: 2 },
+])("checks a clean answer against the classified example for $name", async test => {
+  const f = trial();
+  const { outcome, expected, actual } = test;
+  const replies = [
+    { examples: [{ input: "draft", outcome, expected, actual }], findings: [] },
+    { reason: "The input is outside the contract.", findings: [] },
+  ];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(replies.shift());
+  });
+  expect(f.prompts).toHaveLength(test.calls);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
+it.each([
+  { outcome: "rule", rule: "Drafts also need an item.", result: "failure" },
+  { outcome: "rule", rule: '“Drafts also need an item.”', result: "failure" },
+  { outcome: "rule", rule: "Reject empty forms in every store.", result: "success" },
+  { outcome: "rule", rule: "return count >= 0;", result: "success" },
+  { outcome: "regression", rule: "return count > 0;", result: "failure" },
+  { outcome: "regression", rule: "if (alreadyEmpty) return false;", result: "failure" },
+  { outcome: "regression", rule: "return count >= 0;", result: "success" },
+  { outcome: "direct", rule: "", result: "failure" },
+  { outcome: "unknown", rule: "", result: "success" },
+  { outcome: "match", rule: "", result: "success" },
+  { outcome: "maybe", rule: "", result: "action_required" },
+])("checks the evidence for $outcome ($rule) in both programs", async ({ outcome, rule, result }) => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const replies = [claim, { decisions: [{ ...verdict, outcome, rule }] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (result === "action_required") await expect(run).rejects.toThrow();
+  else await run;
+  expect(await runHosted(actions)).toBe(result === "action_required" ? 1 : 0);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(result);
+  expect(local.posts.some(p => p.path.endsWith("/reviews"))).toBe(result !== "action_required");
+});
+
+it("keeps the same order for equal severity when the verifier changes its order", async () => {
+  const other = { ...draft, line: 1203, cause: "The save call uses the wrong object." };
+  const later = { ...verdict, evidence: "save(draft);" }, earlier = { ...verdict, id: 2 };
+  for (const decisions of [[later, earlier], [earlier, later]]) {
+    const f = trial();
+    const replies = [{ findings: [other, draft] }, { decisions }];
+    await runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()));
+    const comments = f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments;
+    expect(comments.map((c: { line: number }) => c.line)).toEqual([603, 1203]);
+  }
+});
+
+it("checks the words inside quotation marks in an independent decision", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  const replies = [
+    disputedClaim, { decisions: [rejection] }, { decisions: [{ ...secondCheck, rule: '"Drafts also need an item."' }] },
+  ];
+  await runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()));
+  expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
+});
