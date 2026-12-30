@@ -59,8 +59,10 @@ describe("a restart that the person asks for", () => {
   it("goes through that question from every button that restarts an agent", () => {
     for (const file of ["Menu.tsx", "CommandBar.tsx", "Groups.tsx", "RestartNotice.tsx"]) {
       expect(source(file), file).not.toMatch(/lifecycle\([^)]*"restart"\)/);
-      expect(source(file), file).toContain("store.askRestart(");
+      // The page of a workspace has the button in the notice that it shares with the page of an agent.
+      expect(source(file), file).toContain(file === "Groups.tsx" ? "<RestartNoticeOfAll agents={waiting} />" : "store.askRestart(");
     }
+    expect(source("RestartNotice.tsx").match(/store\.askRestart\(/g)).toHaveLength(2);
   });
 });
 
