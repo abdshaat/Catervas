@@ -1,6 +1,6 @@
 import { act, createElement, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QUESTIONS_AT_FIRST, type QuestionSettings as Settings } from "@catervas/core/question-settings";
+import { QUESTIONS_AT_FIRST, type QuestionSettings as Settings } from "@catervas/core";
 import type { PullRequestChanges, ThreadRequest } from "@catervas/daemon";
 import { placeAt } from "../src/address.js";
 import { MergeBar } from "../src/PullRequestChanges.js";
