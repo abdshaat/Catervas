@@ -122,7 +122,7 @@ export interface AgentView {
   autostart: boolean;
   /** Whether it only runs jobs, with no chat of its own but the conversation of a run that is going. */
   jobsOnly: boolean;
-  /** Set where the person let it make and set up other agents of its workspace. */
+  /** Set where the person lets it make and set up other agents of its workspace. */
   makesAgents?: true;
   /** Set for an agent that another agent made: which one, when and what for. */
   made?: { by: string; at: number; purpose: string };

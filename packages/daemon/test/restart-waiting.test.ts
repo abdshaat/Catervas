@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentView, GroupView } from "../src/index.js";
 import { phoneAgent } from "../src/phones/phone-views.js";
+import type { Store } from "../src/store.js";
 import { Client, boot, reply, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -47,6 +48,51 @@ describe("changes that wait for a restart of a running agent", () => {
     expect(await waits(agent.id)).toBeUndefined();
     await change(agent.id, { prTemplate: "What changed" });
     expect(await waits(agent.id)).toEqual({ itself: false });
+  });
+
+  it("wait no more when the person sets the choice back to what the agent started with", async () => {
+    const agent = await client.createAgent();
+    await change(agent.id, { approvals: "auto-read" });
+    expect((await change(agent.id, { approvals: "ask" })).restartWaiting).toBeUndefined();
+    // Two changes: setting one of them back leaves the other.
+    await change(agent.id, { approvals: "auto-read" });
+    await change(agent.id, { prTemplate: "What changed" });
+    expect((await change(agent.id, { approvals: "ask" })).restartWaiting).toEqual({ itself: false });
+    expect((await change(agent.id, { prTemplate: null })).restartWaiting).toBeUndefined();
+  });
+
+  it("still wait when a skill was added too, although the choice is back", async () => {
+    await skill("house-style");
+    const agent = await client.createAgent();
+    await client.call("POST", `/api/agents/${agent.id}/skills`, { name: "house-style" });
+    await change(agent.id, { approvals: "auto-read" });
+    expect((await change(agent.id, { approvals: "ask" })).restartWaiting).toEqual({ itself: false });
+  });
+
+  it("are said no more after the person closed the notice, until something else changes", async () => {
+    const agent = await client.createAgent();
+    const close = () => client.call<AgentView>("POST", `/api/agents/${agent.id}/restart-waiting/close`);
+    await change(agent.id, { approvals: "auto-read" });
+    expect((await close()).restartWaiting).toBeUndefined();
+    await client.daemon.close();
+    client = await boot(home);
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
+    expect(await waits(agent.id)).toBeUndefined();
+    // Back to what the agent started with: nothing waits, so nothing is said.
+    expect((await change(agent.id, { approvals: "ask" })).restartWaiting).toBeUndefined();
+    expect((await change(agent.id, { prTemplate: "What changed" })).restartWaiting).toEqual({ itself: false });
+    // Closing it with nothing to close is no fault.
+    await close();
+    expect((await close()).restartWaiting).toBeUndefined();
+  });
+
+  it("can be closed when an older Catervas noted them, which kept only the number of the run", async () => {
+    const agent = await client.createAgent();
+    const { store } = client.daemon.manager as unknown as { store: Store };
+    store.setHostSetting(`restart-waiting/${agent.id}`, String(store.getAgent(agent.id)!.epoch));
+    expect(await waits(agent.id)).toEqual({ itself: false });
+    await client.call("POST", `/api/agents/${agent.id}/restart-waiting/close`);
+    expect(await waits(agent.id)).toBeUndefined();
   });
 
   it("are not said of an agent that is stopped", async () => {
