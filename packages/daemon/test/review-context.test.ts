@@ -461,3 +461,93 @@ it("follows a local helper inside an imported file without a second download", a
   expect(f.prompts[0]).toContain("Math.ceil(x / 12)");
   expect(f.requests.filter(p => p.startsWith("/contents/src/limits.ts?"))).toHaveLength(1);
 });
+
+const disputedClaim = {
+  ...claim,
+  examples: [{ input: "zero-item draft", expected: "reject", actual: "accept" }],
+};
+const rejection = {
+  ...verdict, confirmed: false, evidence: "", fact: "The earlier verifier assumed that the new rule exempts drafts.",
+};
+const secondCheck = { ...verdict, rule: "Drafts also need an item." };
+
+it.each([
+  { name: "an explicit requirement", decision: secondCheck, result: "failure" },
+  { name: "a second rejection", decision: rejection, result: "success" },
+  { name: "an invented rule", decision: { ...secondCheck, rule: "Each draft needs two customers." }, result: "success" },
+  { name: "a matching outcome", decision: { ...secondCheck, after: "reject" }, result: "success" },
+  { name: "a different line", decision: { ...secondCheck, evidence: "save(draft);" }, result: "action_required" },
+  { name: "an unknown ID", decision: { ...secondCheck, id: 2 }, result: "action_required" },
+])("checks a dispute independently in both modes for $name", async ({ decision, result }) => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const replies = [disputedClaim, { decisions: [rejection] }, { decisions: [decision] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (result === "action_required") await expect(run).rejects.toThrow();
+  else await run;
+  expect(await runHosted(actions)).toBe(result === "action_required" ? 1 : 0);
+  expect(local.prompts).toHaveLength(3);
+  expect(local.prompts[2]).toContain("if (alreadyEmpty)");
+  expect(local.prompts[2]).toContain(strictRule.body);
+  expect(local.prompts[2]).not.toContain(rejection.fact);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(result);
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))?.body;
+  if (result === "action_required") expect(review).toBeUndefined();
+  else expect(review.comments.map((c: { line: number }) => c.line)).toEqual(result === "failure" ? [603] : []);
+});
+
+it("does not send another model request when the target changes before a dispute", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    if (f.prompts.length === 1) return JSON.stringify(disputedClaim);
+    f.pull.body = "Allow empty drafts.";
+    return JSON.stringify({ decisions: [rejection] });
+  });
+  expect(f.prompts).toHaveLength(2);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("cancelled");
+});
+
+it("does not publish a clean result when a dispute check fails", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  const replies = [disputedClaim, { decisions: [rejection] }];
+  await expect(runReview(profile, 8, head, f.api, async () => {
+    if (!replies.length) throw Error("Model unavailable.");
+    return JSON.stringify(replies.shift());
+  })).rejects.toThrow("Model unavailable");
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+});
+
+it("checks several disputed issues in one pass without substituting or repeating a claim", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  const other = { ...draft, line: 1203, cause: "The save call uses a draft in place of the cart." };
+  const replies = [
+    { ...disputedClaim, findings: [draft, other, draft] },
+    { decisions: [rejection, { ...rejection, id: 2 }, { ...rejection, id: 3 }] },
+    { decisions: [{ ...rejection, id: 2 }, secondCheck] },
+  ];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(replies.shift());
+  });
+  expect(f.prompts).toHaveLength(3);
+  expect(f.prompts[2]!.split(draft.cause)).toHaveLength(2);
+  const comments = f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments;
+  expect(comments).toHaveLength(1);
+  expect(comments[0]).toMatchObject({ line: 603, path: source });
+  expect(comments[0].body).toContain(draft.cause);
+});
