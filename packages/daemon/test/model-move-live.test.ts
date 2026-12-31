@@ -282,4 +282,23 @@ describe("the key that an agent thinks with is removed from its Model center", (
     expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Fallback key")).id);
     expect(await pid()).toBe(program);
   }, 60_000);
+
+  it("lets a reply that is under way go on with the next key of the same kind", async () => {
+    const { agent, thread, pid } = await withTwoKeys("Removed at work", ["DLW1", "DLW2"]);
+    const program = await pid();
+    const before = (await client.events(agent.id)).length;
+    // The reply makes two calls. The first one is under way when the person removes its key.
+    hold.next = true;
+    await client.prompt(agent.id, thread.id, "think 2");
+    await expect.poll(() => hold.release !== null, { timeout: 10_000 }).toBe(true);
+    await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${(await sourceOf(agent.id, "Main key")).id}`);
+    hold.release!();
+    hold.release = null;
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === thread.id)).length >= 1, 30_000);
+    const mine = await inThread(agent.id, thread.id, before);
+    expect(words(mine, "assistant").join("")).toBe("answered with DLW1answered with DLW2");
+    expect(ends(mine)).toEqual(["done"]);
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Fallback key")).id);
+    expect(await pid()).toBe(program);
+  }, 60_000);
 });
