@@ -356,6 +356,11 @@ export class AcpConnection implements HarnessConnection {
     }
   }
 
+  /** Whether the program reads the model of a conversation from the settings of its opening: Claude Code and its like. */
+  private opensOnModel(): boolean {
+    return this.harnessId === "claude-code" || this.programSettings !== undefined;
+  }
+
   /**
    * The model that a conversation of Claude Code is opened or picked up on, as a setting of that conversation alone.
    * Without it the conversation begins on the start model of the program, which follows the account and can change
@@ -367,7 +372,7 @@ export class AcpConnection implements HarnessConnection {
    * the program to confirm the model of every conversation.
    */
   private modelToOpenOn(settings: Record<string, string>): string | undefined {
-    if (this.harnessId !== "claude-code" && this.programSettings === undefined) return undefined;
+    if (!this.opensOnModel()) return undefined;
     const model = settings.model;
     return model !== undefined && model !== "default" && this.listedModels.has(model) ? model : undefined;
   }
@@ -413,7 +418,24 @@ export class AcpConnection implements HarnessConnection {
     const sessionId: string = result.sessionId;
     this.withoutTasks.add(sessionId);
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
-    return { sessionId, options: this.remember(sessionId, await this.applySettings(sessionId, result.configOptions, settings)) };
+    const options = await this.applySettings(sessionId, result.configOptions, settings);
+    this.dropUnofferedModel(sessionId, options);
+    return { sessionId, options: this.remember(sessionId, options) };
+  }
+
+  /**
+   * A model that the program did not offer when the conversation opened is not owed when the conversation is picked
+   * up again. The model that a thread starts on comes from the list that the agent last showed, and the program can
+   * list other models now. The conversation never was on such a model, so a pick-up must not wait for it.
+   */
+  private dropUnofferedModel(sessionId: string, options: readonly HarnessOption[]): void {
+    const opened = this.opened.get(sessionId);
+    const model = options.find((option) => option.id === "model" || option.category === "model");
+    if (!opened || !model || !this.opensOnModel()) return;
+    const wanted = opened.settings[model.id];
+    if (wanted === undefined || wanted === "default" || model.choices.some((choice) => choice.value === wanted)) return;
+    const { [model.id]: _unoffered, ...kept } = opened.settings;
+    opened.settings = kept;
   }
 
   /**

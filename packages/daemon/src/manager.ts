@@ -6084,7 +6084,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.writeContext(record.spec);
     // The model that the thread starts on goes with the opening, so that the conversation is never on another one.
     const named = namedModel(record.spec.harness.id, this.homeReader(agentId));
-    const opening = openingSettings(record.spec.harness.id, settings, record.options.find(isModelOption), named);
+    const opening = openingSettings(record.spec.harness.id, settings, record.options.find(isModelOption), named, choices.model);
     try {
       opened = await this.threadRest.open(() => client.request("session.new", { settings: opening, conversation: id }));
     } catch (error) {
