@@ -122,7 +122,7 @@ Each sheet holds one table, up to 100 columns, 50,000 rows and 8 MB. Sheets do n
 
 A page is a written document. Ask an agent for a document, report or checklist and it makes a page.
 
-This is the default behaviour. An agent makes the page here, not as a file in its project or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
+This is the default behaviour. An agent makes the page here, not as a file in its project or in another service, unless you ask for that. Agents write pages in the way that Catervas asks for. That way puts the main point first, uses exact technical terms, and uses whole sentences.
 
 ### Making a page
 

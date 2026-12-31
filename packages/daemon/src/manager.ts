@@ -140,6 +140,7 @@ import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents,
 import { chosenEcosystem, ECOSYSTEMS, ecosystemSection, hasEcosystemLines, withEcosystemLines, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
+import { withCurrentDefaults } from "./changed-instructions.js";
 import { GuideReads } from "./guide-reads.js";
 import { changedGuideLines, guidesInFull, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
@@ -502,12 +503,6 @@ export const DEFAULT_INSTRUCTIONS_PATH = fileURLToPath(
 );
 /** The line that opens the default instructions, so that they are never added twice. */
 const DEFAULT_INSTRUCTIONS_MARK = "<!-- catervas:voice -->";
-/**
- * A rule the default instructions held until 25 December 2026. It made agents write a page for most requests, so it
- * left the default, and an agent made before that loses it at its next start. Only these exact words are taken out.
- */
-const OLD_REPORT_RULE =
-  "- A long report, such as a review, research or a plan, goes into a page or a pull request,\n  and the reply names it in a sentence or two.\n";
 function hasDefaultInstructions(content: string): boolean {
   return content.includes(DEFAULT_INSTRUCTIONS_MARK);
 }
@@ -1629,12 +1624,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** Take the rule that left the default instructions out of an agent's own copy, when the person did not change it. */
-  private dropOldReportRule(agentId: string): void {
+  /** Bring an agent's own copy of the default instructions up to date, except for what the person changed in it. */
+  private updateDefaultInstructions(agentId: string): void {
     const file = this.harnessFiles(agentId).find((each) => each.id === "instructions");
-    if (!file?.content || !hasDefaultInstructions(file.content) || !file.content.includes(OLD_REPORT_RULE)) return;
+    if (!file?.content || !hasDefaultInstructions(file.content)) return;
+    const current = withCurrentDefaults(file.content);
+    if (current === file.content) return;
     try {
-      this.writeHarnessFile(agentId, file.id, file.content.replace(OLD_REPORT_RULE, ""));
+      this.writeHarnessFile(agentId, file.id, current);
     } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
     }
@@ -5319,7 +5316,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"));
         this.writeGitIdentity(spec);
         keepAttachmentsOutOfGit(paths.workspace);
-        this.dropOldReportRule(spec.id);
+        this.updateDefaultInstructions(spec.id);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
         this.writeContext(spec);
