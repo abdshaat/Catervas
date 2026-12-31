@@ -11,6 +11,7 @@ function program(harnessId: string) {
   const asked: string[] = [];
   const waits: unknown[] = [];
   let prompt: number | null = null;
+  let forgot = false;
   const say = (message: object) => void from.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
   const configOptions = [{ type: "select", id: "model", name: "model", category: "model", currentValue: "gemini-3-flash", options: [{ value: "gemini-3-flash", name: "Gemini 3 Flash" }] }];
   let rest = "";
@@ -21,7 +22,10 @@ function program(harnessId: string) {
       asked.push(method);
       if (method === "initialize") say({ id, result: { protocolVersion: 1, authMethods: [{ id: "gemini-api-key" }], agentCapabilities: { loadSession: true, sessionCapabilities: { close: {}, resume: {} } } } });
       else if (method === "session/new") say({ id, result: { sessionId: "s1", configOptions } });
-      else if (method === "session/prompt") prompt = id;
+      else if (method === "session/prompt" && forgot) {
+        forgot = false;
+        say({ id, error: { code: -32002, message: "Session not found: s1" } });
+      } else if (method === "session/prompt") prompt = id;
       else if (id !== undefined) say({ id, result: { configOptions } });
     }
   });
@@ -46,6 +50,8 @@ function program(harnessId: string) {
       prompt = null;
       await tick();
     },
+    /** The program loses the conversation, as it does when it starts again: its next message is refused one time. */
+    forget: () => void (forgot = true),
     async open() {
       await connection.start();
       await connection.newSession("/tmp", {});
@@ -60,20 +66,28 @@ function program(harnessId: string) {
 
 afterEach(() => void vi.useRealTimers());
 
+const SIX_HOURS = 6 * 60 * 60_000;
+
 describe.each(["codex", "gemini"])("a command that %s left running after its turn", (harnessId) => {
-  it("keeps its conversation open, and the conversation waits on it until the program says that it ended", async () => {
-    const { connection, asked, waits, starts, ends, answer, open, ask } = program(harnessId);
+  it("keeps its conversation open", async () => {
+    const { connection, asked, starts, answer, open, ask } = program(harnessId);
     await open();
     const turn = ask();
     await starts("c_1");
     await answer();
     await turn;
-    expect(waits).toEqual([[{ kind: "command", id: "c_1", until: null }]]);
     expect(await connection.rest("s1")).toBe("busy");
     expect(asked).not.toContain("session/close");
-    await ends("c_1");
-    expect(waits.at(-1)).toEqual([]);
-    expect(await connection.rest("s1")).toBe("rested");
+  });
+
+  it("is not shown as something that the conversation waits on, because Catervas reads that as a promise of a new turn", async () => {
+    const { waits, starts, answer, open, ask } = program(harnessId);
+    await open();
+    const turn = ask();
+    await starts("c_1");
+    await answer();
+    await turn;
+    expect(waits).toEqual([]);
   });
 
   it("holds nothing when the command ended inside its turn", async () => {
@@ -88,17 +102,6 @@ describe.each(["codex", "gemini"])("a command that %s left running after its tur
     expect(await connection.rest("s1")).toBe("rested");
   });
 
-  it("holds nothing when the command failed", async () => {
-    const { connection, starts, ends, answer, open, ask } = program(harnessId);
-    await open();
-    const turn = ask();
-    await starts("c_1");
-    await answer();
-    await turn;
-    await ends("c_1", "failed");
-    expect(await connection.rest("s1")).toBe("rested");
-  });
-
   it("is not ended by a report of its output", async () => {
     const { connection, update, starts, answer, open, ask } = program(harnessId);
     await open();
@@ -109,10 +112,65 @@ describe.each(["codex", "gemini"])("a command that %s left running after its tur
     await update({ sessionUpdate: "tool_call_update", toolCallId: "c_1", _meta: { terminal_output_delta: { data: "bGluZQo=", terminal_id: "c_1" } } });
     expect(await connection.rest("s1")).toBe("busy");
   });
+
+  it("does not keep the conversation open for ever when its end is never told, also after later turns", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { connection, starts, answer, open, ask } = program(harnessId);
+    await open();
+    const turn = ask();
+    await starts("c_1");
+    await answer();
+    await turn;
+    vi.setSystemTime(Date.now() + SIX_HOURS - 60_000);
+    const later = ask();
+    await answer();
+    await later;
+    expect(await connection.rest("s1")).toBe("busy");
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    expect(await connection.rest("s1")).toBe("rested");
+  });
+
+  it("is forgotten when the program lost the conversation, because the command went with it", async () => {
+    const { connection, asked, starts, answer, open, ask, forget } = program(harnessId);
+    await open();
+    const turn = ask();
+    await starts("c_1");
+    await answer();
+    await turn;
+    forget();
+    const again = ask();
+    await vi.waitFor(() => expect(asked.filter((method) => method === "session/prompt")).toHaveLength(3));
+    await answer();
+    await again;
+    expect(await connection.rest("s1")).toBe("rested");
+  });
 });
 
-describe("a command that Codex goes on with after the person stopped the reply", () => {
-  it("is not shown as something the conversation waits on, and still keeps the conversation open", async () => {
+describe("a command that Codex left running", () => {
+  it("lets its conversation rest once Codex says that it ended, with no turn open", async () => {
+    const { connection, waits, starts, ends, answer, open, ask } = program("codex");
+    await open();
+    const turn = ask();
+    await starts("c_1");
+    await answer();
+    await turn;
+    await ends("c_1");
+    expect(waits).toEqual([]);
+    expect(await connection.rest("s1")).toBe("rested");
+  });
+
+  it("lets its conversation rest once it failed", async () => {
+    const { connection, starts, ends, answer, open, ask } = program("codex");
+    await open();
+    const turn = ask();
+    await starts("c_1");
+    await answer();
+    await turn;
+    await ends("c_1", "failed");
+    expect(await connection.rest("s1")).toBe("rested");
+  });
+
+  it("still keeps the conversation open after the person stopped the reply, because Codex goes on with it", async () => {
     const { connection, waits, starts, ends, answer, open, ask } = program("codex");
     await open();
     const turn = ask();
@@ -123,21 +181,6 @@ describe("a command that Codex goes on with after the person stopped the reply",
     expect(waits.flat()).toEqual([]);
     expect(await connection.rest("s1")).toBe("busy");
     await ends("c_1");
-    expect(await connection.rest("s1")).toBe("rested");
-  });
-
-  it("does not keep the conversation open for ever when its end is never told", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const { connection, starts, answer, open, ask } = program("codex");
-    await open();
-    const turn = ask();
-    await starts("c_1");
-    connection.cancel("s1");
-    await answer("cancelled");
-    await turn;
-    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 - 60_000);
-    expect(await connection.rest("s1")).toBe("busy");
-    vi.setSystemTime(Date.now() + 2 * 60_000);
     expect(await connection.rest("s1")).toBe("rested");
   });
 });
@@ -155,35 +198,73 @@ describe("a tool call of Claude Code that never got a final status", () => {
   });
 });
 
-describe("words that Antigravity CLI writes by itself after a command of an earlier turn ended", () => {
-  it("count as a turn of its own, which is over when the program wrote nothing more for a while", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const { connection, waits, update, starts, ends, answer, open, ask } = program("gemini");
-    await open();
-    const turn = ask();
-    await starts("c_1");
-    await answer();
+describe("the turn that Antigravity CLI starts by itself when a command of an earlier turn ended", () => {
+  const OWN_TURN = [{ kind: "own-turn", id: "own-turn", until: null }];
+  const fakeTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  /** A conversation whose turn ended while the command "c_1" still ran. */
+  async function left() {
+    const all = program("gemini");
+    await all.open();
+    const turn = all.ask();
+    await all.starts("c_1");
+    await all.answer();
     await turn;
+    return all;
+  }
+
+  it("begins when the command ends, before the first words, so that the conversation is not closed under it", async () => {
+    fakeTimers();
+    const { connection, waits, ends } = await left();
     await ends("c_1");
-    await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\nDone." }, messageId: "step-5" });
-    expect(waits.at(-1)).toEqual([{ kind: "own-turn", id: "own-turn", until: null }]);
+    expect(waits.at(-1)).toEqual(OWN_TURN);
     expect(await connection.rest("s1")).toBe("busy");
-    await vi.advanceTimersByTimeAsync(9_000);
-    await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " More." }, messageId: "step-5" });
-    await vi.advanceTimersByTimeAsync(9_000);
+  });
+
+  it("is over when the program did nothing more for half a minute, because the program never says so", async () => {
+    fakeTimers();
+    const { connection, waits, update, ends } = await left();
+    await ends("c_1");
+    await vi.advanceTimersByTimeAsync(29_000);
+    await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\nDone." }, messageId: "step-5" });
+    await vi.advanceTimersByTimeAsync(29_000);
     expect(await connection.rest("s1")).toBe("busy");
     await vi.advanceTimersByTimeAsync(2_000);
     expect(waits.at(-1)).toEqual([]);
     expect(await connection.rest("s1")).toBe("rested");
   });
 
-  it("stay a turn of its own for Claude Code until Claude Code says what the turn cost", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  it("goes on while a tool of that turn reports", async () => {
+    fakeTimers();
+    const { connection, update, ends } = await left();
+    await ends("c_1");
+    await update({ sessionUpdate: "tool_call", toolCallId: "t_2", kind: "read", status: "in_progress", title: "Read a file" });
+    await vi.advanceTimersByTimeAsync(29_000);
+    await update({ sessionUpdate: "tool_call_update", toolCallId: "t_2", status: "completed" });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(await connection.rest("s1")).toBe("busy");
+  });
+
+  it("does not begin when the person's stop ended the command", async () => {
+    fakeTimers();
+    const { connection, waits, starts, ends, answer, open, ask } = program("gemini");
+    await open();
+    const turn = ask();
+    await starts("c_1");
+    connection.cancel("s1");
+    await ends("c_1", "failed");
+    await answer("cancelled");
+    await turn;
+    expect(waits.flat()).toEqual([]);
+    expect(await connection.rest("s1")).toBe("rested");
+  });
+
+  it("stays a turn of its own for Claude Code until Claude Code says what the turn cost", async () => {
+    fakeTimers();
     const { connection, waits, update, open } = program("claude-code");
     await open();
     await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The build ended." } });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(waits.at(-1)).toEqual([{ kind: "own-turn", id: "own-turn", until: null }]);
+    expect(waits.at(-1)).toEqual(OWN_TURN);
     expect(await connection.rest("s1")).toBe("busy");
   });
 });
