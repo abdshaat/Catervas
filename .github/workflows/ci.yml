@@ -245,6 +245,10 @@ jobs:
           if grep -q 'pnpm\|install' second.log; then exit 1; fi
       - name: Catervas installs Claude Code and Codex
         run: su - sam -c 'cd Catervas && export PATH="$HOME/.local/share/catervas/node/bin:$PATH" && node scripts/check-installs.mjs'
+      # A change of connectors or of a model key reaches a running agent by a close and a pick-up of its conversation.
+      # The stand-in program of the tests cannot show that an update of a real program changed this.
+      - name: The installed programs take a change at the pick-up of a conversation
+        run: su - sam -c 'cd Catervas && export PATH="$HOME/.local/share/catervas/node/bin:$PATH" && node scripts/check-live-config.mjs'
   # The branch rules in .github/rulesets/ require a check named "test", so this job keeps that name and passes only
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
