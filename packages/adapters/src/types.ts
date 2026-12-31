@@ -1,4 +1,4 @@
-import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, LiveConfig, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary } from "./context.js";
 
 /**
@@ -280,6 +280,13 @@ export interface HarnessConnection {
    * up again as after a restart. "busy" means something still goes on in it, and nothing was closed.
    */
   rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
+  /**
+   * Replace what conversations are given when they open, while the program runs. The answer names the conversations
+   * that are open with other values. Each of them takes the new ones when it was closed and is picked up again.
+   */
+  configure(config: LiveConfig): string[];
+  /** The open conversations that hold an older configuration than the one given last. */
+  staleSessions(): string[];
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
   /** The ways the harness offers to sign in to the account behind it. */

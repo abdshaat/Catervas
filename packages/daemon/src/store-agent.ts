@@ -807,6 +807,13 @@ export class AgentData {
   }
 
   /** Mark a conversation as belonging to the agent's current run, once it has been picked up again. */
+  /** Give a thread another conversation of the agent's program. Only for a thread in which nobody wrote yet. */
+  setSessionHarnessId(agentId: string, id: string, harnessSessionId: string): void {
+    this.db
+      .prepare(`UPDATE sessions SET harness_session_id = ? WHERE agent_id = ? AND id = ?`)
+      .run(harnessSessionId, agentId, id);
+  }
+
   setSessionEpoch(agentId: string, id: string, epoch: number): void {
     this.db
       .prepare(`UPDATE sessions SET epoch = ? WHERE agent_id = ? AND id = ?`)
@@ -1370,6 +1377,17 @@ export class AgentData {
   lastCommands(agentId: string): SlashCommand[] {
     const event = this.recentEventsOfType(agentId, "commands.update", 1)[0]?.event;
     return event?.type === "commands.update" ? event.commands : [];
+  }
+
+  /** Whether anything was sent in a conversation as a message, a command to the agent's program included. */
+  hasAnyUserMessage(agentId: string, sessionId: string): boolean {
+    const found = this.db
+      .prepare(
+        `SELECT 1 FROM events INDEXED BY events_session_type
+          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user' LIMIT 1`,
+      )
+      .get(agentId, sessionId);
+    return found !== undefined;
   }
 
   /** Who owns an agent, or `undefined` when there is none by that id. */

@@ -1262,6 +1262,14 @@ async function runPrompt(sessionId, text) {
     case "connectors":
       say(sessionId, JSON.stringify(connectors.get(sessionId) ?? []));
       return "end_turn";
+    case "pid":
+      // The number of this process, which stays the same for as long as the program is not started again.
+      say(sessionId, String(process.pid));
+      return "end_turn";
+    case "open-conversations":
+      // How many conversations the program holds open now, this one included.
+      say(sessionId, String(openSessions.size));
+      return "end_turn";
     case "system-prompt": {
       // What this conversation was given to add to the harness's own system prompt.
       const given = systemPrompts.get(sessionId);
@@ -1560,6 +1568,9 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "storage_unavailable" } } });
         return;
       }
+      // A file named "slow-open" makes it a program that takes that many milliseconds to open a conversation.
+      const slowOpen = path.join(fakeHome, "slow-open");
+      if (fs.existsSync(slowOpen)) await sleep(Number.parseInt(fs.readFileSync(slowOpen, "utf8"), 10) || 0);
       const sessionId = `fake-session-${Date.now().toString(36)}-${process.pid}-${nextSession++}`;
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
@@ -1580,9 +1591,16 @@ async function handle(message) {
         send({ id, error: { code: -32002, message: "There is no such conversation to pick up." } });
         return;
       }
-      connectors.set(sessionId, params.mcpServers ?? []);
-      systemPrompts.set(sessionId, params.systemPrompt);
-      sessionMetas.set(sessionId, params._meta);
+      // A file named "keeps-servers-while-open" makes it a program that gives a conversation its connectors only when
+      // the conversation opens: a load of one that is open changes none of them (Codex, measured on 30 December 2026).
+      if (!(openSessions.has(sessionId) && fs.existsSync(path.join(fakeHome, "keeps-servers-while-open")))) {
+        connectors.set(sessionId, params.mcpServers ?? []);
+        systemPrompts.set(sessionId, params.systemPrompt);
+        sessionMetas.set(sessionId, params._meta);
+      }
+      // A file named "resets-on-load" makes it a program that picks a conversation up on its own model, effort and mode,
+      // whatever the conversation had before (Codex, and Claude Code for the effort).
+      if (fs.existsSync(path.join(fakeHome, "resets-on-load"))) for (const kept of [models, efforts, modes]) kept.delete(sessionId);
       openOnGivenModel(sessionId, params);
       openSessions.add(sessionId);
       listCommands(sessionId);

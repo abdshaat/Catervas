@@ -7,6 +7,7 @@ import {
   writeLine,
   type AutomaticMessage, type AgentEvent,
   type HarnessOption,
+  type LiveConfig,
   type McpServerSpec,
   type SignInMethod,
   type SlashCommand,
@@ -192,8 +193,10 @@ export class AcpConnection implements HarnessConnection {
   /** How each conversation was opened or picked up, to pick it up again after the harness forgot it. */
   private readonly opened = new Map<
     string,
-    { cwd: string; settings: Record<string, string>; conversation?: string }
+    { cwd: string; settings: Record<string, string>; conversation?: string; /** The configuration it was given. */ hash: string }
   >();
+  /** The mark of the configuration that conversations are given now. See `configure`. */
+  private configHash = "";
   /** The options each conversation was last known to have. */
   private readonly known = new Map<string, HarnessOption[]>();
   private methods: SignInMethod[] = [];
@@ -229,15 +232,15 @@ export class AcpConnection implements HarnessConnection {
     private readonly emit: EmitFn,
     private readonly harnessId: string,
     /** Catervas's own tools for the agent, handed to the harness when a conversation opens. */
-    private readonly mcpServers: McpServerSpec[] = [],
+    private mcpServers: McpServerSpec[] = [],
     /** The note that tells the harness it runs under Catervas, added to its own system prompt. */
-    private readonly systemPrompt?: string,
+    private systemPrompt?: string,
     /** The folder where the harness keeps its records of conversations, to learn when what they wait on has ended. */
     recordsDir: string | null = null,
     /** Settings of the program itself, which its helper joins to those in its settings files. */
-    private readonly programSettings?: Record<string, unknown>,
+    private programSettings?: Record<string, unknown>,
     /** Connections of the person's own account with the program's maker, which only the program itself can make. */
-    private readonly programServers: Record<string, unknown> = {},
+    private programServers: Record<string, unknown> = {},
     /** Where connectors that are programs on the computer are served from, for a harness that takes them over HTTP. */
     private readonly connectors: ConnectorServing | null = null,
     /** For how long the first conversation after a start stays the only one, in milliseconds. Asked when it opens. */
@@ -406,18 +409,23 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
     conversation?: string,
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
-    const result = await this.inTurn(() => this.request("session/new", {
-      cwd,
-      mcpServers: this.usableServers(conversation),
-      ...this.systemPromptParams(),
-      ...this.claudeCodeParams(settings),
-    }));
+    // The configuration can change while the opening waits for its turn. The mark is that of the values that were sent.
+    let hash = this.configHash;
+    const result = await this.inTurn(() => {
+      hash = this.configHash;
+      return this.request("session/new", {
+        cwd,
+        mcpServers: this.usableServers(conversation),
+        ...this.systemPromptParams(),
+        ...this.claudeCodeParams(settings),
+      });
+    });
     if (!result || typeof result.sessionId !== "string") {
       throw new Error("The harness did not return a session id.");
     }
     const sessionId: string = result.sessionId;
     this.withoutTasks.add(sessionId);
-    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
+    this.opened.set(sessionId, { cwd, settings, hash, ...(conversation !== undefined && { conversation }) });
     const options = await this.applySettings(sessionId, result.configOptions, settings);
     this.dropUnofferedModel(sessionId, options);
     return { sessionId, options: this.remember(sessionId, options) };
@@ -472,8 +480,10 @@ export class AcpConnection implements HarnessConnection {
   private async load(sessionId: string, cwd: string, settings: Record<string, string>, conversation: string | undefined, titled: boolean): Promise<{ sessionId: string; options: HarnessOption[]; ownTitle?: true }> {
     this.replaying.add(sessionId);
     let result: any;
+    let hash = this.configHash;
     try {
       result = await this.inTurn(async () => {
+        hash = this.configHash;
         const params = {
           sessionId,
           cwd,
@@ -495,7 +505,7 @@ export class AcpConnection implements HarnessConnection {
       this.replaying.delete(sessionId);
       this.playedTitle.delete(sessionId);
     }
-    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
+    this.opened.set(sessionId, { cwd, settings, hash, ...(conversation !== undefined && { conversation }) });
     return {
       sessionId,
       options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings)),
@@ -783,7 +793,10 @@ export class AcpConnection implements HarnessConnection {
       this.refusing.delete(sessionId);
       this.ownTurns.delete(sessionId);
       this.lastAsked.delete(sessionId);
-      if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
+      // A thread has two conversations open for a moment when a change gave it a new one. Its connector programs
+      // serve the new one, so they stop only with the last.
+      const shared = [...this.opened.values()].some((other) => other.conversation === opened?.conversation);
+      if (opened?.conversation !== undefined && !shared) this.connectors?.endConversation(opened.conversation);
     });
     this.goingToClose.set(sessionId, closing);
     try {
@@ -792,6 +805,27 @@ export class AcpConnection implements HarnessConnection {
       this.goingToClose.delete(sessionId);
     }
     return "rested";
+  }
+
+  /**
+   * The values that conversations are given when they open changed while the program runs, such as the agent's
+   * connectors (owner, 30 December 2026: such a change must not start the agent's program again). A conversation that
+   * opens or is picked up from now on gets them. One that is open keeps what it was given: Codex gives a conversation
+   * its connectors only when the conversation opens, and Antigravity CLI ends a turn that runs when its conversation is
+   * loaded again (both measured on 30 December 2026). So nothing is done to an open conversation here. It is named in
+   * the answer, and Catervas lets it rest when nothing goes on in it.
+   */
+  configure(config: LiveConfig): string[] {
+    this.mcpServers = config.mcpServers;
+    this.systemPrompt = config.systemPrompt;
+    this.programSettings = config.programSettings;
+    this.programServers = config.programServers ?? {};
+    this.configHash = config.hash;
+    return this.staleSessions();
+  }
+
+  staleSessions(): string[] {
+    return [...this.opened].filter(([, opened]) => opened.hash !== this.configHash).map(([sessionId]) => sessionId);
   }
 
   /** The conversations that the program closes now. A slow one must not end after it was opened again. */
