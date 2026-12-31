@@ -1266,6 +1266,10 @@ async function runPrompt(sessionId, text) {
       // The number of this process, which stays the same for as long as the program is not started again.
       say(sessionId, String(process.pid));
       return "end_turn";
+    case "open-conversations":
+      // How many conversations the program holds open now, this one included.
+      say(sessionId, String(openSessions.size));
+      return "end_turn";
     case "system-prompt": {
       // What this conversation was given to add to the harness's own system prompt.
       const given = systemPrompts.get(sessionId);

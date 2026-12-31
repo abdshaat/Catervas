@@ -66,7 +66,10 @@ type Inside = {
   live: Map<string, { client: Runner; sessions: Map<string, string> }>;
   applyLive(id: string, what: string[]): Promise<void>;
   restartToConnect(id: string, what: string[]): Promise<void>;
-  restartForAccount(id: string, what: string): void;
+  restartForAccount(id: string, what: string, why?: "new-plan"): void;
+  accountRestarts: Map<string, unknown>;
+  claudeSource(agentId: string): { id: string } | undefined;
+  modelInUse: Map<string, { sourceId: string }>;
   deleteSession(agentId: string, sessionId: string): Promise<void>;
 };
 const inside = () => client.daemon.manager as unknown as Inside;
@@ -77,6 +80,20 @@ const openFor = (agentId: string, sessionId: string) => [...inside().live.get(ag
 /** How many times this agent was started. */
 const starts = (agentId: string) => inside().store.getAgent(agentId)!.epoch;
 const owedKey = (agentId: string) => `account-restart/${agentId}`;
+
+/** A runner that is slow to answer, as on a busy computer: each change waits until the test lets it go. */
+function slowRunner(agentId: string): { asked: () => number; go: () => void } {
+  const runner = inside().live.get(agentId)!.client;
+  const request = runner.request.bind(runner);
+  const held: (() => void)[] = [];
+  let asked = 0;
+  runner.request = (method, ...rest) => {
+    if (method !== "connection.configure") return request(method, ...rest);
+    asked += 1;
+    return new Promise<void>((resolve) => held.push(resolve)).then(() => request(method, ...rest));
+  };
+  return { asked: () => asked, go: () => held.shift()?.() };
+}
 
 /** What Catervas does by itself after such a change. */
 const apply = (agentId: string) => inside().applyLive(agentId, ["its own tools"]);
@@ -212,12 +229,17 @@ describe("a change of an agent's connectors while the agent runs", () => {
     await client.ask(agent.id, thread.id, "write .fake/slow-open 800");
     await makesAgents(agent.id, false);
 
+    const open = async () => Number(await client.ask(agent.id, thread.id, "open-conversations"));
+    const before = await open();
+
     const sent = client.prompt(agent.id, empty.id, "hello").catch((error: Error) => error);
     await sleep(300);
     await inside().deleteSession(agent.id, empty.id);
 
     expect(await sent).toBeInstanceOf(Error);
     expect(openFor(agent.id, empty.id)).toEqual([]);
+    // The program closed both: the one that the thread had, and the one that it was to get.
+    await vi.waitFor(async () => expect(await open()).toBe(before - 1), { timeout: 10_000, interval: 200 });
   });
 
   it("ends on the newest change when a second one follows the first", async () => {
@@ -286,7 +308,7 @@ describe("a change for an agent that cannot take it as it runs", () => {
   it("still restarts an agent that waits for a restart, when a change comes that needs none", async () => {
     const { agent, thread } = await make();
     const started = starts(agent.id);
-    await client.prompt(agent.id, thread.id, "stream 40 30");
+    await client.prompt(agent.id, thread.id, "stream 150 30");
     await client.waitForEvents(agent.id, (all) => reply(all.filter((stored) => stored.sessionId === thread.id)).includes("chunk 2 "));
     // A change that the program reads only when it starts, such as a new sign-in. It waits for the end of the turn.
     await inside().restartToConnect(agent.id, ["a new sign-in"]);
@@ -294,34 +316,91 @@ describe("a change for an agent that cannot take it as it runs", () => {
     await makesAgents(agent.id, false);
 
     expect(starts(agent.id)).toBe(started);
-    await vi.waitFor(() => expect(starts(agent.id)).toBe(started + 1), { timeout: 15_000, interval: 50 });
+    await vi.waitFor(() => expect(starts(agent.id)).toBe(started + 1), { timeout: 20_000, interval: 50 });
     await client.waitForAgent(agent.id, (view) => view.state === "running");
-    expect(reply(await inThread(agent.id, thread.id))).toContain("chunk 40 ");
-  });
+    expect(reply(await inThread(agent.id, thread.id))).toContain("chunk 150 ");
+  }, 40_000);
+
+  it("still restarts an agent for a restart that came while the runner took a change", async () => {
+    const { agent, thread } = await make();
+    const started = starts(agent.id);
+    await client.prompt(agent.id, thread.id, "stream 150 30");
+    await client.waitForEvents(agent.id, (all) => reply(all.filter((stored) => stored.sessionId === thread.id)).includes("chunk 2 "));
+    const runner = slowRunner(agent.id);
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+    const change = apply(agent.id);
+    await vi.waitFor(() => expect(runner.asked()).toBe(1), { timeout: 10_000, interval: 20 });
+
+    await inside().restartToConnect(agent.id, ["a new sign-in"]);
+    runner.go();
+    await change;
+
+    expect(inside().store.hostSetting(owedKey(agent.id))).toBe(JSON.stringify({ restart: ["a new sign-in"] }));
+    await vi.waitFor(() => expect(starts(agent.id)).toBe(started + 1), { timeout: 20_000, interval: 50 });
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
+    expect(reply(await inThread(agent.id, thread.id))).toContain("chunk 150 ");
+  }, 40_000);
 });
 
 describe("what Catervas writes down about a change", () => {
   it("stays until the runner has the change", async () => {
     const { agent, thread } = await make();
     const program = await pid(agent.id, thread.id);
-    const runner = inside().live.get(agent.id)!.client;
-    const request = runner.request.bind(runner);
-    let go = (): void => undefined;
-    const held = new Promise<void>((resolve) => (go = resolve));
-    let asked = 0;
-    // The runner is slow to answer, as on a busy computer.
-    runner.request = (method, ...rest) => (method === "connection.configure" ? ((asked += 1), held.then(() => request(method, ...rest))) : request(method, ...rest));
+    const runner = slowRunner(agent.id);
     await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
 
     inside().restartForAccount(agent.id, "its own tools");
 
-    await vi.waitFor(() => expect(asked).toBe(1), { timeout: 10_000, interval: 50 });
+    await vi.waitFor(() => expect(runner.asked()).toBe(1), { timeout: 10_000, interval: 50 });
     // Catervas can stop at this moment. Its next start reads the note and gives the change again.
     expect(inside().store.hostSetting(owedKey(agent.id))).toBe(JSON.stringify(["its own tools"]));
-    go();
+    runner.go();
     await vi.waitFor(() => expect(inside().store.hostSetting(owedKey(agent.id))).toBeFalsy(), { timeout: 10_000, interval: 50 });
     expect(await names(agent.id, thread.id)).not.toContain(AGENTS);
     expect(await pid(agent.id, thread.id)).toBe(program);
+  });
+
+  it("stays for a second change that waits behind the first one", async () => {
+    const { agent, thread } = await make();
+    const runner = slowRunner(agent.id);
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+    const first = apply(agent.id);
+    await vi.waitFor(() => expect(runner.asked()).toBe(1), { timeout: 10_000, interval: 20 });
+
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: true });
+    inside().restartForAccount(agent.id, "its own tools");
+    await vi.waitFor(() => expect(inside().accountRestarts.has(agent.id)).toBe(false), { timeout: 10_000, interval: 50 });
+    runner.go();
+    await first;
+    await vi.waitFor(() => expect(runner.asked()).toBe(2), { timeout: 10_000, interval: 20 });
+
+    // The runner has the first change only. Catervas can stop now, and its next start must still give the second.
+    expect(inside().store.hostSetting(owedKey(agent.id))).toBe(JSON.stringify(["its own tools"]));
+    runner.go();
+    await vi.waitFor(() => expect(inside().store.hostSetting(owedKey(agent.id))).toBeFalsy(), { timeout: 10_000, interval: 50 });
+    expect(await names(agent.id, thread.id)).toContain(AGENTS);
+  });
+
+  it("still gives a change when a new sign-in follows it that needs no start of the agent", async () => {
+    const { agent, thread } = await make();
+    const program = await pid(agent.id, thread.id);
+    const manager = inside();
+    const { claudeSource } = manager;
+    try {
+      // The agent thinks with the plan of the new sign-in already.
+      manager.claudeSource = () => ({ id: "plan" });
+      manager.modelInUse.set(agent.id, { ...manager.modelInUse.get(agent.id), sourceId: "plan" });
+      await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+
+      manager.restartForAccount(agent.id, "its own tools");
+      manager.restartForAccount(agent.id, "the connectors of the person's Claude account", "new-plan");
+
+      await vi.waitFor(() => expect(manager.store.hostSetting(owedKey(agent.id))).toBeFalsy(), { timeout: 10_000, interval: 50 });
+      expect(await names(agent.id, thread.id)).not.toContain(AGENTS);
+      expect(await pid(agent.id, thread.id)).toBe(program);
+    } finally {
+      manager.claudeSource = claudeSource;
+    }
   });
 
   it("is forgotten with the agent", async () => {
