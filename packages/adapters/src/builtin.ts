@@ -142,6 +142,10 @@ const MANIFESTS: HarnessManifestInput[] = [
       anthropic: { env: "ANTHROPIC_API_KEY", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "x-api-key", keyStart: "sk-ant-api03-" } },
       claude: { env: "CLAUDE_CODE_OAUTH_TOKEN", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "bearer", keyStart: "sk-ant-oat01-" } },
     },
+    // Claude Code reads both variables from `settings.env` of each conversation that opens (bridge 0.116.0, measured on
+    // 31 December 2026 with a program that was started with neither). A conversation without them uses the agent's
+    // own sign-in to Claude.
+    keysAtOpening: true,
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.
     // Its modes, as claude-agent-acp 0.116.0 reports them: Manual ("default"),
     // Accept edits, Plan, Auto (Claude decides what to ask) and Bypass permissions,
