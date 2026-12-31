@@ -223,6 +223,24 @@ describe("a move to the next key of the same kind at a usage limit", () => {
     expect(await pid()).toBe(program);
   }, 60_000);
 
+  it("lays a refusal after the way back on the main key, not on the key that was refused a moment before", async () => {
+    const { agent, thread } = await withTwoKeys("Back refused", ["BRF1", "BRF2"]);
+    limited.add("BRF1");
+    await refusedThenAnswered(agent.id, thread.id);
+    // The maker refused a call of the next key, and the program went on by itself.
+    client.daemon.manager.modelCallRefused(agent.id, (await sourceOf(agent.id, "Fallback key")).id);
+    const main = await sourceOf(agent.id, "Main key");
+    await client.call("PATCH", `/api/agents/${agent.id}/model-center/sources/${main.id}`, { tryAgain: true });
+    const before = (await client.events(agent.id)).length;
+    // The agent goes back to the main key before this message. Its refusal belongs to the main key, and the message
+    // goes again one time, to the next key.
+    await client.prompt(agent.id, thread.id, "refused 429 Rate limit reached for requests. Try again in 60 minutes.");
+    await expect
+      .poll(async () => [(await sourceOf(agent.id, "Main key")).limitedUntil, (await sourceOf(agent.id, "Fallback key")).limitedUntil].every((until) => until !== null), { timeout: 40_000 })
+      .toBe(true);
+    expect(words(await inThread(agent.id, thread.id, before), "user")).toHaveLength(2);
+  }, 60_000);
+
   it("holds when Catervas itself starts again while the agent runs on", async () => {
     const { agent, thread, pid } = await withTwoKeys("Again", ["AGN1", "AGN2"]);
     const program = await pid();
