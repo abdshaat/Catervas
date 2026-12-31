@@ -618,7 +618,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The connectors and skills of the person's own ChatGPT account that each agent may use. See ChatGptConnectors. */
   readonly chatgptConnectors: ChatGptConnectors;
   /** Agents about to start again for a change of those connectors, so that several switches give one restart. */
-  private readonly accountRestarts = new Map<string, { timer: ReturnType<typeof setTimeout>; what: string[]; restart: boolean }>();
+  private readonly accountRestarts = new Map<string, { timer: ReturnType<typeof setTimeout>; what: string[]; needsStart: boolean; newPlan: boolean; live: boolean }>();
   readonly limitResumes: LimitResumes;
   /** What people wrote while an agent worked, which goes when it is free. */
   private readonly waitingMessages: WaitingMessages;
@@ -2579,33 +2579,41 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * Give a running agent a change of what it gets from the person's own account, a moment later, once for several
    * changes. Most changes reach the agent as it runs (`applyLive`). With `why`, the agent's program reads the change
-   * only when it starts: a new sign-in, or what an older Catervas told the agent at its start. Then the agent starts
-   * again, and a change that comes after it in the same moment does not take that restart away.
+   * only when it starts: what an older Catervas told the agent at its start ("needs-start"), or a new sign-in
+   * ("new-plan"), which needs a start only while the agent does not think with that plan yet. Each change that came in
+   * the same moment keeps what it needs: a restart that is owed stays owed, and so does a change without one.
    */
   private restartForAccount(agentId: string, what: string | string[], why?: "new-plan" | "needs-start"): void {
     const before = this.accountRestarts.get(agentId);
-    // A restart that already waits takes the new plan too.
-    if (why === "new-plan" && before?.restart) return;
     clearTimeout(before?.timer);
-    const restart = why !== undefined || before?.restart === true;
-    const all = [...new Set([...(before?.what ?? []), ...[what].flat()])];
+    const waiting = {
+      what: [...new Set([...(before?.what ?? []), ...[what].flat()])],
+      needsStart: before?.needsStart === true || why === "needs-start",
+      newPlan: before?.newPlan === true || why === "new-plan",
+      live: before?.live === true || why === undefined,
+    };
     // Written down until the agent has it: Catervas can stop before that, and the agent would go on with what is
     // switched off. As an object, the change needs a restart. As a list, Catervas still has to look at it.
-    this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(restart ? { restart: all } : all));
+    this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(waiting.needsStart || waiting.newPlan ? { restart: waiting.what } : waiting.what));
     const timer = setTimeout(() => {
       this.accountRestarts.delete(agentId);
       // The note stays for the next start of Catervas.
       if (this.detaching) return;
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
-      if (why === "new-plan" && before?.restart !== true && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) {
-        if (!this.restartWhenIdle.has(agentId)) this.store.setHostSetting(accountRestartKey(agentId), "");
-        return;
-      }
-      void (restart ? this.restartToConnect(agentId, all) : this.applyLive(agentId, all)).catch(() => undefined);
+      const thinksWithPlan = plan !== undefined && this.modelInUse.get(agentId)?.sourceId === plan.id;
+      if (waiting.needsStart || (waiting.newPlan && !thinksWithPlan)) void this.restartToConnect(agentId, waiting.what).catch(() => undefined);
+      else if (waiting.live) void this.applyLive(agentId, waiting.what).catch(() => undefined);
+      else this.changeGiven(agentId);
     }, ACCOUNT_RESTART_WAIT_MS);
     timer.unref?.();
-    this.accountRestarts.set(agentId, { timer, what: all, restart });
+    this.accountRestarts.set(agentId, { timer, ...waiting });
+  }
+
+  /** The agent has the change that Catervas wrote down for it. The note stays while another change or a restart waits. */
+  private changeGiven(agentId: string): void {
+    if (this.accountRestarts.has(agentId) || this.restartWhenIdle.has(agentId) || this.connectionRestarts.has(agentId)) return;
+    if (this.store.hostSetting(accountRestartKey(agentId))) this.store.setHostSetting(accountRestartKey(agentId), "");
   }
 
   /** The change that Catervas wrote down for an agent and has not given it yet. See `restartForAccount`. */
@@ -5342,14 +5350,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private applyLive(id: string, what: string[]): Promise<void> {
     const before = this.liveChanges.get(id);
-    const work: Promise<void> = (before ?? Promise.resolve()).catch(() => undefined).then(() => this.applyLiveNow(id, what)).finally(() => {
+    // A change that waits behind this one is still owed when this one is given.
+    const work: Promise<void> = (before ?? Promise.resolve()).catch(() => undefined).then(() => this.applyLiveNow(id, what, () => this.liveChanges.get(id) === work)).finally(() => {
       if (this.liveChanges.get(id) === work) this.liveChanges.delete(id);
     });
     this.liveChanges.set(id, work);
     return work;
   }
 
-  private async applyLiveNow(id: string, what: string[]): Promise<void> {
+  private async applyLiveNow(id: string, what: string[], last: () => boolean): Promise<void> {
     // Catervas stops. What it wrote down of the change stays, and its next start gives the change.
     if (this.detaching) return;
     // A restart that waits for the end of the agent's work, or goes on now, has the change too. It stays owed.
@@ -5365,7 +5374,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A runner from before this request answers it with nothing.
     if (!Array.isArray(answer?.stale)) return this.restartToConnect(id, what);
     live.stale = new Set(answer.stale.filter((each): each is string => typeof each === "string"));
-    this.restartDone(id);
+    // A restart that was asked for meanwhile is not touched: it waits for the end of the agent's work.
+    if (last()) this.changeGiven(id);
     this.changed(id);
     this.restStale(id);
   }
@@ -6094,8 +6104,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.liveState(spec.id).stale = new Set(Array.isArray(status.stale) ? status.stale : []);
           this.setState(spec.id, "running");
           this.restStale(spec.id);
-          // Read before anything below writes a note of its own.
+          // Read before anything below writes a note of its own, or lets a restart wait in the same place.
           const owed = this.owedChange(spec.id);
+          // A connection that the person changed before the agent was reached.
+          const changed = late ? this.restartWhenIdle.get(spec.id) : undefined;
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
           // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
@@ -6111,9 +6123,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // given yet is given now. Together with a restart from above, it is one restart.
           if (owed?.restart && !this.accountRestarts.has(spec.id)) void this.restartToConnect(spec.id, owed.what).catch(() => undefined);
           else if (owed) this.restartForAccount(spec.id, owed.what, owed.restart ? "needs-start" : undefined);
-          // A connection that the person changed before it was reached.
-          const changed = late ? this.restartWhenIdle.get(spec.id) : undefined;
-          if (changed) this.applyLate(spec.id, changed);
+          // The restart that is owed has it too.
+          if (changed && !owed?.restart) this.applyLate(spec.id, changed);
           return;
         } catch {
           // Catervas stops. The runner stays for the next start.
