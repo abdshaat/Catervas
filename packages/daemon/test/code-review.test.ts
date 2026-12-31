@@ -6,7 +6,12 @@ import { Client, tempHome } from "./helpers.js";
 
 const github = new FakeGitHub();
 const home = tempHome();
-const requests = github.repositoryCalls;
+
+// Thread tracking still reads all pull requests. Only the retired reviewer selects a base branch.
+const reviewRequests = () => github.repositoryCalls.filter(request =>
+  !request.startsWith("GET ") || request.includes("/actions/workflows/") ||
+  (request.includes("/pulls?") && request.includes("base=")));
+
 const repository = "catervas-agent/docs";
 const second = "catervas-agent/billing";
 let client: Client;
@@ -53,7 +58,7 @@ beforeAll(async () => {
   ]);
   store().setHostSetting(key, saved);
   await client.daemon.close();
-  requests.length = 0;
+  github.repositoryCalls.length = 0;
   client = await open();
 });
 
@@ -66,13 +71,16 @@ afterAll(async () => {
 it("keeps the connected repositories but leaves both kinds of saved review rule idle after an update", async () => {
   const repos = await client.call("GET", workspace + "/repositories");
   expect(repos).toMatchObject({ connected: [repository, second] });
-  expect(requests).toContain("GET /repos/" + repository);
-  expect(requests.filter(request => request.includes("/pulls?") || request.includes("/actions/workflows/"))).toEqual([]);
+  await vi.waitFor(() => {
+    for (const repo of [repository, second]) {
+      expect(github.repositoryCalls).toContainEqual(expect.stringContaining("/repos/" + repo + "/pulls?state=all"));
+    }
+  }, { timeout: 5000 });
+  expect(reviewRequests()).toEqual([]);
   expect(store().hostSetting(key)).toBe(saved);
 });
 
 it("tells old dashboards that the reviewer retired without a retry, a workflow proposal or a deletion", async () => {
-  const start = requests.length;
   for (const [method, body] of [
     ["GET", undefined],
     ["POST", { ...input, branch: "release", mode: "local" }],
@@ -82,6 +90,6 @@ it("tells old dashboards that the reviewer retired without a retry, a workflow p
   ] as const) {
     await expect(client.call(method, route, body)).rejects.toMatchObject({ status: 410, message: expect.stringMatching(/Catervas Code review/) });
   }
-  expect(requests.slice(start)).toEqual([]);
+  expect(reviewRequests()).toEqual([]);
   expect(store().hostSetting(key)).toBe(saved);
 });

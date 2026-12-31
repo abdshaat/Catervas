@@ -1,5 +1,4 @@
-import { askReviewer, runReview, type ReviewProfile, type ReviewApi } from "./review-engine.js";
-import { CatervasError } from "./errors.js";
+import { askReviewer, runReview, type ReviewProfile } from "./review-engine.js";
 import { reviewContext } from "./review-context.js";
 
 /** The workflow runs the same reviewer on the default branch, even when Catervas is offline.
@@ -60,34 +59,4 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     '          printf "%s\\n" "$CATERVAS_PROGRAM" | node --input-type=commonjs',
     "",
   ].join("\n");
-}
-
-export function workflowPath(id: string) {
-  return ".github/workflows/catervas-" + id + ".yml";
-}
-
-/** Only propose a change through a pull request. A repository owner controls activation and removal. */
-export async function proposeWorkflow(api: ReviewApi, id: string, profile: ReviewProfile, remove: boolean) {
-  const repo = await api("");
-  const base = repo.default_branch;
-  const branch = "catervas/" + (remove ? "remove-" : "") + id;
-  const head = await api("/commits/" + encodeURIComponent(base));
-  const path = "/contents/" + workflowPath(id);
-  const message = (remove ? "Remove" : "Enable") + " Catervas code review for " + profile.branch;
-  const body = remove ? { sha: (await api(path + "?ref=" + head.sha)).sha }
-    : { content: Buffer.from(reviewWorkflow(profile)).toString("base64") };
-  await api("/git/refs", "POST", { ref: "refs/heads/" + branch, sha: head.sha });
-  try {
-    await api(path, remove ? "DELETE" : "PUT", { ...body, message, branch });
-    const pr = await api("/pulls", "POST", {
-      title: message, base, head: branch,
-      body: remove ? "Merge this pull request to stop automatic reviews." :
-        "This workflow reads pull request changes as data. It never runs proposed code.\n\n" +
-        "It uses the " + profile.provider + " model " + profile.model + ". Add the Actions secret CATERVAS_" +
-        profile.provider.toUpperCase() + "_KEY before the merge. Each review can cost money, including reviews of forks.",
-    });
-    return { number: pr.number as number, url: pr.html_url as string };
-  } catch {
-    throw new CatervasError(409, "GitHub could not finish the proposal. Check the workflow permissions and branch " + branch + ".");
-  }
 }
