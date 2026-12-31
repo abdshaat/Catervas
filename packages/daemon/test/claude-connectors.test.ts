@@ -446,6 +446,9 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
     expect(center.agent.sourceId).toBe(center.sources.find((each) => each.signIn)!.id);
     expect(await client.ask(agent.id, thread.id, "pid")).toBe(program);
+    // The next tests switch this connector on for other agents of the workspace.
+    await allow(agent.id, "Gmail", false);
+    await settled(agent);
   });
 
   it("refuses to switch on a connector that the account does not have, or that is not connected there", async () => {
