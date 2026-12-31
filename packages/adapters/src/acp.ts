@@ -628,11 +628,12 @@ export class AcpConnection implements HarnessConnection {
       const option = this.known.get(sessionId)?.find(each => each.id === configId);
       if (!option?.choices.some(choice => choice.value === value)) throw new Error("Choose an available Gemini option.");
     }
-    const opened = this.opened.get(sessionId);
     // The program checks the model before a message, so it can be the first to say that it forgot the conversation.
     const changed = await this.orPickUp(sessionId, "", () => this.request("session/set_config_option", {
       sessionId, configId, value: this.modelValue(sessionId, configId, value),
     }));
+    // Read after the request: a pick-up on the way made a new record of the opening, and the choice belongs in that one.
+    const opened = this.opened.get(sessionId);
     const wanted = configId === "model" ? value : opened?.settings.model ?? "default";
     const options = this.withOpeningChoice(sessionId, this.options(changed?.configOptions), wanted);
     if (this.harnessId === "gemini") {
