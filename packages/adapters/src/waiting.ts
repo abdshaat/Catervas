@@ -29,6 +29,8 @@ interface SessionWaits {
   /** A turn the harness started by itself, outside any message from Catervas, is under way. */
   ownTurn: boolean;
   timer: NodeJS.Timeout | null;
+  /** Ends a turn of its own of a program that never says when such a turn is over. */
+  quiet: NodeJS.Timeout | null;
   /**
    * Commands that possibly still run although the conversation does not wait on them, and since when: one that a
    * subagent started, or one from before the person stopped the reply. They end when the conversation is closed.
@@ -37,7 +39,7 @@ interface SessionWaits {
 }
 
 /** After this long, a command whose end was never told does not keep its conversation open any more. */
-const LEFT_MS = 6 * 60 * 60_000;
+export const LEFT_MS = 6 * 60 * 60_000;
 
 export class WaitingTracker {
   private readonly sessions = new Map<string, SessionWaits>();
@@ -113,6 +115,11 @@ export class WaitingTracker {
     this.get(sessionId).left.set(id, this.now());
   }
 
+  /** Whether the program is in a turn that it started by itself. */
+  inOwnTurn(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.ownTurn === true;
+  }
+
   /** Whether anything that the conversation started possibly still runs, so that closing it would end that. */
   running(sessionId: string): boolean {
     if (this.list(sessionId).length > 0) return true;
@@ -136,10 +143,18 @@ export class WaitingTracker {
    * The harness said or did something in a conversation where no message from
    * Catervas is being answered: it has started a turn of its own, as it does
    * when something it waited on ends. A wake-up whose time has come is used up by it.
+   *
+   * Claude Code says what such a turn cost when it is over. Antigravity CLI says nothing, so with `endsAfter` the
+   * turn counts as over when the program did nothing more for that many milliseconds.
    */
-  activity(sessionId: string, prompted: boolean): void {
+  activity(sessionId: string, prompted: boolean, endsAfter: number | null = null): void {
     if (prompted) return;
     const waits = this.get(sessionId);
+    if (endsAfter !== null) {
+      if (waits.quiet) clearTimeout(waits.quiet);
+      waits.quiet = setTimeout(() => this.cycleEnded(sessionId), endsAfter);
+      waits.quiet.unref?.();
+    }
     if (waits.ownTurn) return;
     const before = this.key(sessionId);
     waits.ownTurn = true;
@@ -157,6 +172,7 @@ export class WaitingTracker {
     if (!waits) return;
     const before = this.key(sessionId);
     waits.ownTurn = false;
+    this.notQuiet(waits);
     let unfinished: string[] | undefined;
     if (waits.left.size > 0 || [...waits.items.values()].some((item) => item.kind !== "wakeup")) {
       for (const { id, finished } of this.endedTasks(harnessSessionId)) {
@@ -176,13 +192,19 @@ export class WaitingTracker {
     for (const { kind, id } of waits.items.values()) if (kind === "command" || kind === "watch") waits.left.set(id, this.now());
     waits.items.clear();
     waits.ownTurn = false;
+    this.notQuiet(waits);
     this.changed(sessionId, before);
+  }
+
+  private notQuiet(waits: SessionWaits): void {
+    if (waits.quiet) clearTimeout(waits.quiet);
+    waits.quiet = null;
   }
 
   private get(sessionId: string): SessionWaits {
     let waits = this.sessions.get(sessionId);
     if (!waits) {
-      waits = { items: new Map(), ownTurn: false, timer: null, left: new Map() };
+      waits = { items: new Map(), ownTurn: false, timer: null, quiet: null, left: new Map() };
       this.sessions.set(sessionId, waits);
     }
     return waits;

@@ -16,7 +16,7 @@ import {
   type ToolKind,
 } from "@catervas/core";
 import type { ConnectorServing, EmitFn, HarnessConnection } from "./types.js";
-import { WaitingTracker } from "./waiting.js";
+import { LEFT_MS, WaitingTracker } from "./waiting.js";
 
 /**
  * A client for the Agent Client Protocol, version 1: JSON-RPC messages, one per
@@ -71,6 +71,20 @@ const PIECE_FIELDS = new Set(["sessionUpdate", "toolCallId", "status", "_meta"])
  * and Catervas closes a thread that sends nothing for a while: these events keep it open, as every piece did before.
  */
 const PIECE_EVERY_MS = 5_000;
+
+/**
+ * Antigravity CLI starts a turn by itself when a command of an earlier turn ended, and sends no sign that the turn
+ * is over (1.6.5: `tool_call_update` with `completed`, then `agent_message_chunk`, then nothing). Such a turn counts
+ * as over when the program did nothing more for this long. While the mark stays, a restart tells the thread to carry
+ * on with what it waited for, so the time is short.
+ */
+const OWN_TURN_QUIET_MS = 10_000;
+
+/**
+ * How long Antigravity CLI gets for the first words of such a turn, from the end of the command. It covers the
+ * model's wait, because closing the conversation in that wait would cancel the turn.
+ */
+const OWN_TURN_STARTS_MS = 30_000;
 
 /** How many tool calls' statuses are remembered, for updates that leave the status out. */
 const STATUSES_KEPT = 1000;
@@ -759,6 +773,8 @@ export class AcpConnection implements HarnessConnection {
         const mode = this.owedMode.get(sessionId) ?? this.known.get(sessionId)?.find((option) => option.category === "mode");
         const settings = { ...opened.settings, ...(mode && { [mode.id]: mode.value }) };
         const loaded = await this.loadSession(sessionId, opened.cwd, settings, opened.conversation);
+        // What the program had left running went with the conversation that it lost.
+        this.commandsGoing.delete(sessionId);
         if (mode) this.owedMode.set(sessionId, { id: mode.id, value: mode.value });
         this.checkOwedMode(sessionId, loaded.options);
         if (model && opened.settings[model.id] && !loaded.options.some(option =>
@@ -788,10 +804,11 @@ export class AcpConnection implements HarnessConnection {
     const opened = this.opened.get(sessionId);
     const asked = [...this.permissions.values()].some((permission) => permission.sessionId === sessionId);
     // What the program itself left running, such as a command in the background, would stop with the conversation.
-    if (this.prompting.has(sessionId) || asked || this.waiting.running(sessionId) || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
+    if (this.prompting.has(sessionId) || asked || this.waiting.running(sessionId) || this.commandGoes(sessionId) || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
     if (gently && opened?.conversation !== undefined && this.connectors?.holds(opened.conversation)) return "holding";
     const closing = this.request("session/close", { sessionId }).then(() => {
       this.schedules.delete(sessionId);
+      this.commandsGoing.delete(sessionId);
       this.opened.delete(sessionId);
       this.known.delete(sessionId);
       this.refusing.delete(sessionId);
@@ -1127,6 +1144,7 @@ export class AcpConnection implements HarnessConnection {
   private noteWaiting(sessionId: string, update: any): void {
     const claudeCode = update?._meta?.claudeCode;
     const kind = update.sessionUpdate;
+    const over = this.noteCommand(sessionId, update);
     if (kind === "tool_call_update" && claudeCode?.toolResponse !== undefined && typeof claudeCode.parentToolUseId !== "string") {
       this.waiting.toolResult(sessionId, typeof claudeCode.toolName === "string" ? claudeCode.toolName : null, claudeCode.toolResponse, update.rawInput ?? null);
     } else if (kind === "tool_call_update" && typeof claudeCode?.toolResponse?.backgroundTaskId === "string") {
@@ -1138,8 +1156,13 @@ export class AcpConnection implements HarnessConnection {
     // "mcpServerStatus" for a connector) is chat text with no model turn. It can come after the bridge compacted an idle
     // conversation, and no usage update with a cost follows it, so nothing would end a turn that it opened.
     const notice = kind === "agent_message_chunk" && typeof claudeCode?.kind === "string";
-    if ((kind === "agent_message_chunk" && !notice) || kind === "agent_thought_chunk" || kind === "tool_call") {
-      this.waiting.activity(sessionId, this.prompting.has(sessionId));
+    // Antigravity CLI begins its own turn when a command that it left running is over, and a tool of that turn reports.
+    // A report of another command that still runs is no sign of the turn.
+    const itsTool = kind === "tool_call_update" && this.waiting.inOwnTurn(sessionId) && !this.commandsGoing.get(sessionId)?.has(String(update.toolCallId));
+    const itsOwn = this.harnessId === "gemini" && (over || itsTool);
+    if ((kind === "agent_message_chunk" && !notice) || kind === "agent_thought_chunk" || kind === "tool_call" || itsOwn) {
+      const endsAfter = this.harnessId !== "gemini" ? null : over ? OWN_TURN_STARTS_MS : OWN_TURN_QUIET_MS;
+      this.waiting.activity(sessionId, this.prompting.has(sessionId), endsAfter);
     }
     if (kind === "usage_update" && update.cost !== undefined) {
       const origin = update._meta?.["_claude/origin"];
@@ -1148,6 +1171,40 @@ export class AcpConnection implements HarnessConnection {
       }
       if (!this.prompting.has(sessionId)) this.waiting.cycleEnded(sessionId);
     }
+  }
+
+  /** The commands that Codex or Antigravity CLI still runs for each conversation, by tool call, and since when. */
+  private readonly commandsGoing = new Map<string, Map<string, number>>();
+
+  /**
+   * Codex and Antigravity CLI name no command that they left running. They leave its tool call open: a call of kind
+   * `execute` stays `in_progress` when its turn ends, also after `session/cancel` in Codex, and an update with
+   * `completed` or `failed` comes when the command is over, with no turn open (codex-acp 2.6.0, Antigravity CLI 1.6.5).
+   * Both programs end such a command when its conversation closes, so `rest` leaves the conversation open. A report
+   * of the command's output has no status.
+   *
+   * The command is no waiting item: Catervas reads one as the program's promise to go on with the conversation by
+   * itself, which Codex does not do. Answers true when a command that was left running ended by itself.
+   */
+  private noteCommand(sessionId: string, update: any): boolean {
+    if (this.harnessId !== "codex" && this.harnessId !== "gemini") return false;
+    const kind = update.sessionUpdate;
+    if (kind !== "tool_call" && kind !== "tool_call_update") return false;
+    const id = String(update.toolCallId);
+    const going = this.commandsGoing.get(sessionId);
+    if (update.status === "completed" || update.status === "failed") return (going?.delete(id) ?? false) && update.status === "completed";
+    if (update.kind === "execute" && (kind === "tool_call" || update.status === "in_progress")) {
+      this.commandsGoing.set(sessionId, (going ?? new Map<string, number>()).set(id, Date.now()));
+    }
+    return false;
+  }
+
+  /** Whether a command of the conversation possibly still runs. One whose end was never told stops counting after six hours. */
+  private commandGoes(sessionId: string): boolean {
+    const going = this.commandsGoing.get(sessionId);
+    if (!going) return false;
+    for (const [id, since] of going) if (Date.now() - since >= LEFT_MS) going.delete(id);
+    return going.size > 0;
   }
 
   /** Claude Code's CronCreate starts a turn at set times, with no word of it in between, and only in an open conversation. */
