@@ -2,8 +2,8 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
-import { runReview, type ReviewProfile } from "../src/review-engine.js";
-import { reviewWorkflow } from "../src/review-workflow.js";
+import { runReview, type ReviewProfile } from "../retired/code-review/review-engine.js";
+import { reviewWorkflow } from "../retired/code-review/review-workflow.js";
 import { hostedReviewProgram } from "./hosted-review.js";
 
 const profile: ReviewProfile = {
