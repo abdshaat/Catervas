@@ -22,7 +22,7 @@ export type ChatItem =
       /** A message that reached the agent in the middle of its work, which it read without stopping. */
       steered?: true;
     }
-  | { kind: "assistant"; key: number; text: string; replyModel?: string }
+  | { kind: "assistant"; key: number; text: string }
   | { kind: "thought"; key: number; text: string }
   | {
       kind: "tool";
@@ -114,11 +114,6 @@ export interface Transcript {
   busy: boolean;
   /** When the turn that goes on now began, or null. */
   since: number | null;
-}
-
-/** Which model wrote a reply, or that nobody knows. */
-export function answeredBy(model: string | undefined): string {
-  return model ? `Answered by ${model}` : "The agent program did not say which model answered";
 }
 
 /** Whether an error says the harness is not signed in. */
@@ -232,7 +227,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           for (const error of unresolved) error.resolved = true;
           unresolved = [];
           // All that is held of a reply in a thread that was let go (withoutAway).
-          if (event.text === "" && !event.replyModel) break;
+          if (event.text === "") break;
         }
         if (event.role === "user") gaveWork.push(/^From Catervas: (.+) finished the work you handed over/m.exec(event.text)?.[1] ?? "", QUOTED.exec(event.text)?.[1] ?? "");
         // A message from the person begins after the files the agent gave before it.
@@ -253,11 +248,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           newBubble = true;
           break;
         }
-        if (latest && latest.kind === event.role && !newBubble) {
-          latest.text += event.text;
-          if (latest.kind === "assistant" && event.replyModel) latest.replyModel = event.replyModel;
-        }
-        else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
+        if (latest && latest.kind === event.role && !newBubble) latest.text += event.text;
+        else items.push({ kind: event.role, key: seq, text: event.text });
         newBubble = false;
         break;
       case "thought.delta":
@@ -394,16 +386,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "model.report":
-        // A routing notice alone cannot verify who answered. Usage belongs to this turn only.
-        if (event.source === "usage" && busy) {
-          for (let index = items.length - 1; index >= turnStart; index--) {
-            const reply = items[index]!;
-            if (reply.kind === "assistant") {
-              reply.replyModel ??= event.model;
-              break;
-            }
-          }
-        }
+        // The service compares the model of each reply with the choice of the thread, and holds the next message
+        // when they differ. A reply shows nothing of it (owner, 30 December 2026).
         break;
       case "turn.start":
         turnStart = items.length;

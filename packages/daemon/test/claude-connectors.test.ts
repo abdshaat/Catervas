@@ -358,7 +358,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     expect(await client.ask(agent.id, thread.id, "model")).toBe("large");
   });
 
-
+  it("stay away from an agent whose person switched none on, also when its program is signed in some other way", async () => {
     const agent = await make();
     expect(await env(agent, "ENABLE_CLAUDEAI_MCP_SERVERS")).toBe("false");
     const settings = JSON.parse(await say(agent, "session-meta")).claudeCode.options.settings;

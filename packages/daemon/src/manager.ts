@@ -1,7 +1,7 @@
 import { CodeReview } from "./code-review.js";
 import { isModeOption, isNoFreer, modeIn, modeName } from "./thread-mode.js";
 import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, readSettings, savedPermissions, usesOwnAddress, withoutPermission, type ConnectedService } from "./program-settings.js";
-import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
+import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, openingSettings, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
 import { listMark, ownWordsTitle, readAttachmentNote, requestIsOpen, shortTitle, titleOfMessage, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
@@ -6082,8 +6082,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const id = newId("ses");
     // The workspace's context as it is now, so that a change since the agent started reaches this conversation.
     this.writeContext(record.spec);
+    // The model that the thread starts on goes with the opening, so that the conversation is never on another one.
+    const named = namedModel(record.spec.harness.id, this.homeReader(agentId));
+    const opening = openingSettings(record.spec.harness.id, settings, record.options.find(isModelOption), named);
     try {
-      opened = await this.threadRest.open(() => client.request("session.new", { settings, conversation: id }));
+      opened = await this.threadRest.open(() => client.request("session.new", { settings: opening, conversation: id }));
     } catch (error) {
       const harness = getAdapter(record.spec.harness.id)?.displayName ?? "The harness";
       const said = (error as Error).message;
@@ -6112,7 +6115,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let options = opened.options;
     const initial = options?.find(isModelOption);
     const saved = settings[initial?.id ?? "model"];
-    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved, namedModel(record.spec.harness.id, this.homeReader(agentId)));
+    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved, named);
     if (!modelKnown && requested !== undefined && requested !== initial?.value && initial?.choices.some(item => item.value === requested)) {
       const reply = (await client
         .request("session.setOption", { sessionId: harnessSessionId, configId: initial.id, value: requested })
