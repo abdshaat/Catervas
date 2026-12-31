@@ -75,10 +75,16 @@ const PIECE_EVERY_MS = 5_000;
 /**
  * Antigravity CLI starts a turn by itself when a command of an earlier turn ended, and sends no sign that the turn
  * is over (1.6.5: `tool_call_update` with `completed`, then `agent_message_chunk`, then nothing). Such a turn counts
- * as over when the program did nothing more for this long. The time has to cover the model's wait before its first
- * words, because closing the conversation in that wait would cancel the turn.
+ * as over when the program did nothing more for this long. While the mark stays, a restart tells the thread to carry
+ * on with what it waited for, so the time is short.
  */
-const OWN_TURN_QUIET_MS = 30_000;
+const OWN_TURN_QUIET_MS = 10_000;
+
+/**
+ * How long Antigravity CLI gets for the first words of such a turn, from the end of the command. It covers the
+ * model's wait, because closing the conversation in that wait would cancel the turn.
+ */
+const OWN_TURN_STARTS_MS = 30_000;
 
 /** How many tool calls' statuses are remembered, for updates that leave the status out. */
 const STATUSES_KEPT = 1000;
@@ -1151,9 +1157,12 @@ export class AcpConnection implements HarnessConnection {
     // conversation, and no usage update with a cost follows it, so nothing would end a turn that it opened.
     const notice = kind === "agent_message_chunk" && typeof claudeCode?.kind === "string";
     // Antigravity CLI begins its own turn when a command that it left running is over, and a tool of that turn reports.
-    const itsOwn = this.harnessId === "gemini" && kind === "tool_call_update" && (over || this.waiting.inOwnTurn(sessionId));
+    // A report of another command that still runs is no sign of the turn.
+    const itsTool = kind === "tool_call_update" && this.waiting.inOwnTurn(sessionId) && !this.commandsGoing.get(sessionId)?.has(String(update.toolCallId));
+    const itsOwn = this.harnessId === "gemini" && (over || itsTool);
     if ((kind === "agent_message_chunk" && !notice) || kind === "agent_thought_chunk" || kind === "tool_call" || itsOwn) {
-      this.waiting.activity(sessionId, this.prompting.has(sessionId), this.harnessId === "gemini" ? OWN_TURN_QUIET_MS : null);
+      const endsAfter = this.harnessId !== "gemini" ? null : over ? OWN_TURN_STARTS_MS : OWN_TURN_QUIET_MS;
+      this.waiting.activity(sessionId, this.prompting.has(sessionId), endsAfter);
     }
     if (kind === "usage_update" && update.cost !== undefined) {
       const origin = update._meta?.["_claude/origin"];
