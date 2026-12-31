@@ -102,6 +102,17 @@ describe("a program that takes its model key at each opening of a conversation",
     // A thread that opens now has the key too.
     expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "think")).toBe("answered with FST1");
   }, 60_000);
+
+  it("takes its first key when the key is saved, so that the panel that asked for it needs no new start", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: `Saved key ${Date.now()}` });
+    const agent = await client.createAgent({ groupId: group.id, harness: { id: "fake-opening" } });
+    const thread = await client.newSession(agent.id);
+    const program = await client.ask(agent.id, thread.id, "pid");
+    const saved = await addKey(agent.id, "sk-ant-api03-opening-saved-SVD1", "Saved key");
+    expect(saved.agent.sourceId).toBe(saved.sources[0]!.id);
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with SVD1");
+    expect(await client.ask(agent.id, thread.id, "pid")).toBe(program);
+  }, 60_000);
 });
 
 describe("a move to a key of another kind at a usage limit", () => {
@@ -175,13 +186,19 @@ describe("a move to a key of another kind at a usage limit", () => {
   }, 60_000);
 
   it("starts the program again when the refused thread cannot take the next key, because a command of it still runs", async () => {
-    const { agent, thread } = await withKeyAndToken("Command", ["CMD1", "CMD2"]);
+    const { agent, thread, pid } = await withKeyAndToken("Command", ["CMD1", "CMD2"]);
+    const program = await pid();
     expect(await client.ask(agent.id, thread.id, "background 60000")).toMatch(/^started /);
     limited.add("CMD1");
+    const token = await sourceOf(agent.id, "Pasted token");
     const before = (await client.events(agent.id)).length;
     await client.prompt(agent.id, thread.id, "think");
-    await client.waitForEvents(agent.id, (all) => words(all.slice(before).filter((each) => each.sessionId === thread.id), "assistant").join("").includes("answered with CMD2"), 40_000);
+    await expect.poll(async () => ((await client.agent(agent.id)).state === "running" ? (await center(agent.id)).agent.sourceId : null), { timeout: 40_000 }).toBe(token.id);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
     // The message did not go again and again into a conversation that still held the first key.
     expect(words(await inThread(agent.id, thread.id, before), "user").filter((each) => each === "think").length).toBeLessThanOrEqual(2);
-  }, 60_000);
+    // A rest would have ended the command, so the thread could not take the key by a pick-up.
+    expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "pid")).not.toBe(program);
+    expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "think")).toBe("answered with CMD2");
+  }, 90_000);
 });

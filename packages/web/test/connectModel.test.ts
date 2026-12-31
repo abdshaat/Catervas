@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { ModelSourceKind } from "@catervas/core";
-import { CONNECT_WORDS, connectableKinds, needsModel, pastedKeyKind } from "../src/connectModelLogic";
+import { CONNECT_WORDS, afterFirstKey, connectableKinds, needsModel, pastedKeyKind } from "../src/connectModelLogic";
 
 const agent = (change: Record<string, unknown> = {}) => ({ id: "agt_1", harness: { id: "claude-code" }, jobsOnly: false, group: { id: "grp_1", name: "Catervas" }, ...change }) as never;
 // The agent's own Model center (owner, 20 December 2026).
 const center = (sourceId: string | null, id = "agt_1", kinds: ModelSourceKind[] = ["anthropic", "claude"]) =>
   ({ sources: [], order: [], atLimit: "fallback", signingIn: null, agent: { id, name: "Catervas-agent", program: "Claude Code", kinds, sourceId, why: null } }) as never;
+
+describe("what the panel does after it saved the agent's first key", () => {
+  it("starts an agent that does not run", () => {
+    expect(afterFirstKey(false, center(null))).toBe("start");
+    expect(afterFirstKey(false, undefined)).toBe("start");
+  });
+
+  it("leaves a running agent alone when the agent thinks with the key already (owner, 30 December 2026)", () => {
+    expect(afterFirstKey(true, center("msrc_1"))).toBeNull();
+  });
+
+  it("starts a running agent again when its program reads a key only at its start", () => {
+    expect(afterFirstKey(true, center(null))).toBe("restart");
+    expect(afterFirstKey(true, undefined)).toBe("restart");
+  });
+});
 
 describe("the key field of the panel Connect to a model", () => {
   it("knows an Anthropic key and a Claude token by their start", () => {
