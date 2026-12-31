@@ -12,7 +12,7 @@ function program(harnessId: string) {
   const waits: unknown[] = [];
   let prompt: number | null = null;
   const say = (message: object) => void from.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
-  const configOptions = [{ type: "select", id: "model", name: "model", category: "model", currentValue: "one", options: [{ value: "one", name: "one" }] }];
+  const configOptions = [{ type: "select", id: "model", name: "model", category: "model", currentValue: "gemini-3-flash", options: [{ value: "gemini-3-flash", name: "Gemini 3 Flash" }] }];
   let rest = "";
   to.on("data", (chunk) => {
     const lines = (rest + String(chunk)).split("\n");
