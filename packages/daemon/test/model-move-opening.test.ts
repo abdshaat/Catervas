@@ -32,6 +32,7 @@ const ends = (events: StoredEvent[]) => events.flatMap((each) => (each.event.typ
 /** The parts of Catervas that no address reaches. */
 type Inside = {
   live: Map<string, { stale: Set<string> }>;
+  applyLive(id: string, what: string[]): Promise<void>;
   refusedCalls: Map<string, unknown>;
   refusedSource(agentId: string, sessionId: string | null): { sourceId: string } | null;
 };
@@ -281,6 +282,7 @@ describe("a move between two keys of one kind, for a program that reads its key 
     expect(await client.ask(agent.id, thread.id, "background 60000")).toMatch(/^started /);
     // A change of the agent's tools leaves this thread with its older conversation, because a rest would end the command.
     await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+    await inside().applyLive(agent.id, ["its own tools"]);
     await expect.poll(() => inside().live.get(agent.id)?.stale.size ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
     limited.add("STL1");
     const events = await refusedThenAnswered(agent.id, thread.id);
