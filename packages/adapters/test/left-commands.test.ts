@@ -19,7 +19,7 @@ function program(harnessId: string) {
     rest = lines.pop()!;
     for (const { id, method } of lines.map((line) => JSON.parse(line))) {
       asked.push(method);
-      if (method === "initialize") say({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { close: {}, resume: {} } } } });
+      if (method === "initialize") say({ id, result: { protocolVersion: 1, authMethods: [{ id: "gemini-api-key" }], agentCapabilities: { loadSession: true, sessionCapabilities: { close: {}, resume: {} } } } });
       else if (method === "session/new") say({ id, result: { sessionId: "s1", configOptions } });
       else if (method === "session/prompt") prompt = id;
       else if (id !== undefined) say({ id, result: { configOptions } });
