@@ -87,7 +87,7 @@ If your browser is on another computer than Catervas, press **Get a code from Cl
 
 ### Choose what the agent can use
 
-Every connector of your Claude account is off at first. Switch on the ones that this agent needs. After you switch a connector on or off, the agent starts again and its task carries on.
+Every connector of your Claude account is off at first. Switch on the ones that this agent needs. After you switch a connector on or off, the agent does not start again. Each conversation takes the change with its next message. A reply that the agent writes at that moment ends first with the connectors that it began with. A conversation with a command in the background takes the change when that command has ended. There is one exception. While the agent thinks with another key than your Claude plan, a switch that leaves a connector on starts the agent again when its work has ended.
 
 - **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
 - **Claude Code asks you before it uses a connector**, unless the agent's mode or approvals let it act alone.

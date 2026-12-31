@@ -271,3 +271,15 @@ describe("a move to a key of another kind", () => {
     expect(await client.ask(agent.id, thread.id, "pid")).not.toBe(program);
   }, 60_000);
 });
+
+describe("the key that an agent thinks with is removed from its Model center", () => {
+  it("takes the next key of the same kind with the next message, with the same program", async () => {
+    const { agent, thread, pid } = await withTwoKeys("Removed", ["DEL1", "DEL2"]);
+    const program = await pid();
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with DEL1");
+    await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${(await sourceOf(agent.id, "Main key")).id}`);
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with DEL2");
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Fallback key")).id);
+    expect(await pid()).toBe(program);
+  }, 60_000);
+});

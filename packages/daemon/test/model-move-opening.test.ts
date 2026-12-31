@@ -357,3 +357,15 @@ describe("a move between two keys of one kind, for a program that reads its key 
     expect(words(await inThread(agent.id, thread.id, before), "user")).toEqual(["limit-hit 4000"]);
   }, 60_000);
 });
+
+describe("the key that an agent thinks with is removed from its Model center", () => {
+  it("takes the next key of another kind with the next message, with the same program", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Removed", ["RMO1", "RMO2"]);
+    const program = await pid();
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with RMO1");
+    await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${(await sourceOf(agent.id, "Main key")).id}`);
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with RMO2");
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
+    expect(await pid()).toBe(program);
+  }, 60_000);
+});
