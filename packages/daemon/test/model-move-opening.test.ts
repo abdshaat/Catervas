@@ -263,6 +263,26 @@ describe("a move to a key of another kind at a usage limit", () => {
     expect((await sourceOf(agent.id, "Main key")).limitedUntil).not.toBeNull();
     expect(await programNow(agent.id)).toBe(program);
   }, 90_000);
+
+  it("starts the program again for a key of a kind that does not go through Catervas, and gives that key at the start", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: `Other kind ${Date.now()}` });
+    const agent = await client.createAgent({ groupId: group.id, harness: { id: "fake-opening" }, start: false });
+    await addKey(agent.id, "sk-ant-api03-opening-main-UNP1", "Main key");
+    await addKey(agent.id, "xai-opening-other-kind-UNP2", "Other kind");
+    await client.call<AgentView>("POST", `/api/agents/${agent.id}/start`);
+    const thread = await client.newSession(agent.id);
+    const program = await client.ask(agent.id, thread.id, "pid");
+    // The main key goes through Catervas, so the program got no key variable at its start.
+    expect(await client.ask(agent.id, thread.id, "process-env FAKE_ANTHROPIC_KEY")).toBe("(unset)");
+    limited.add("UNP1");
+    await client.prompt(agent.id, thread.id, "think");
+    await expect.poll(async () => (await programNow(agent.id)) ?? program, { timeout: 60_000, interval: 1_000 }).not.toBe(program);
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Other kind")).id);
+    // A real key never travels in the settings of a conversation, so this one is in the start of the program.
+    const fresh = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, fresh.id, "process-env FAKE_XAI_KEY")).toBe("xai-opening-other-kind-UNP2");
+    expect(await client.ask(agent.id, fresh.id, "service")).toBe("xai");
+  }, 90_000);
 });
 
 describe("a move between two keys of one kind, for a program that reads its key only at its start", () => {
