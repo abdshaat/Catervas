@@ -1564,6 +1564,9 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "storage_unavailable" } } });
         return;
       }
+      // A file named "slow-open" makes it a program that takes that many milliseconds to open a conversation.
+      const slowOpen = path.join(fakeHome, "slow-open");
+      if (fs.existsSync(slowOpen)) await sleep(Number.parseInt(fs.readFileSync(slowOpen, "utf8"), 10) || 0);
       const sessionId = `fake-session-${Date.now().toString(36)}-${process.pid}-${nextSession++}`;
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);

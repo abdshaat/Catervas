@@ -2,13 +2,14 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import type { LiveConfig, McpServerSpec } from "@catervas/core";
 import { AcpConnection } from "../src/acp.js";
+import type { ConnectorServing } from "../src/types.js";
 
 const server = (name: string): McpServerSpec => ({ type: "http", name, url: `http://127.0.0.1:1/${name}`, headers: [] });
 const BEFORE: LiveConfig = { hash: "before", mcpServers: [server("pages")], systemPrompt: "You run under Catervas.", programSettings: { old: true }, programServers: {} };
 const AFTER: LiveConfig = { hash: "after", mcpServers: [server("pages"), server("mail")], systemPrompt: "You run under Catervas, with mail.", programSettings: { old: false }, programServers: { mail: { type: "claudeai-proxy" } } };
 
 /** A program that opens the conversations "s1", "s2" and so on, and writes down what each opening was given. */
-function program() {
+function program(serving: ConnectorServing | null = null) {
   const [from, to] = [new PassThrough(), new PassThrough()];
   const openings: { method: string; params: any }[] = [];
   let next = 1;
@@ -26,7 +27,7 @@ function program() {
       } else say({ id, result: {} });
     }
   });
-  const connection = new AcpConnection(from, to, () => undefined, "claude-code", BEFORE.mcpServers, BEFORE.systemPrompt, null, BEFORE.programSettings, BEFORE.programServers);
+  const connection = new AcpConnection(from, to, () => undefined, "claude-code", BEFORE.mcpServers, BEFORE.systemPrompt, serving, BEFORE.programSettings, BEFORE.programServers);
   /** What the last opening was given, in the terms of a configuration. */
   const given = () => {
     const { params } = openings.at(-1)!;
@@ -78,6 +79,19 @@ describe("a configuration that changes while the program runs", () => {
     await connection.newSession("/tmp", {});
     expect(connection.configure({ ...BEFORE })).toEqual([]);
     expect(connection.staleSessions()).toEqual([]);
+  });
+
+  it("keeps the connector programs of a thread that still has another conversation open", async () => {
+    const ended: string[] = [];
+    const { connection } = program({ programs: () => [], endConversation: (thread) => void ended.push(thread), holds: () => false });
+    await connection.start();
+    // A thread without a message gets a new conversation after a change, and the old one is closed after that.
+    await connection.newSession("/tmp", {}, "thread-1");
+    await connection.newSession("/tmp", {}, "thread-1");
+    expect(await connection.rest("s1")).toBe("rested");
+    expect(ended).toEqual([]);
+    expect(await connection.rest("s2")).toBe("rested");
+    expect(ended).toEqual(["thread-1"]);
   });
 
   it("counts a conversation as changed only by the newest configuration", async () => {

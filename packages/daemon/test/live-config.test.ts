@@ -1,7 +1,8 @@
 import fs from "node:fs";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView, SessionView } from "../src/index.js";
+import type { Store } from "../src/store.js";
 import { Client, boot, reply, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -58,8 +59,27 @@ async function make(...flags: string[]): Promise<{ agent: AgentView; thread: Ses
   return { agent, thread };
 }
 
+type Runner = { request(method: string, ...rest: unknown[]): Promise<unknown> };
+/** The parts of Catervas that no address reaches. */
+type Inside = {
+  store: Store;
+  live: Map<string, { client: Runner; sessions: Map<string, string> }>;
+  applyLive(id: string, what: string[]): Promise<void>;
+  restartToConnect(id: string, what: string[]): Promise<void>;
+  restartForAccount(id: string, what: string): void;
+  deleteSession(agentId: string, sessionId: string): Promise<void>;
+};
+const inside = () => client.daemon.manager as unknown as Inside;
+/** The conversation in the agent's program that a thread holds. */
+const conversation = (agentId: string, sessionId: string) => inside().store.getSession(agentId, sessionId)!.harnessSessionId;
+/** The conversations that the program has open for a thread. */
+const openFor = (agentId: string, sessionId: string) => [...inside().live.get(agentId)!.sessions].filter(([, thread]) => thread === sessionId).map(([held]) => held);
+/** How many times this agent was started. */
+const starts = (agentId: string) => inside().store.getAgent(agentId)!.epoch;
+const owedKey = (agentId: string) => `account-restart/${agentId}`;
+
 /** What Catervas does by itself after such a change. */
-const apply = (agentId: string) => (client.daemon.manager as unknown as { applyLive(id: string, what: string[]): Promise<void> }).applyLive(agentId, ["its own tools"]);
+const apply = (agentId: string) => inside().applyLive(agentId, ["its own tools"]);
 
 /** The person switches the agent's tool for making agents on or off. */
 async function makesAgents(agentId: string, on: boolean): Promise<void> {
@@ -143,6 +163,63 @@ describe("a change of an agent's connectors while the agent runs", () => {
     expect(await client.ask(agent.id, empty.id, "hello")).toBe("echo: hello");
   });
 
+  it("keeps the conversation of a thread whose only message was a command to the program", async () => {
+    const { agent, thread: first } = await make();
+    const program = await pid(agent.id, first.id);
+    const thread = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, thread.id, "/hello")).toContain("hello from a command");
+    const held = conversation(agent.id, thread.id);
+
+    await makesAgents(agent.id, false);
+
+    // What the command did stays: this message goes to the same conversation, and the thread takes the change after it.
+    expect(await pid(agent.id, thread.id)).toBe(program);
+    expect(conversation(agent.id, thread.id)).toBe(held);
+    expect(await names(agent.id, thread.id)).not.toContain(AGENTS);
+    expect(conversation(agent.id, thread.id)).toBe(held);
+    expect(errors(await inThread(agent.id, thread.id))).toEqual([]);
+  });
+
+  it("reaches a thread that was opening in the program when the change came", async () => {
+    const { agent, thread } = await make();
+    await client.ask(agent.id, thread.id, "write .fake/slow-open 800");
+    const opening = client.newSession(agent.id);
+    await sleep(300);
+
+    await makesAgents(agent.id, false);
+
+    const fresh = await opening;
+    expect(await names(agent.id, fresh.id)).not.toContain(AGENTS);
+  });
+
+  it("opens one new conversation when two messages reach a thread without a message at the same moment", async () => {
+    const { agent, thread } = await make();
+    const empty = await client.newSession(agent.id);
+    await client.ask(agent.id, thread.id, "write .fake/slow-open 500");
+    await makesAgents(agent.id, false);
+
+    await Promise.allSettled([client.prompt(agent.id, empty.id, "remember the blue door"), client.prompt(agent.id, empty.id, "remember the red door")]);
+    await turns(agent.id, empty.id, 1);
+
+    // The thread holds the conversation that took the message, and the program has no other one open for it.
+    expect(openFor(agent.id, empty.id)).toEqual([conversation(agent.id, empty.id)]);
+    expect(await client.ask(agent.id, empty.id, "recall")).toMatch(/^the (blue|red) door/);
+  });
+
+  it("leaves no conversation open for a thread that was deleted while it got its new one", async () => {
+    const { agent, thread } = await make();
+    const empty = await client.newSession(agent.id);
+    await client.ask(agent.id, thread.id, "write .fake/slow-open 800");
+    await makesAgents(agent.id, false);
+
+    const sent = client.prompt(agent.id, empty.id, "hello").catch((error: Error) => error);
+    await sleep(300);
+    await inside().deleteSession(agent.id, empty.id);
+
+    expect(await sent).toBeInstanceOf(Error);
+    expect(openFor(agent.id, empty.id)).toEqual([]);
+  });
+
   it("ends on the newest change when a second one follows the first", async () => {
     const { agent, thread } = await make();
     const program = await pid(agent.id, thread.id);
@@ -173,7 +250,7 @@ describe("a change of an agent's connectors while the agent runs", () => {
     const { agent, thread } = await make();
     const program = await pid(agent.id, thread.id);
     // A runner that does not know a request answers it with nothing.
-    const { client: runner } = (client.daemon.manager as unknown as { live: Map<string, { client: { request(method: string, ...rest: unknown[]): Promise<unknown> } }> }).live.get(agent.id)!;
+    const runner = inside().live.get(agent.id)!.client;
     const request = runner.request.bind(runner);
     runner.request = (method, ...rest) => (method === "connection.configure" ? Promise.resolve(undefined) : request(method, ...rest));
 
@@ -186,7 +263,93 @@ describe("a change of an agent's connectors while the agent runs", () => {
   });
 });
 
+describe("a change for an agent that cannot take it as it runs", () => {
+  it("restarts the agent once it is quiet when its program cannot pick a conversation up again", async () => {
+    const agent = await client.createAgent({ groupId: group.id });
+    const setup = await client.newSession(agent.id);
+    await client.ask(agent.id, setup.id, "write .fake/no-resume yes");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    const thread = await client.newSession(agent.id);
+    const program = await pid(agent.id, thread.id);
+    const started = starts(agent.id);
+
+    await makesAgents(agent.id, false);
+
+    // A thread of such a program that goes to rest is lost. So the agent starts again, as it did before this request.
+    await vi.waitFor(() => expect(starts(agent.id)).toBe(started + 1), { timeout: 10_000, interval: 50 });
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
+    const fresh = await client.newSession(agent.id);
+    expect(await names(agent.id, fresh.id)).not.toContain(AGENTS);
+    expect(await pid(agent.id, fresh.id)).not.toBe(program);
+  });
+
+  it("still restarts an agent that waits for a restart, when a change comes that needs none", async () => {
+    const { agent, thread } = await make();
+    const started = starts(agent.id);
+    await client.prompt(agent.id, thread.id, "stream 40 30");
+    await client.waitForEvents(agent.id, (all) => reply(all.filter((stored) => stored.sessionId === thread.id)).includes("chunk 2 "));
+    // A change that the program reads only when it starts, such as a new sign-in. It waits for the end of the turn.
+    await inside().restartToConnect(agent.id, ["a new sign-in"]);
+
+    await makesAgents(agent.id, false);
+
+    expect(starts(agent.id)).toBe(started);
+    await vi.waitFor(() => expect(starts(agent.id)).toBe(started + 1), { timeout: 15_000, interval: 50 });
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
+    expect(reply(await inThread(agent.id, thread.id))).toContain("chunk 40 ");
+  });
+});
+
+describe("what Catervas writes down about a change", () => {
+  it("stays until the runner has the change", async () => {
+    const { agent, thread } = await make();
+    const program = await pid(agent.id, thread.id);
+    const runner = inside().live.get(agent.id)!.client;
+    const request = runner.request.bind(runner);
+    let go = (): void => undefined;
+    const held = new Promise<void>((resolve) => (go = resolve));
+    let asked = 0;
+    // The runner is slow to answer, as on a busy computer.
+    runner.request = (method, ...rest) => (method === "connection.configure" ? ((asked += 1), held.then(() => request(method, ...rest))) : request(method, ...rest));
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+
+    inside().restartForAccount(agent.id, "its own tools");
+
+    await vi.waitFor(() => expect(asked).toBe(1), { timeout: 10_000, interval: 50 });
+    // Catervas can stop at this moment. Its next start reads the note and gives the change again.
+    expect(inside().store.hostSetting(owedKey(agent.id))).toBe(JSON.stringify(["its own tools"]));
+    go();
+    await vi.waitFor(() => expect(inside().store.hostSetting(owedKey(agent.id))).toBeFalsy(), { timeout: 10_000, interval: 50 });
+    expect(await names(agent.id, thread.id)).not.toContain(AGENTS);
+    expect(await pid(agent.id, thread.id)).toBe(program);
+  });
+
+  it("is forgotten with the agent", async () => {
+    const { agent } = await make();
+    const bound = `start-bound/${agent.id}`;
+    expect(inside().store.hostSetting(bound)).toBeTruthy();
+    await client.call("DELETE", `/api/agents/${agent.id}`);
+    expect(inside().store.hostSetting(bound)).toBeFalsy();
+  });
+});
+
 describe("a change that a thread has not taken when Catervas itself starts again", () => {
+  it("is given to the agent after the start, with the same program, when Catervas stopped before it gave the change", async () => {
+    const { agent, thread } = await make();
+    const program = await pid(agent.id, thread.id);
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+    inside().store.setHostSetting(owedKey(agent.id), JSON.stringify(["its own tools"]));
+
+    await client.daemon.close();
+    client = await boot(home);
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
+    await vi.waitFor(() => expect(inside().store.hostSetting(owedKey(agent.id))).toBeFalsy(), { timeout: 10_000, interval: 50 });
+
+    expect(await names(agent.id, thread.id)).not.toContain(AGENTS);
+    expect(await pid(agent.id, thread.id)).toBe(program);
+    expect(errors(await inThread(agent.id, thread.id))).toEqual([]);
+  }, 30_000);
+
   it("still reaches the thread after its turn, with the same program", async () => {
     const { agent, thread } = await make();
     const program = await pid(agent.id, thread.id);
