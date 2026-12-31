@@ -362,8 +362,12 @@ const MODEL_STAND_IN_MARK = "catervas-standin-";
  */
 const CURRENT_SOURCE = "current";
 
-/** For how long a refusal that an agent's program reports is taken as the one that the maker gave to a call just before. */
-const REFUSED_CALL_MS = 60_000;
+/**
+ * For how long a refusal that an agent's program reports is taken as the one that the maker gave to a call just
+ * before. A program reports the refusal right after the last call that it tried, so the time only has to cover a
+ * busy computer.
+ */
+const REFUSED_CALL_MS = 15_000;
 
 function proxySecretKey(agentId: string): string {
   return `agent/${agentId}/proxy-secret`;
@@ -2731,24 +2735,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { upstream: proxy.upstream, auth: proxy.auth, key, sourceId: source!.id };
   }
 
-  /** The newest call of each agent that its maker refused at a usage limit, with the key that the call left with. */
+  /** The newest call of each agent that its maker refused, with the key that the call left with. */
   private readonly refusedCalls = new Map<string, { sourceId: string; at: number }>();
 
-  /** The maker answered a model call of an agent with 429. The agent's program reports it as a refused reply a moment later. */
+  /**
+   * The maker refused a model call of an agent, at a usage limit or for another reason. The agent's program reports
+   * it as a refused reply a moment later. Every refusal counts, not only a 429: after a move, a refusal of the key
+   * that the agent moved to must replace the one of the key before, or it is laid on the key before.
+   */
   modelCallRefused(agentId: string, sourceId: string): void {
     this.refusedCalls.set(agentId, { sourceId, at: Date.now() });
   }
 
   /**
-   * The key that a refused reply belongs to. After a move with no new start, a call of another thread that left
-   * with the key before can still be refused, and its refusal must not rest the key that the agent moved to.
+   * The key that a refused reply belongs to: the key of the newest call that the maker refused, when that was a
+   * moment ago, and otherwise the key that the agent thinks with. After a move with no new start, a call of another
+   * thread that left with the key before can still be refused, and its refusal must not rest the key that the agent
+   * moved to. Null when the person removed that key meanwhile: the refusal then says nothing about any key that is left.
    */
-  private refusedSource(agentId: string): ModelInUse | undefined {
-    const inUse = this.modelInUse.get(agentId);
+  private refusedSource(agentId: string): ModelInUse | null {
+    const inUse = this.modelInUse.get(agentId) ?? null;
     const refused = this.refusedCalls.get(agentId);
     if (!inUse?.live || !refused || Date.now() - refused.at > REFUSED_CALL_MS || refused.sourceId === inUse.sourceId) return inUse;
     const source = this.modelCenter.read(agentId).sources.find((each) => each.id === refused.sourceId);
-    return source ? { centerId: agentId, sourceId: source.id, kind: source.kind, label: source.label } : inUse;
+    return source ? { centerId: agentId, sourceId: source.id, kind: source.kind, label: source.label } : null;
   }
 
   private modelKindsOf(adapter: HarnessAdapter): Set<ModelSourceKind> {
@@ -7887,7 +7897,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (raw.event.type === "turn.end" && raw.event.reason === "done" && this.modelInUse.has(agentId)) this.noteKey(this.modelInUse.get(agentId)!, null);
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
-    if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
+    const refusedKey = raw.event.type === "error" ? this.refusedSource(agentId) : null;
+    if (raw.event.type === "error" && refusedKey) {
       const previousEnd = sessionId ? this.store.lastTurnEnd(agentId, sessionId)?.seq ?? 0 : 0;
       const said = this.store
         .recentEventsOfType(agentId, "message.delta", 20)
@@ -7904,7 +7915,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         at: raw.ts,
         seq: raw.seq + this.store.seqOffset(agentId),
         ownTurn: sessionId !== null && !live.busy.has(sessionId),
-        inUse: this.refusedSource(agentId)!,
+        inUse: refusedKey,
       });
     }
   }
