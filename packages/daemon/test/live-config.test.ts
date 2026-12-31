@@ -36,8 +36,12 @@ afterAll(async () => {
 const AGENTS = "catervas-agents";
 const sessions = (agentId: string) => client.call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
 const inThread = async (agentId: string, sessionId: string) => (await client.events(agentId)).filter((stored) => stored.sessionId === sessionId);
-/** What the thread was told, in order: the person's messages and whatever Catervas wrote by itself. */
-const told = (events: StoredEvent[]) => events.flatMap((stored) => (stored.event.type === "message.delta" && stored.event.role === "user" ? [stored.event.text] : []));
+/**
+ * What the thread was told, in order: the person's messages and whatever Catervas wrote by itself. The first message
+ * of a thread in a workspace ends with a note on the workspace, which is left out here.
+ */
+const told = (events: StoredEvent[]) =>
+  events.flatMap((stored) => (stored.event.type === "message.delta" && stored.event.role === "user" ? [stored.event.text.split("\n\n<catervas-workspace>")[0]!] : []));
 const errors = (events: StoredEvent[]) => events.flatMap((stored) => (stored.event.type === "error" ? [stored.event.message] : []));
 /** The connectors that the conversation of this thread holds now. */
 const names = async (agentId: string, sessionId: string) => (JSON.parse(await client.ask(agentId, sessionId, "connectors")) as { name: string }[]).map((each) => each.name);

@@ -2577,7 +2577,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Start a running agent again for a change of what it gets from the person's own account, a moment later, once for several changes. */
-  private restartForAccount(agentId: string, what: string | string[], why?: "new-plan"): void {
+  private restartForAccount(agentId: string, what: string | string[], why?: "new-plan" | "older-start"): void {
     const all = [what].flat();
     // A restart that already waits takes the new plan too.
     if (why === "new-plan" && this.accountRestarts.has(agentId)) return;
@@ -2591,8 +2591,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
       if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
-      // A new sign-in is read by the program only when it starts. Every other change goes to the agent as it runs.
-      void (why === "new-plan" ? this.restartToConnect(agentId, all) : this.applyLive(agentId, all)).catch(() => undefined);
+      // A new sign-in is read by the program only when it starts, and an agent that an older Catervas started was told
+      // things at its start that no longer hold. Every other change goes to the agent as it runs.
+      void (why === undefined ? this.applyLive(agentId, all) : this.restartToConnect(agentId, all)).catch(() => undefined);
     }, ACCOUNT_RESTART_WAIT_MS);
     timer.unref?.();
     this.accountRestarts.set(agentId, timer);
@@ -5282,10 +5283,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * What the agent's program reads only when it starts, among the things that a change of connectors can alter: the
    * switches for the connectors and plugins of a ChatGPT account, which Codex gets on its command line.
    */
-  private startBoundOf(spec: AgentSpec, version: string | null): string {
-    if (!this.offersChatGptConnectors(spec)) return "";
-    const inUse = this.modelInUse.get(spec.id);
-    return JSON.stringify(this.chatgptConnectors.overrides(spec.id, inUse?.kind === "chatgpt" ? inUse.sourceId : null, version));
+  private startBoundOf(spec: AgentSpec, planId: string | null, version: string | null): string {
+    return this.offersChatGptConnectors(spec) ? JSON.stringify(this.chatgptConnectors.overrides(spec.id, planId, version)) : "";
   }
 
   /** Whether a running agent can take the change as it runs: nothing that its program reads only at its start differs. */
@@ -5294,15 +5293,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // account when it starts.
     const needed = this.neededClaudeSource(spec) ?? this.neededChatGptSource(spec);
     if (needed !== undefined && this.modelInUse.get(spec.id)?.sourceId !== needed) return false;
-    let started: { version?: unknown; bound?: unknown } = {};
+    let started: { version?: unknown; planId?: unknown; bound?: unknown } = {};
     try {
       started = JSON.parse(this.store.hostSetting(startBoundKey(spec.id)) || "{}") as typeof started;
     } catch {
       // Not written by this Catervas.
     }
     // An agent that an older Catervas started has no such note, and only matters where something binds at the start.
-    if (typeof started.bound !== "string") return this.startBoundOf(spec, null) === "";
-    return started.bound === this.startBoundOf(spec, typeof started.version === "string" ? started.version : null);
+    if (typeof started.bound !== "string") return !this.offersChatGptConnectors(spec);
+    const text = (value: unknown) => (typeof value === "string" ? value : null);
+    return started.bound === this.startBoundOf(spec, text(started.planId), text(started.version));
   }
 
   /** Changes that are on their way to an agent's runner. A thread that opens or gets a message waits for them. */
@@ -5476,6 +5476,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           writeCodexStart(start, detected.path, this.chatgptConnectors.overrides(id, planId, detected.version));
           launch.env[adapter.chatgptAccount.program] = start;
         }
+        // Read at the same moment as the file above: a switch that is pressed while the program starts must differ from it.
+        this.store.setHostSetting(startBoundKey(id), JSON.stringify({ version: detected.version, planId, bound: this.startBoundOf(spec, planId, detected.version) }));
         // The new runner numbers its events on from the last one in the history.
         this.store.setSeqOffset(id, 0);
         const config = this.liveConfigOf(spec, note);
@@ -5489,7 +5491,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           configHash: config.hash,
           install: adapter.docker?.install(detected.version) ?? [],
         });
-        this.store.setHostSetting(startBoundKey(id), JSON.stringify({ version: detected.version, bound: this.startBoundOf(spec, detected.version) }));
+
         // This start was given the tool a job's run reports through.
         this.store.setJobsEpoch(id, epoch);
         const client = await this.attach(this.record(id));
@@ -6044,11 +6046,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.carryOn(spec.id);
           // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
           if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
-            this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
+            this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account", "older-start");
           }
           // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
           // without any would send the person to a page for connectors that is gone, because it was told of it.
-          if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
+          if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program", "older-start");
           // A skill that was to leave after the work, or that came during a start.
           if (this.store.hostSetting(skillsLaterKey(spec.id))) this.skillsChanged(spec.id);
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
