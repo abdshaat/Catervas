@@ -220,15 +220,25 @@ describe("the turn that Antigravity CLI starts by itself when a command of an ea
     expect(await connection.rest("s1")).toBe("busy");
   });
 
-  it("is over when the program did nothing more for half a minute, because the program never says so", async () => {
+  it("waits half a minute for the first words, and is over ten seconds after the last thing that the program did", async () => {
     fakeTimers();
     const { connection, waits, update, ends } = await left();
     await ends("c_1");
     await vi.advanceTimersByTimeAsync(29_000);
+    expect(await connection.rest("s1")).toBe("busy");
     await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\nDone." }, messageId: "step-5" });
-    await vi.advanceTimersByTimeAsync(29_000);
+    await vi.advanceTimersByTimeAsync(9_000);
     expect(await connection.rest("s1")).toBe("busy");
     await vi.advanceTimersByTimeAsync(2_000);
+    expect(waits.at(-1)).toEqual([]);
+    expect(await connection.rest("s1")).toBe("rested");
+  });
+
+  it("is over when no words follow the end of the command", async () => {
+    fakeTimers();
+    const { connection, waits, ends } = await left();
+    await ends("c_1");
+    await vi.advanceTimersByTimeAsync(31_000);
     expect(waits.at(-1)).toEqual([]);
     expect(await connection.rest("s1")).toBe("rested");
   });
@@ -238,22 +248,48 @@ describe("the turn that Antigravity CLI starts by itself when a command of an ea
     const { connection, update, ends } = await left();
     await ends("c_1");
     await update({ sessionUpdate: "tool_call", toolCallId: "t_2", kind: "read", status: "in_progress", title: "Read a file" });
-    await vi.advanceTimersByTimeAsync(29_000);
+    await vi.advanceTimersByTimeAsync(9_000);
     await update({ sessionUpdate: "tool_call_update", toolCallId: "t_2", status: "completed" });
-    await vi.advanceTimersByTimeAsync(29_000);
+    await vi.advanceTimersByTimeAsync(9_000);
     expect(await connection.rest("s1")).toBe("busy");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await connection.rest("s1")).toBe("rested");
   });
 
-  it("does not begin when the person's stop ended the command", async () => {
+  it("is not kept going by a report of another command that still runs", async () => {
+    fakeTimers();
+    const all = program("gemini");
+    await all.open();
+    const turn = all.ask();
+    await all.starts("c_1");
+    await all.starts("c_2");
+    await all.answer();
+    await turn;
+    await all.ends("c_1");
+    await all.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\nDone." }, messageId: "step-5" });
+    for (let report = 0; report < 4; report++) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      await all.update({ sessionUpdate: "tool_call_update", toolCallId: "c_2", kind: "execute", status: "in_progress" });
+    }
+    expect(all.waits.at(-1)).toEqual([]);
+    // The other command still keeps the conversation open.
+    expect(await all.connection.rest("s1")).toBe("busy");
+  });
+
+  it("does not begin when the person's stop ended the command, inside a turn or after it", async () => {
     fakeTimers();
     const { connection, waits, starts, ends, answer, open, ask } = program("gemini");
     await open();
     const turn = ask();
     await starts("c_1");
+    await starts("c_2");
     connection.cancel("s1");
     await ends("c_1", "failed");
     await answer("cancelled");
     await turn;
+    // Antigravity CLI ends a command at a stop also when no turn is open.
+    connection.cancel("s1");
+    await ends("c_2", "failed");
     expect(waits.flat()).toEqual([]);
     expect(await connection.rest("s1")).toBe("rested");
   });
