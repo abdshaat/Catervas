@@ -36,6 +36,7 @@ type Inside = {
   refusedCalls: Map<string, unknown>;
   refusedSource(agentId: string, sessionId: string | null): { sourceId: string } | null;
   modelMovingFrom: Map<string, { centerId: string; sourceId: string; kind: string; label: string } | null>;
+  restThread(agentId: string, sessionId: string, gently: boolean): Promise<boolean>;
 };
 const inside = () => client.daemon.manager as unknown as Inside;
 /** A program that the agent runs now, read in a thread of its own. Null while the agent starts. */
@@ -248,6 +249,23 @@ describe("a move to a key of another kind at a usage limit", () => {
     inside().refusedCalls.delete(agent.id);
     expect(inside().refusedSource(agent.id, keeps.id)?.sourceId).toBe((await sourceOf(agent.id, "Main key")).id);
     expect(inside().refusedSource(agent.id, thread.id)?.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
+  }, 60_000);
+
+  it("lays a refusal on the key of the thread's own opening, also while that thread goes to rest", async () => {
+    const { agent, thread } = await withKeyAndToken("Rest under way", ["RUW1", "RUW2"]);
+    const keeps = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, keeps.id, "background 60000")).toMatch(/^started /);
+    limited.add("RUW1");
+    await refusedThenAnswered(agent.id, thread.id);
+    inside().refusedCalls.delete(agent.id);
+    // The end of a command sends the thread to rest. The program starts a turn of its own at that moment, and the
+    // refusal of that turn arrives before the program answered the rest.
+    const main = (await sourceOf(agent.id, "Main key")).id;
+    const rest = inside().restThread(agent.id, keeps.id, false);
+    // Asked before the program answers the rest.
+    const laidOn = inside().refusedSource(agent.id, keeps.id)?.sourceId;
+    await rest;
+    expect(laidOn).toBe(main);
   }, 60_000);
 
   it("lays a refusal on the key of the thread's own opening, also while the agent moves on to a third key", async () => {
