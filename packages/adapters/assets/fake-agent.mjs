@@ -219,7 +219,20 @@ const SERVICE_KEYS = {
   openrouter: "FAKE_OPENROUTER_KEY",
   claude: "FAKE_LONG_SIGN_IN",
 };
-const service = Object.keys(SERVICE_KEYS).find((kind) => process.env[SERVICE_KEYS[kind]]);
+/**
+ * A variable as one conversation reads it. As Claude Code's bridge does (claude-agent-acp 0.116.0, measured on
+ * 31 December 2026): the variables in the settings of an opening hold for that conversation alone, before the
+ * program's own, and an opening without them leaves the conversation with the program's own again.
+ */
+function envOf(sessionId, name) {
+  const given = sessionMetas.get(sessionId)?.claudeCode?.options?.settings?.env;
+  return typeof given?.[name] === "string" ? given[name] : process.env[name];
+}
+/** The kind of the key that a conversation thinks with: one of its opening first, then one of the program's start. */
+function serviceOf(sessionId) {
+  const given = sessionMetas.get(sessionId)?.claudeCode?.options?.settings?.env ?? {};
+  return Object.keys(SERVICE_KEYS).find((kind) => typeof given[SERVICE_KEYS[kind]] === "string") ?? Object.keys(SERVICE_KEYS).find((kind) => process.env[SERVICE_KEYS[kind]]);
+}
 /** Where it calls the model of each kind: the address that Catervas gave it at its start. */
 const SERVICE_HOSTS = { anthropic: "FAKE_ANTHROPIC_HOST", openai: "FAKE_OPENAI_HOST", google: "FAKE_GOOGLE_HOST", claude: "FAKE_CLAUDE_HOST" };
 
@@ -971,26 +984,34 @@ async function runPrompt(sessionId, text) {
       return "end_turn";
     }
     case "env":
+      say(sessionId, envOf(sessionId, rest[0]) ?? "(unset)");
+      return "end_turn";
+    // "process-env NAME": the variable as the program itself was started with it, whatever this conversation was given.
+    case "process-env":
       say(sessionId, process.env[rest[0]] ?? "(unset)");
       return "end_turn";
     // "service": the kind of the key that it runs on.
     case "service":
-      say(sessionId, service ?? "(none)");
+      say(sessionId, serviceOf(sessionId) ?? "(none)");
       return "end_turn";
-    // "think": calls its model, as a real program does for each reply, at the address and with the key that it was
-    // started with. The maker's answer is the reply. A 429 of the maker refuses the reply as a usage limit.
+    // "think [times]": calls its model, as a real program does for each step of a reply, at the address and with the
+    // key that this conversation has. The maker's answers are the reply. A 429 of the maker refuses the reply as a
+    // usage limit.
     case "think": {
-      const host = process.env[SERVICE_HOSTS[service]];
+      const service = serviceOf(sessionId);
+      const host = envOf(sessionId, SERVICE_HOSTS[service]);
       if (!host) {
         say(sessionId, "(no model address)");
         return "end_turn";
       }
-      const answer = await fetch(`${host}/v1/messages`, { method: "POST", headers: { "x-api-key": process.env[SERVICE_KEYS[service]], "content-type": "application/json" }, body: "{}" });
-      const words = await answer.text();
-      if (answer.status === 429) return { refused: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." };
-      // Any other refusal fails the reply with the maker's own words, as Claude Code's bridge passes them on.
-      if (!answer.ok) return { refused: `API Error: ${answer.status} ${words}` };
-      say(sessionId, words);
+      for (let call = 0; call < (Number(rest[0]) || 1); call++) {
+        const answer = await fetch(`${host}/v1/messages`, { method: "POST", headers: { "x-api-key": envOf(sessionId, SERVICE_KEYS[service]), "content-type": "application/json" }, body: "{}" });
+        const words = await answer.text();
+        if (answer.status === 429) return { refused: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." };
+        // Any other refusal fails the reply with the maker's own words, as Claude Code's bridge passes them on.
+        if (!answer.ok) return { refused: `API Error: ${answer.status} ${words}` };
+        say(sessionId, words);
+      }
       return "end_turn";
     }
     case "home":

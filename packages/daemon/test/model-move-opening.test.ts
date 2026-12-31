@@ -1,0 +1,187 @@
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fakeAdapter, registerAdapter } from "@catervas/adapters";
+import { withoutWorkspaceNote, type ModelCenterView, type StoredEvent } from "@catervas/core";
+import type { AgentView, GroupView } from "../src/index.js";
+import { Client, boot, tempHome } from "./helpers.js";
+
+/**
+ * A program that reads its model key from the settings of each conversation that opens, as Claude Code does
+ * (`settings.env`). Catervas starts it with no key variable, so an agent changes between kinds of keys, and takes its
+ * first key, while its program runs on (owner, 30 December 2026). Measured on the real bridge on 31 December 2026.
+ */
+registerAdapter({ ...fakeAdapter, id: "fake-opening", keysAtOpening: true });
+
+let home: string;
+let client: Client;
+let maker: http.Server;
+/** The keys that the maker refuses at their usage limit, by their last four letters. */
+const limited = new Set<string>();
+/** The maker holds its next answer until the test lets it go, as a call that is under way when another one is refused. */
+const hold = { next: false, release: null as (() => void) | null };
+
+const center = (agentId: string) => client.call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`);
+const addKey = (agentId: string, key: string, label: string) => client.call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key, label });
+const sourceOf = async (agentId: string, label: string) => (await center(agentId)).sources.find((each) => each.label === label)!;
+const inThread = async (agentId: string, sessionId: string, from = 0) => (await client.events(agentId)).slice(from).filter((each: StoredEvent) => each.sessionId === sessionId);
+const words = (events: StoredEvent[], role: "user" | "assistant") =>
+  events.flatMap((each) => (each.event.type === "message.delta" && each.event.role === role ? [role === "user" ? withoutWorkspaceNote(each.event.text).body : each.event.text] : []));
+const ends = (events: StoredEvent[]) => events.flatMap((each) => (each.event.type === "turn.end" ? [each.event.reason] : []));
+
+/** An agent on the program that takes its key at each opening, with an API key first and a pasted token of another kind after it. */
+async function withKeyAndToken(name: string, tails: [string, string]) {
+  const group = await client.call<GroupView>("POST", "/api/groups", { name: `${name} ${Date.now()}` });
+  const agent = await client.createAgent({ groupId: group.id, harness: { id: "fake-opening" }, start: false });
+  await addKey(agent.id, `sk-ant-api03-opening-main-${tails[0]}`, "Main key");
+  await addKey(agent.id, `sk-ant-oat01-opening-next-${tails[1]}`, "Pasted token");
+  await client.call<AgentView>("POST", `/api/agents/${agent.id}/start`);
+  const thread = await client.newSession(agent.id);
+  return { agent, thread, pid: () => client.ask(agent.id, thread.id, "pid") };
+}
+
+/** The reply to "think" was refused at the limit of the main key, and the message was answered after the move. */
+async function refusedThenAnswered(agentId: string, sessionId: string) {
+  const before = (await client.events(agentId)).length;
+  await client.prompt(agentId, sessionId, "think");
+  await client.waitForEvents(agentId, (all) => ends(all.slice(before).filter((each) => each.sessionId === sessionId)).length >= 2, 30_000);
+  return inThread(agentId, sessionId, before);
+}
+
+beforeAll(async () => {
+  // A stand-in for the maker: it refuses a key at its limit as Anthropic does, and says which key each other call had.
+  maker = http.createServer((request, response) => {
+    request.resume().on("end", async () => {
+      const tail = String(request.headers["x-api-key"] ?? request.headers.authorization ?? "").slice(-4);
+      if (hold.next) {
+        hold.next = false;
+        await new Promise<void>((release) => (hold.release = release));
+      }
+      if (limited.has(tail)) {
+        response.writeHead(429, { "content-type": "application/json" });
+        response.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit." } }));
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.end(`answered with ${tail}`);
+    });
+  });
+  await new Promise<void>((done) => maker.listen(0, "127.0.0.1", done));
+  process.env.CATERVAS_MODEL_UPSTREAM = `http://127.0.0.1:${(maker.address() as AddressInfo).port}`;
+  home = tempHome();
+  client = await boot(home);
+});
+
+afterAll(async () => {
+  await client.destroyAll();
+  await client.daemon.close();
+  delete process.env.CATERVAS_MODEL_UPSTREAM;
+  maker.close();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+describe("a program that takes its model key at each opening of a conversation", () => {
+  it("starts with no key variable, and each conversation thinks with the key that its opening gave it", async () => {
+    const { agent, thread } = await withKeyAndToken("Start", ["STA1", "STA2"]);
+    expect(await client.ask(agent.id, thread.id, "process-env FAKE_ANTHROPIC_KEY")).toBe("(unset)");
+    expect(await client.ask(agent.id, thread.id, "process-env FAKE_ANTHROPIC_HOST")).toBe("(unset)");
+    expect(await client.ask(agent.id, thread.id, "env FAKE_ANTHROPIC_HOST")).toMatch(new RegExp(`/agent/${agent.id}/model/anthropic/current$`));
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with STA1");
+  });
+
+  it("takes its first key at the next message, with the same program", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: `First key ${Date.now()}` });
+    const agent = await client.createAgent({ groupId: group.id, harness: { id: "fake-opening" } });
+    const thread = await client.newSession(agent.id);
+    const program = await client.ask(agent.id, thread.id, "pid");
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("(no model address)");
+    await addKey(agent.id, "sk-ant-api03-opening-first-FST1", "First key");
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with FST1");
+    expect(await client.ask(agent.id, thread.id, "pid")).toBe(program);
+    // A thread that opens now has the key too.
+    expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "think")).toBe("answered with FST1");
+  }, 60_000);
+});
+
+describe("a move to a key of another kind at a usage limit", () => {
+  it("keeps the agent's program, sends the message again, and the thread thinks with the next key", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Limit", ["LIM1", "LIM2"]);
+    const program = await pid();
+    limited.add("LIM1");
+    const events = await refusedThenAnswered(agent.id, thread.id);
+    const said = words(events, "assistant").join("");
+    expect(said).toContain("Main key reached its limit");
+    expect(said).toContain("answered with LIM2");
+    // The person's own message went again. No note of a restart went with it.
+    expect(words(events, "user")).toEqual(["think", "think"]);
+    expect(await pid()).toBe(program);
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
+    expect(await client.ask(agent.id, thread.id, "service")).toBe("claude");
+    expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "think")).toBe("answered with LIM2");
+  }, 60_000);
+
+  it("lets the reply of another thread end by itself, and that thread thinks with the next key from its next message", async () => {
+    const { agent, thread } = await withKeyAndToken("Other thread", ["OTH1", "OTH2"]);
+    const other = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, other.id, "think")).toBe("answered with OTH1");
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, other.id, "stream 200 30");
+    await client.waitForEvents(agent.id, (all) => words(all.slice(before).filter((each) => each.sessionId === other.id), "assistant").join("").includes("chunk 2 "));
+    limited.add("OTH1");
+    await refusedThenAnswered(agent.id, thread.id);
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === other.id)).length >= 1, 30_000);
+    const theirs = await inThread(agent.id, other.id, before);
+    expect(ends(theirs)).toEqual(["done"]);
+    expect(words(theirs, "assistant").join("")).toContain("chunk 200 ");
+    expect(words(theirs, "user")).toEqual(["stream 200 30"]);
+    expect(await client.ask(agent.id, other.id, "think")).toBe("answered with OTH2");
+  }, 60_000);
+
+  it("still answers a reply that is under way with the key of its kind, for each call that the reply still makes", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Under way", ["UND1", "UND2"]);
+    const program = await pid();
+    const other = await client.newSession(agent.id);
+    const before = (await client.events(agent.id)).length;
+    // The other thread's reply makes two calls. The first one is under way when the agent moves.
+    hold.next = true;
+    await client.prompt(agent.id, other.id, "think 2");
+    await expect.poll(() => hold.release !== null, { timeout: 10_000 }).toBe(true);
+    limited.add("UND1");
+    await refusedThenAnswered(agent.id, thread.id);
+    // The main key answers again. The reply under way never got the next key, and its second call leaves after the move.
+    limited.delete("UND1");
+    hold.release!();
+    hold.release = null;
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === other.id)).length >= 1, 30_000);
+    const theirs = await inThread(agent.id, other.id, before);
+    expect(words(theirs, "assistant").join("")).toBe("answered with UND1answered with UND1");
+    expect(ends(theirs)).toEqual(["done"]);
+    expect(await pid()).toBe(program);
+  }, 60_000);
+
+  it("goes back to the main key for the next message once its rest has ended, with the same program", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Back", ["BCK1", "BCK2"]);
+    const program = await pid();
+    limited.add("BCK1");
+    await refusedThenAnswered(agent.id, thread.id);
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with BCK2");
+    limited.delete("BCK1");
+    const main = await sourceOf(agent.id, "Main key");
+    await client.call("PATCH", `/api/agents/${agent.id}/model-center/sources/${main.id}`, { tryAgain: true });
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with BCK1");
+    expect((await center(agent.id)).agent.sourceId).toBe(main.id);
+    expect(await pid()).toBe(program);
+  }, 60_000);
+
+  it("starts the program again when the refused thread cannot take the next key, because a command of it still runs", async () => {
+    const { agent, thread } = await withKeyAndToken("Command", ["CMD1", "CMD2"]);
+    expect(await client.ask(agent.id, thread.id, "background 60000")).toMatch(/^started /);
+    limited.add("CMD1");
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, thread.id, "think");
+    await client.waitForEvents(agent.id, (all) => words(all.slice(before).filter((each) => each.sessionId === thread.id), "assistant").join("").includes("answered with CMD2"), 40_000);
+    // The message did not go again and again into a conversation that still held the first key.
+    expect(words(await inThread(agent.id, thread.id, before), "user").filter((each) => each === "think").length).toBeLessThanOrEqual(2);
+  }, 60_000);
+});
