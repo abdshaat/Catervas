@@ -1,13 +1,14 @@
 import { CodeReview } from "./code-review.js";
 import { isModeOption, isNoFreer, modeIn, modeName } from "./thread-mode.js";
 import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, readSettings, savedPermissions, usesOwnAddress, withoutPermission, type ConnectedService } from "./program-settings.js";
-import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
+import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, openingSettings, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
 import { listMark, ownWordsTitle, readAttachmentNote, requestIsOpen, shortTitle, titleOfMessage, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
+import { bestPlaces } from "./context/codemap/places.js";
 import { ContextCenter } from "./context/context-center.js";
 import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
@@ -111,7 +112,7 @@ import { KeptOverviews } from "./kept-overviews.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
 import { formerConnections } from "./former-connections.js";
-import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
+import { changedRequiredGuides, DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
 import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
@@ -133,14 +134,15 @@ import { AGENTS_CONNECTOR, isAgentsCall, type AgentsCaller } from "./agents-mcp.
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, saysUsageLimit, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
-import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
+import { MARKER, skillDescription, skillName, syncSkills, syncSkillsLive, type Library, type SkillInfo } from "./library.js";
 import type { HandedOver } from "./thread-tools.js";
 import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents, type SkillFolder } from "./skill-files.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemSection, hasEcosystemLines, withEcosystemLines, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
+import { withCurrentDefaults } from "./changed-instructions.js";
 import { GuideReads } from "./guide-reads.js";
-import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
+import { changedGuideLines, guidesInFull, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ChatGptConnectors, writeCodexStart } from "./chatgpt-connectors.js";
@@ -452,8 +454,29 @@ const CONNECTORS_LEFT_KEY = "connectors-left";
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 /** Where Catervas keeps that the person has written to an agent. */
 const heardPersonKey = (agentId: string) => `heard-person/${agentId}`;
-/** Where Catervas keeps the run of an agent, by its number, that began before a change which it takes only at a start. */
+/** Where Catervas keeps that a changed skill waits for the end of a running agent's work, or of its start. */
+const skillsLaterKey = (agentId: string) => `skills-later/${agentId}`;
+/** Where Catervas keeps what an agent's run began without: a RestartNote. */
 const restartWaitingKey = (agentId: string) => `restart-waiting/${agentId}`;
+
+/** What waits for the next start of a run. An older Catervas kept only the number of the run, for any change. */
+interface RestartNote {
+  /** The run, by its number. A note of an earlier run says nothing. */
+  epoch: number;
+  /** The choices that this run began with, as `takenAtStart` writes them. Set at the first change of one of them. */
+  began?: string;
+  /** Something else changed too, such as a permission taken away, which Catervas cannot compare with what the run began with. */
+  other?: true;
+  /** The person closed the notice, and nothing changed since. */
+  closed?: true;
+}
+
+/** The choices that an agent is given only at a start. */
+const takenAtStart = ({ approvals, toolchains, runtime, prTemplate, makesAgents }: AgentSpec) =>
+  JSON.stringify([approvals, toolchains, runtime, prTemplate, makesAgents]);
+
+/** Set once every agent that a person made was let make agents, which was off for each agent until 30 December 2026. */
+const AGENTS_MAKE_AGENTS_KEY = "agents-make-agents";
 const PORT_BLOCK = 20;
 /** How long an agent on this computer waits for the ports that Docker holds. A well Docker answers in some 20 ms. */
 const DOCKER_PORTS_MS = 2_000;
@@ -480,12 +503,6 @@ export const DEFAULT_INSTRUCTIONS_PATH = fileURLToPath(
 );
 /** The line that opens the default instructions, so that they are never added twice. */
 const DEFAULT_INSTRUCTIONS_MARK = "<!-- catervas:voice -->";
-/**
- * A rule the default instructions held until 25 December 2026. It made agents write a page for most requests, so it
- * left the default, and an agent made before that loses it at its next start. Only these exact words are taken out.
- */
-const OLD_REPORT_RULE =
-  "- A long report, such as a review, research or a plan, goes into a page or a pull request,\n  and the reply names it in a sentence or two.\n";
 function hasDefaultInstructions(content: string): boolean {
   return content.includes(DEFAULT_INSTRUCTIONS_MARK);
 }
@@ -741,7 +758,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
         record: (agentId) => this.record(agentId),
         writeGitIdentity: (spec) => this.writeGitIdentity(spec),
-        waitForRestart: (agentId) => this.waitForRestart(agentId),
+        skillsChanged: (agentId) => this.skillsChanged(agentId),
         attachSkillTo: (holder, name) => this.attachSkillTo(holder, name),
         detachSkillFrom: (holder, name) => this.detachSkillFrom(holder, name),
         views: this.views,
@@ -819,6 +836,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       },
       source: (accountId) => githubSource((route, accept) => this.github.download(accountId, route, accept)),
       parser: async () => (await import("./context/codemap/tree-sitter.js")).treeSitterParser(),
+      guides: (groupId) => this.items.knowledgePages(groupId).filter((page) => !page.empty).map((page) => ({ id: page.id, text: this.items.textOf(page.id) })),
       kept: path.join(this.catervasHome, "codemap"),
     });
     // context-codemap-check: after each merge to a mapped repository's base branch, build its map again and mark the
@@ -1536,7 +1554,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       prTemplate: null,
       jobsOnly: input.jobsOnly ?? false,
       access: {},
-      makesAgents: false,
+      // An agent that another agent made does not make more, unless the person switches that on.
+      makesAgents: !options.made,
       made: options.made ?? null,
     };
     const runtime = this.runtime(spec);
@@ -1605,12 +1624,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** Take the rule that left the default instructions out of an agent's own copy, when the person did not change it. */
-  private dropOldReportRule(agentId: string): void {
+  /** Bring an agent's own copy of the default instructions up to date, except for what the person changed in it. */
+  private updateDefaultInstructions(agentId: string): void {
     const file = this.harnessFiles(agentId).find((each) => each.id === "instructions");
-    if (!file?.content || !hasDefaultInstructions(file.content) || !file.content.includes(OLD_REPORT_RULE)) return;
+    if (!file?.content || !hasDefaultInstructions(file.content)) return;
+    const current = withCurrentDefaults(file.content);
+    if (current === file.content) return;
     try {
-      this.writeHarnessFile(agentId, file.id, file.content.replace(OLD_REPORT_RULE, ""));
+      this.writeHarnessFile(agentId, file.id, current);
     } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
     }
@@ -1673,8 +1694,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { note: known ? "" : github, github };
   }
 
-  /** The note for a message of a thread, from what the thread was told before. `request` is what the person wrote. */
+  /**
+   * The note for a message of a thread, from what the thread was told before. `request` is what the person wrote.
+   * `read` holds the guides whose text the note gives whole, or whose changes it gives, each with its version: once the
+   * message is sent, they count as read, so that no tool asks for them again (requiredGuidesUnread).
+   */
   private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, request: string, previous?: Record<string, string>) {
+    const reads = this.contextSession(spec.id, sessionId).guides;
+    const read = new Map<string, number>();
     const reader = { groupId, agentId: spec.id };
     const pages = this.items.knowledgePages(groupId);
     const files = this.context.list(groupId).files;
@@ -1687,17 +1714,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
     if (!previous || previous.groupId !== groupId) {
       const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
+      // After a restart of Catervas a thread gets this note again, without the guides that it read before.
+      const versionOf = new Map(pages.map((page) => [page.id, this.items.pageVersionOf(groupId, page.id)?.version]));
+      const known = pages.filter((page) => reads.has(page.id) && reads.get(page.id) === versionOf.get(page.id));
+      const files = bestPlaces(this.context.codeGraphs(groupId), request).map(({ repository, place }) => ({ repository, path: place.path }));
+      const inFull = guidesInFull(pages.filter((page) => !known.includes(page)), request, (id) => this.items.textOf(id), this.context.goneNames(groupId), this.context.guidesNaming(groupId, files));
+      for (const guide of inFull) {
+        const version = versionOf.get(guide.id);
+        if (guide.whole && version !== undefined) read.set(guide.id, version);
+      }
       const note = workspaceNote({
-        ...sources, knowledge: () => pages, request,
+        ...sources, knowledge: () => pages, request, guidesInFull: inFull,
         github: () => [stamp.github, stamp.place].filter(Boolean),
         projectContext: () => this.projectContext(spec, groupId, request),
       }, reader);
-      return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
+      return { stamp, read, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
     }
     const changes: string[] = [];
     if (stamp.github !== previous.github) changes.push("- Your GitHub account or repositories changed since your last message. The next lines hold now, in place of what you were told before.", stamp.github);
     if (stamp.place !== previous.place && stamp.place !== "") changes.push(stamp.place);
-    if (stamp.guides !== previous.guides) changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
+    if (stamp.guides !== previous.guides) {
+      changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
+      // The changed lines of a Required guide that the thread knows, so that it does not have to open the guide again.
+      const changed = changedRequiredGuides(this.items, groupId, reads);
+      for (const guide of changed) read.set(guide.id, guide.version);
+      if (changed.length > 0) changes.push(changed.map((guide) => `- ${guide.text}`).join("\n"));
+    }
     const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
     if (changed.length) {
       changes.push(`Replace the previous ${changed.join(", ")}. Discard removed rules. Read changed files again.`);
@@ -1706,7 +1748,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       for (const key of changed) Object.assign(update, { [key]: context[key] });
       changes.push(...projectContextLines(update));
     }
-    return { stamp, note: changes.join("\n") };
+    return { stamp, read, note: changes.join("\n") };
   }
 
   /** The note that tells an agent it runs under Catervas, written from its setup as it is now. */
@@ -1811,6 +1853,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       skills: spec.skills,
       github: spec.github,
       prTemplate: spec.prTemplate,
+      makesAgents: spec.makesAgents,
     });
     // An agent in no workspace has jobs of its own, and the copy gets a copy of each, switched off. A copy in a
     // workspace already sees the workspace's jobs.
@@ -1851,7 +1894,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       skillsDir: agentPaths(spec.id, this.catervasHome).skills,
       save: (patch) => {
         this.store.updateSpec({ ...this.record(spec.id).spec, ...patch });
-        if (patch.skills) this.waitForRestart(spec.id);
+        if (patch.skills) this.skillsChanged(spec.id);
         this.changed(spec.id);
       },
     };
@@ -2346,7 +2389,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const own = this.homeSkillDirs(agentId).get(name);
     if (own && !this.record(agentId).spec.skills.includes(name)) {
       removeAgentPlace(agentPaths(agentId, this.catervasHome).home, own.entry);
-      this.waitForRestart(agentId);
+      // Its workspace possibly gives one of the same name, which comes in its place now.
+      this.skillsChanged(agentId);
+      this.changed(agentId);
       return this.get(agentId);
     }
     this.detachSkillFrom(this.own(agentId), name);
@@ -2376,7 +2421,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       holder.save({ skills: [...holder.skills, name] });
     }
     const instructions = this.addEcosystemInstructions(agentId, ecosystem);
-    if (instructions === "written") this.waitForRestart(agentId);
+    // A new thread reads the lines by itself where the program reads new skills while it runs.
+    if (instructions === "written" && !getAdapter(this.record(agentId).spec.harness.id)?.readsNewSkills) this.waitForRestart(agentId);
     // Kept with the agent, so that the Agents page can say which ecosystems each agent was given.
     const given = this.record(agentId).spec;
     if (!(given.ecosystems ?? []).includes(ecosystem.id)) this.store.updateSpec({ ...given, ecosystems: [...(given.ecosystems ?? []), ecosystem.id] });
@@ -4526,7 +4572,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
       ],
     };
-    // Only an agent that the person let make agents is given the tools for it, so that they cost no other agent a token.
+    // An agent that the person does not let make agents is not given the tools for it, so that they cost it no token.
     const agents: McpServerSpec[] =
       spec.group && spec.makesAgents
         ? [{ ...workspace[0]!, name: AGENTS_CONNECTOR, url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/agents` } as McpServerSpec]
@@ -4729,9 +4775,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const modes = record.options.filter(isModeOption);
     if (modes.some((option) => spec.settings[option.id] !== record.spec.settings[option.id])) this.modeChosen(record);
     this.store.updateSpec(spec);
-    // What the agent is given only at a start.
-    const atStart = ({ approvals, toolchains, runtime, prTemplate, makesAgents }: AgentSpec) => JSON.stringify([approvals, toolchains, runtime, prTemplate, makesAgents === true]);
-    if (atStart(spec) !== atStart(record.spec)) this.waitForRestart(id);
+    if (takenAtStart(spec) !== takenAtStart(record.spec)) this.noteForRestart(record, { began: takenAtStart(record.spec) });
     // The name on its commits follows the account, or, with no account, the agent's own name.
     if (input.githubAccountId !== undefined || spec.name !== record.spec.name) this.writeGitIdentity(spec);
     // The workspace's page names the agent the goal is handed to.
@@ -4782,20 +4826,97 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store.setModeChosenAt(id, Date.now());
   }
 
+  /** The running agents, by id, with a changed skill that waits: the memory of `skillsLaterKey`, which is read at each event. */
+  private readonly skillsLater = new Set<string>();
+
+  private setSkillsLater(id: string, later: boolean): void {
+    if (later) this.skillsLater.add(id);
+    else this.skillsLater.delete(id);
+    if ((this.store.hostSetting(skillsLaterKey(id)) === "yes") !== later) this.store.setHostSetting(skillsLaterKey(id), later ? "yes" : "");
+  }
+
+  /**
+   * The skills that an agent can use changed. A stopped agent gets them at its next start. A running one gets them now,
+   * where its program reads them while it runs, and otherwise the change waits for a restart, as it does when the copying fails.
+   */
+  private skillsChanged(id: string): void {
+    const record = this.store.getAgent(id);
+    if (!record) return;
+    const adapter = getAdapter(record.spec.harness.id);
+    if (!adapter?.skillsDir || !adapter.readsNewSkills) return this.waitForRestart(id);
+    // This start possibly copied the skills before the change, so they are looked at again when it ends.
+    if (record.state === "starting") return this.setSkillsLater(id, true);
+    if (record.state !== "running") return;
+    const paths = agentPaths(id, this.catervasHome);
+    try {
+      const came = syncSkillsLive(this.uses(record.spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"), !this.isQuiet(id));
+      this.setSkillsLater(id, came === "later");
+      if (came === "refused") this.waitForRestart(id);
+    } catch (error) {
+      console.error(`Could not give ${record.spec.name} a changed skill while it runs: ${(error as Error).message}`);
+      this.setSkillsLater(id, false);
+      this.waitForRestart(id);
+    }
+  }
+
   /** A change of a running agent that it takes only at its next start. Kept until then, so that every page can say so. */
   waitForRestart(id: string): void {
     const record = this.store.getAgent(id);
-    if (record?.state !== "running" && record?.state !== "starting") return;
-    this.store.setHostSetting(restartWaitingKey(id), String(record.epoch));
+    if (!record) return;
+    this.noteForRestart(record, { other: true });
     this.changed(id);
   }
 
+  /** Note a change that a run takes only at the next start. `began` counts only at the first change of a choice in this run. */
+  private noteForRestart(record: AgentRecord, change: Pick<RestartNote, "began" | "other" | "closed">): void {
+    if (record.state !== "running" && record.state !== "starting") return;
+    const { closed: _closed, ...before } = this.restartNote(record) ?? { epoch: record.epoch };
+    this.store.setHostSetting(restartWaitingKey(record.spec.id), JSON.stringify({ ...change, ...before } satisfies RestartNote));
+  }
+
+  /** What waits for the next start of the agent's current run. */
+  private restartNote({ spec, epoch }: AgentRecord): RestartNote | null {
+    const kept = JSON.parse(this.store.hostSetting(restartWaitingKey(spec.id)) || "null") as RestartNote | number | null;
+    const note = typeof kept === "number" ? { epoch: kept, other: true as const } : kept;
+    return note?.epoch === epoch ? note : null;
+  }
+
+  /** The person closes the notice that changes wait. The changes stay, and the next one that waits says so again. */
+  closeRestartNotice(id: string): AgentView {
+    const note = this.restartNote(this.record(id));
+    if (!note) return this.get(id);
+    const { other: _other, ...rest } = note;
+    this.store.setHostSetting(restartWaitingKey(id), JSON.stringify({ ...rest, closed: true } satisfies RestartNote));
+    return this.changed(id);
+  }
+
   /** Whether a running agent has a change that waits for its next start, and whether Catervas starts it again itself. */
-  restartWaiting({ spec, state, epoch }: AgentRecord, idle: boolean): { itself: boolean } | undefined {
+  restartWaiting(record: AgentRecord, idle: boolean): { itself: boolean } | undefined {
+    const { spec, state } = record;
     if (state !== "running") return undefined;
     // A quiet agent is started again a moment later, which nobody has to read about.
     if (this.restartWhenIdle.has(spec.id) || (!idle && this.accountRestarts.has(spec.id))) return { itself: true };
-    return this.store.hostSetting(restartWaitingKey(spec.id)) === String(epoch) ? { itself: false } : undefined;
+    const note = this.restartNote(record);
+    if (!note || note.closed) return undefined;
+    // A choice that is back to what the run began with waits for nothing.
+    return note.other || (note.began !== undefined && note.began !== takenAtStart(spec)) ? { itself: false } : undefined;
+  }
+
+  /**
+   * Every agent that a person made can make agents, unless the person switches that off (owner, 30 December 2026). It was
+   * off for each agent before, so it is switched on once. An agent that another agent made stays without it. One that
+   * runs now gets the tools at its next start, and no notice asks for a restart that the person did not cause.
+   */
+  private letAgentsMakeAgents(): void {
+    if (this.store.hostSetting(AGENTS_MAKE_AGENTS_KEY)) return;
+    for (const record of this.store.listAgents()) {
+      const { spec } = record;
+      if (spec.made || spec.makesAgents) continue;
+      const waits = this.restartNote(record);
+      this.noteForRestart(record, { began: takenAtStart(spec), ...(!waits && { closed: true }) });
+      this.store.updateSpec({ ...spec, makesAgents: true });
+    }
+    this.store.setHostSetting(AGENTS_MAKE_AGENTS_KEY, "1");
   }
 
   /**
@@ -5191,10 +5312,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             target: { ...view, bin: adapter.docker?.bin ?? detected.path },
           }),
         });
+        this.setSkillsLater(id, false);
         if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"));
         this.writeGitIdentity(spec);
         keepAttachmentsOutOfGit(paths.workspace);
-        this.dropOldReportRule(spec.id);
+        this.updateDefaultInstructions(spec.id);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
         this.writeContext(spec);
@@ -5258,6 +5380,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         }
         this.store.setStoppedBy(id, null);
         this.setState(id, "running");
+        if (this.skillsLater.has(id)) this.skillsChanged(id);
         this.carryOn(id);
         this.jobs.onStarted(id);
         this.notices.onStarted(id);
@@ -5345,7 +5468,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   takeWaitingMessageBack(agentId: string, sessionId: string, id: string): ReturnType<WaitingMessages["takeBack"]> {
     this.waitingThread(agentId, sessionId);
     const back = this.waitingMessages.takeBack(agentId, sessionId, id);
-    this.restartIfQuiet(agentId);
+    this.whenQuiet(agentId);
     return back;
   }
 
@@ -5595,8 +5718,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return ![...this.delivering.keys()].some((key) => key.startsWith(`${id}/`));
   }
 
-  /** The restart that waited for the end of the agent's work, once nothing goes on in it any more. */
-  private restartIfQuiet(id: string): void {
+  /** The changed skills and the restart that waited for the end of the agent's work, once nothing goes on in it any more. */
+  private whenQuiet(id: string): void {
+    if (this.skillsLater.has(id) && !this.detaching && this.isQuiet(id)) this.skillsChanged(id);
     const waiting = this.restartWhenIdle.get(id);
     if (waiting && !this.detaching && this.isQuiet(id)) void this.restartToConnect(id, waiting).catch(() => undefined);
   }
@@ -5650,7 +5774,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
-      for (const key of [accountRestartKey(id), restartWaitingKey(id), heardPersonKey(id)]) if (this.store.hostSetting(key)) this.store.setHostSetting(key, "");
+      this.skillsLater.delete(id);
+      for (const key of [accountRestartKey(id), restartWaitingKey(id), skillsLaterKey(id), heardPersonKey(id)]) if (this.store.hostSetting(key)) this.store.setHostSetting(key, "");
       this.chatgptConnectors.forget(id);
       // The account ids that an agent from before 28 December 2026 kept of a ChatGPT plan it lost.
       if (this.store.hostSetting(`model-center-reopen/${id}`) !== null) this.store.setHostSetting(`model-center-reopen/${id}`, "[]");
@@ -5695,6 +5820,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async boot(waitMs: number | null = null): Promise<boolean> {
     this.uploads.start();
     this.splitWorkspaceModelCenters();
+    this.letAgentsMakeAgents();
     this.moveOwnModelAccess();
     // Jobs that belonged to Visibility, which left Catervas, go to their workspace's first agent, switched off, with a note.
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
@@ -5784,6 +5910,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
           // without any would send the person to a page for connectors that is gone, because it was told of it.
           if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
+          // A skill that was to leave after the work, or that came during a start.
+          if (this.store.hostSetting(skillsLaterKey(spec.id))) this.skillsChanged(spec.id);
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
           // A text is from an older Catervas.
           if (owed) this.restartForAccount(spec.id, owed.startsWith("[") ? (JSON.parse(owed) as string[]) : owed);
@@ -5995,8 +6123,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const id = newId("ses");
     // The workspace's context as it is now, so that a change since the agent started reaches this conversation.
     this.writeContext(record.spec);
+    // The model that the thread starts on goes with the opening, so that the conversation is never on another one.
+    const named = namedModel(record.spec.harness.id, this.homeReader(agentId));
+    const opening = openingSettings(record.spec.harness.id, settings, record.options.find(isModelOption), named, choices.model);
     try {
-      opened = await this.threadRest.open(() => client.request("session.new", { settings, conversation: id }));
+      opened = await this.threadRest.open(() => client.request("session.new", { settings: opening, conversation: id }));
     } catch (error) {
       const harness = getAdapter(record.spec.harness.id)?.displayName ?? "The harness";
       const said = (error as Error).message;
@@ -6025,7 +6156,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let options = opened.options;
     const initial = options?.find(isModelOption);
     const saved = settings[initial?.id ?? "model"];
-    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved, namedModel(record.spec.harness.id, this.homeReader(agentId)));
+    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? [], saved, named);
     if (!modelKnown && requested !== undefined && requested !== initial?.value && initial?.choices.some(item => item.value === requested)) {
       const reply = (await client
         .request("session.setOption", { sessionId: harnessSessionId, configId: initial.id, value: requested })
@@ -6269,7 +6400,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (left > 0) this.delivering.set(key, left);
       else {
         this.delivering.delete(key);
-        this.restartIfQuiet(message[0]);
+        this.whenQuiet(message[0]);
       }
     }
   }
@@ -6403,6 +6534,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     const delivery = this.contextSession(agentId, sessionId);
     let stamp: typeof delivery.stamp;
+    let given = new Map<string, number>();
     if (record.spec.group && takesWorkspaceNote(text)) {
       if (this.store.runSession(agentId, sessionId) !== null) {
         if (first) sent = withWorkspaceNote(sent, this.runNoteFor(record.spec, sessionId, record.spec.group.groupId, text));
@@ -6412,6 +6544,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const answer = !first && !automatic && !keepsQuestions ? this.threads.answerNote(agentId, sessionId) : "";
         sent = withWorkspaceNote(sent, [current.note, answer].filter((each) => each.trim() !== "").join("\n\n"));
         stamp = current.stamp;
+        given = current.read;
       }
     } else if (!record.spec.group && takesWorkspaceNote(text)) {
       const { note, github } = this.looseGitHubNote(record.spec, delivery.stamp?.github);
@@ -6422,9 +6555,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     await this.checkModel(record, session);
     await this.checkMode(session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
+    // Before the message goes, because the agent can call a tool at once.
+    const readBefore = new Map([...given.keys()].map((id) => [id, delivery.guides.get(id)]));
+    for (const [id, version] of given) delivery.guides.set(id, version);
     const send = () => this.sendToRunner(agentId, session.harnessSessionId, sent, automatic);
     await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
       .catch((error: Error) => {
+        for (const [id, version] of readBefore) version === undefined ? delivery.guides.delete(id) : delivery.guides.set(id, version);
         // Two windows can send at the same moment. The later message waits in its window for the end of this reply.
         if (error.message === STILL_WORKING) throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
         throw error;
@@ -7570,7 +7707,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (news) this.notices.onEvent(agentId, news);
     this.allowCatervasTool(agentId, stored);
     // A restart that was waiting for the agent's task to end can happen now.
-    this.restartIfQuiet(agentId);
+    this.whenQuiet(agentId);
   }
 
   /**

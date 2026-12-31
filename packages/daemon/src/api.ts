@@ -1303,6 +1303,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>("/api/agents/:id/restart", async (request) =>
     manager.restart(request.params.id),
   );
+  // The person closes the notice that changes wait for a restart. The changes stay.
+  routes.post<{ Params: Params }>("/api/agents/:id/restart-waiting/close", async (request) =>
+    manager.closeRestartNotice(request.params.id),
+  );
 
   // The harness's own instructions and settings for this agent, as text.
   routes.get<{ Params: Params }>("/api/agents/:id/files", async (request) =>

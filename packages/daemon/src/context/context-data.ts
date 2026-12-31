@@ -298,6 +298,38 @@ export class ContextData {
       .run(run.runId, run.at, JSON.stringify(run.files), groupId, name);
   }
 
+  // What a build of the code map keeps beside its files.
+
+  /** Keep which code file of a repository uses which, as JSON, in place of what an earlier build kept. */
+  setCode(groupId: string, repository: string, commit: string, graph: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO context_code (group_id, repository, describes_commit, graph) VALUES (?, ?, ?, ?)`).run(groupId, repository, commit, graph);
+  }
+
+  /** The repositories of a workspace with their kept graph, each with the commit it describes. */
+  codeCommits(groupId: string): { repository: string; commit: string }[] {
+    return this.db.prepare(`SELECT repository, describes_commit AS "commit" FROM context_code WHERE group_id = ? ORDER BY repository`).all(groupId) as { repository: string; commit: string }[];
+  }
+
+  code(groupId: string, repository: string): string | null {
+    return (this.db.prepare(`SELECT graph FROM context_code WHERE group_id = ? AND repository = ?`).get(groupId, repository) as { graph: string } | undefined)?.graph ?? null;
+  }
+
+  /** Give what was kept of one repository to another name of it. */
+  moveCode(groupId: string, from: string, to: string): void {
+    for (const table of ["context_code", "context_guide_names"]) this.db.prepare(`UPDATE OR REPLACE ${table} SET repository = ? WHERE group_id = ? AND repository = ?`).run(to, groupId, from);
+  }
+
+  setGuideNames(groupId: string, pageId: string, repository: string, names: { found: string[]; gone: string[] }): void {
+    this.db
+      .prepare(`INSERT OR REPLACE INTO context_guide_names (page_id, group_id, repository, found, gone) VALUES (?, ?, ?, ?, ?)`)
+      .run(pageId, groupId, repository, JSON.stringify(names.found), JSON.stringify(names.gone));
+  }
+
+  guideNames(groupId: string): { pageId: string; repository: string; found: string[]; gone: string[] }[] {
+    const rows = this.db.prepare(`SELECT page_id, repository, found, gone FROM context_guide_names WHERE group_id = ?`).all(groupId) as { page_id: string; repository: string; found: string; gone: string }[];
+    return rows.map((row) => ({ pageId: row.page_id, repository: row.repository, found: JSON.parse(row.found) as string[], gone: JSON.parse(row.gone) as string[] }));
+  }
+
   // Faults that repeat.
 
   /** Record that a conversation hit a fault. False when this conversation already hit it, which counts once. */

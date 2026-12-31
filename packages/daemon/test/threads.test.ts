@@ -427,14 +427,17 @@ it("requires the current guide in each thread before a workspace change", async 
   expect(await write(id)).toContain("Read the required guide");
   await tool(id, "read_artifact", { artifact: name });
   expect(await write(id)).toContain("page_");
-  expect(await write((await client.newSession(agent.id)).id)).toContain("Read the required guide");
+  // The first message of a new thread holds the text of the required guide, so that thread does not have to open it.
+  const { id: fresh } = await client.newSession(agent.id);
+  expect(await client.ask(agent.id, fresh, "workspace")).toMatch(/<guide id="page_\w+" name="Release rules" required="true">[^]*Use blue\./);
+  expect(await write(fresh)).toContain("page_");
   // An agent that changes a guide it has read knows the new text, so it does not read it again.
   await tool(id, "edit_artifact", { artifact: name, find: "Use blue.", replace: "Use red." });
   expect(await write(id)).toContain("page_");
   await tool(id, "delete_artifact", { artifact: name });
 });
 
-it("shows a thread what changed in a required guide it read, once, in place of the whole guide", async () => {
+it("shows a thread what changed in a required guide it read, once, with its next message", async () => {
   const [reader, writer] = [(await client.newSession(agent.id)).id, (await client.newSession(agent.id)).id];
   const name = "Paint rules";
   const long = Array.from({ length: 60 }, (_, line) => `- Rule ${line}: keep part ${line} as it is, and do not paint it before the person says so.`).join("\n");
@@ -443,20 +446,18 @@ it("shows a thread what changed in a required guide it read, once, in place of t
   const write = () => tool(reader, "create_page", { name: "A second receipt" });
   expect(await write()).toContain("page_");
   await tool(writer, "edit_artifact", { artifact: name, find: "- Use blue.", replace: "- Use red." });
-  const refused = await write();
-  expect(refused).toContain(`The required guide "Paint rules"`);
-  expect(refused).toContain("New or changed lines:\n- Use red.");
-  expect(refused).toContain("Lines that no longer hold:\n- Use blue.");
-  expect(refused).not.toContain("Rule 30");
-  expect(refused).toContain("then retry create_page");
-  // The changes were shown, so the same call goes through now.
+  const told = await client.ask(agent.id, reader, "workspace");
+  expect(told).toContain(`The required guide "Paint rules"`);
+  expect(told).toContain("New or changed lines:\n- Use red.");
+  expect(told).toContain("Lines that no longer hold:\n- Use blue.");
+  expect(told).not.toContain("Rule 30");
+  // The changes were shown, so the thread can change the workspace, and they do not come again.
   expect(await write()).toContain("page_");
-  // While another required guide was never read, the changes of this one are not counted as shown.
-  await tool(writer, "edit_artifact", { artifact: name, find: "- Use red.", replace: "- Use green." });
+  expect(await client.ask(agent.id, reader, "workspace")).not.toContain("Use red.");
+  // A required guide that is new in the middle of a thread is named, and must still be read.
   await tool(writer, "create_guide", { name: "Second rules", markdown: "Use when: every task\n\n- Work slowly." });
   expect(await write()).toContain("Read the required guide");
   await tool(reader, "read_artifact", { artifact: "Second rules" });
-  expect(await write()).toContain("- Use green.");
   expect(await write()).toContain("page_");
   await tool(writer, "read_artifact", { artifact: "Second rules" });
   await tool(writer, "delete_artifact", { artifact: "Second rules" });

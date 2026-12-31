@@ -335,14 +335,46 @@ export class AcpConnection implements HarnessConnection {
    * Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
    * The session option `settings` carries what Catervas sets for this agent, so that nothing is written into the
    * program's own settings file, and `mcpServers` the connections of the person's Claude account that are on for it.
+   * The model of the conversation is one of these settings (see `modelToOpenOn`).
    */
-  private claudeCodeParams(): { _meta?: { claudeCode: { options: Record<string, unknown> } } } {
+  private claudeCodeParams(settings: Record<string, string> = {}): { _meta?: { claudeCode: { options: Record<string, unknown> } } } {
+    const model = this.modelToOpenOn(settings);
     const options = {
       ...(this.harnessId === "claude-code" && { forwardSubagentText: true }),
-      ...(this.programSettings && { settings: this.programSettings }),
+      ...((this.programSettings || model !== undefined) && { settings: { ...this.programSettings, ...(model !== undefined && { model }) } }),
       ...(Object.keys(this.programServers).length > 0 && { mcpServers: this.programServers }),
     };
     return Object.keys(options).length > 0 ? { _meta: { claudeCode: { options } } } : {};
+  }
+
+  /** The models that the program listed in this run. Only one of them can be part of the opening of a conversation. */
+  private readonly listedModels = new Set<string>();
+
+  private noteListedModels(options: readonly HarnessOption[]): void {
+    for (const option of options) {
+      if (option.id === "model" || option.category === "model") for (const choice of option.choices) this.listedModels.add(choice.value);
+    }
+  }
+
+  /** Whether the program reads the model of a conversation from the settings of its opening: Claude Code and its like. */
+  private opensOnModel(): boolean {
+    return this.harnessId === "claude-code" || this.programSettings !== undefined;
+  }
+
+  /**
+   * The model that a conversation of Claude Code is opened or picked up on, as a setting of that conversation alone.
+   * Without it the conversation begins on the start model of the program, which follows the account and can change
+   * from one day to the next, and it gets its own model only with a later command (owner's report of 24 December
+   * 2026: Fable answered in threads that showed Opus). Measured on 30 December 2026 with claude-agent-acp 0.116.0:
+   * with this setting the first request already names the model, and a conversation that is picked up again comes
+   * back on it. The bridge takes any name without a word, so only a name that the program itself listed in this run
+   * is given. The first conversation of a run gets its model with the command alone, and `applySettings` still asks
+   * the program to confirm the model of every conversation.
+   */
+  private modelToOpenOn(settings: Record<string, string>): string | undefined {
+    if (!this.opensOnModel()) return undefined;
+    const model = settings.model;
+    return model !== undefined && model !== "default" && this.listedModels.has(model) ? model : undefined;
   }
 
   /** The first conversation after the start: true once the others may open, false when it did not open. */
@@ -378,7 +410,7 @@ export class AcpConnection implements HarnessConnection {
       cwd,
       mcpServers: this.usableServers(conversation),
       ...this.systemPromptParams(),
-      ...this.claudeCodeParams(),
+      ...this.claudeCodeParams(settings),
     }));
     if (!result || typeof result.sessionId !== "string") {
       throw new Error("The harness did not return a session id.");
@@ -386,7 +418,24 @@ export class AcpConnection implements HarnessConnection {
     const sessionId: string = result.sessionId;
     this.withoutTasks.add(sessionId);
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
-    return { sessionId, options: this.remember(sessionId, await this.applySettings(sessionId, result.configOptions, settings)) };
+    const options = await this.applySettings(sessionId, result.configOptions, settings);
+    this.dropUnofferedModel(sessionId, options);
+    return { sessionId, options: this.remember(sessionId, options) };
+  }
+
+  /**
+   * A model that the program did not offer when the conversation opened is not owed when the conversation is picked
+   * up again. The model that a thread starts on comes from the list that the agent last showed, and the program can
+   * list other models now. The conversation never was on such a model, so a pick-up must not wait for it.
+   */
+  private dropUnofferedModel(sessionId: string, options: readonly HarnessOption[]): void {
+    const opened = this.opened.get(sessionId);
+    const model = options.find((option) => option.id === "model" || option.category === "model");
+    if (!opened || !model || !this.opensOnModel()) return;
+    const wanted = opened.settings[model.id];
+    if (wanted === undefined || wanted === "default" || model.choices.some((choice) => choice.value === wanted)) return;
+    const { [model.id]: _unoffered, ...kept } = opened.settings;
+    opened.settings = kept;
   }
 
   /**
@@ -430,7 +479,7 @@ export class AcpConnection implements HarnessConnection {
           cwd,
           mcpServers: this.usableServers(conversation),
           ...this.systemPromptParams(),
-          ...this.claudeCodeParams(),
+          ...this.claudeCodeParams(settings),
         };
         if (this.needsNoPlayback(sessionId)) {
           const resumed = await this.request("session/resume", params).catch(() => null);
@@ -532,6 +581,7 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
   ): Promise<HarnessOption[]> {
     let options = this.options(reported);
+    this.noteListedModels(options);
     this.checkModel(options, settings.model);
     if (this.harnessId === "codex") {
       const model = options.find(option => option.id === "model");

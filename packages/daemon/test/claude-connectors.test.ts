@@ -345,6 +345,19 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     await expect(view(other.id)).rejects.toMatchObject({ status: 400 });
   });
 
+  it("leave the model of a thread in the opening of its conversation, beside the settings of Catervas", async () => {
+    const agent = await make();
+    // The first conversation of a run teaches the program's list of models, and starts on the program's own.
+    expect(await say(agent, "opened-on")).toBe("default");
+    await settled(agent);
+    // From then on a thread is born on its model: the program is on it before any command comes.
+    const thread = await client.daemon.manager.newSession(agent.id, { model: "large" });
+    expect(await client.ask(agent.id, thread.id, "opened-on")).toBe("large");
+    const settings = JSON.parse(await client.ask(agent.id, thread.id, "session-meta")).claudeCode.options.settings;
+    expect(settings).toMatchObject({ disableClaudeAiConnectors: true, model: "large" });
+    expect(await client.ask(agent.id, thread.id, "model")).toBe("large");
+  });
+
   it("stay away from an agent whose person switched none on, also when its program is signed in some other way", async () => {
     const agent = await make();
     expect(await env(agent, "ENABLE_CLAUDEAI_MCP_SERVERS")).toBe("false");

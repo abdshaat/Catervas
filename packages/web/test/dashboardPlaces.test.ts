@@ -10,6 +10,7 @@ describe("the addresses of the browser dashboard", () => {
     { at: "settled" },
     { at: "artifacts" },
     { at: "artifact", id: "page_1a2b" },
+    { at: "artifact", id: "page_1a2b", group: "grp_1" },
     { at: "schedule" },
     { at: "devices" },
     { at: "agent", agent: "ag_1" },
@@ -28,6 +29,7 @@ describe("the addresses of the browser dashboard", () => {
     for (const bad of ["..", "a%2Fb", "a?b=c", "a b", "-a", "a".repeat(101)]) {
       expect(readRoute(`#/agent/${bad}`)).toEqual({ at: "home" });
       expect(readRoute(`#/artifact/${bad}`)).toEqual({ at: "home" });
+      expect(readRoute(`#/artifact/page_1/${bad}`)).toEqual({ at: "home" });
       expect(readRoute(`#/thread/ag_1/${bad}`)).toEqual({ at: "home" });
     }
   });

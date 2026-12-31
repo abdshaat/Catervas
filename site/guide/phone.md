@@ -1,3 +1,7 @@
+---
+description: What a phone can do with the agents on your computer, how to sign in or use a code, how to remove a phone, and what catervas.com sees.
+---
+
 # Control your agents from your phone
 
 You can talk to your agents from your phone. The agents, your files and your threads stay on your computer. The phone app is not in the app stores yet.
@@ -60,6 +64,10 @@ The code works once, for five minutes. Do not share it.
 
 The app opens with a new thread in one of your workspaces. Write what must happen and press the arrow. The name of the agent is below the message box. Press the name to choose another agent of the same workspace.
 
+### An artifact in a thread
+
+When an agent makes or changes a page, a sheet or a whiteboard, a card with its name shows in the thread. Press the card to read the artifact. **Back** leads to the same place in the thread. In the browser, a dark button above the message box names the artifact while its card is out of sight below.
+
 ### Commands
 
 Press the `/` button in the message box, or type `/`. A list of commands opens above the box. Type more letters to make the list shorter, then press a command to run it.
@@ -80,7 +88,7 @@ Move your finger from left to right, on any screen, and the sidebar opens. The b
 - **The name of the workspace** at the top. Press it to change to another workspace. A number beside a workspace says how many things wait on you there.
 - **Waiting on you** shows each question and each approval. You answer there. The work that goes on is below.
 - **Settled** shows the finished threads and what came of them.
-- **Artifacts** shows the documents, sheets and whiteboards of the workspace, to read.
+- **Artifacts** shows the documents, sheets and whiteboards of the workspace, to read. In a long list, the four that changed last are at the top. Press a kind, such as **Sheets**, to see only that kind. A number beside an artifact says how many artifacts are inside it. Press the number to see them.
 - **Schedule** shows each job, when it wakes up and how its last run ended.
 - **Agents** shows each agent with its five newest threads. Press **View more**, or the name of the agent, to see all of its threads.
 - **Your computer** at the bottom. Press it to change the computer, add one, or manage your account.

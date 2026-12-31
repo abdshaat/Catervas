@@ -1,3 +1,8 @@
+---
+title: "Context center: shared rules, guides and memory for agents"
+description: How the Context center gives every agent of a workspace the same project description, memory, workflows, code map and guides.
+---
+
 # Context center
 
 The Context center gives each agent the same project rules, guides and lessons. New agents receive the current context at the first ordinary message. Each workspace has its own context, and nothing in it reaches another workspace.
@@ -6,7 +11,7 @@ The Context center also holds the workspace's **guides**: the pages for agents, 
 
 The context has four kinds of file:
 
-- **Project description**: the facts that the code does not show. Examples are what the product does, who uses it, its repositories, its base branch and the command that checks each repository.
+- **Project description**: the facts that the code does not show. Examples are what the product does, who uses it, its repositories, its base branch and the command that checks each repository. It has the largest effect on the work, so write it first.
 - **Memory**: a list of items. Each item is a lasting rule from a person, or a lesson that an agent learned, such as a trap to avoid.
 - **Workflows**: the steps that an agent follows to fix a bug, to build a feature and to build a new application.
 - **Code map**: for each connected GitHub repository, an index of its areas and one note for each area.
@@ -16,8 +21,9 @@ The context has four kinds of file:
 A guide is a page for the agents of the workspace, not for people. Every agent of the workspace reads guides. A guide keeps every version, as any page does.
 
 - **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to read it there. To change it, press **Open in the page editor**. Guides do not show in Artifacts or in the search that **Ctrl K** opens. When an agent makes or changes a guide, the chat, the panel beside it and **Activity** do not show it.
-- **Required guides come first.** Start a guide with `Use when: every task.` to make it required. Catervas also recognises **About this workspace**, **Standing rules** and **Agent guide: standing rules**. Keep required guides short. Put detailed steps in separate guides for specific tasks.
-- **Other guides depend on the task.** The first message includes a short list: first the guides whose name and "Use when" line fit the words of your message, then the guides that agents read last. Agents can search all guides. For example, a guide can start with `Use when: a release fails.` Keep this line short, because the list shows its first 120 characters.
+- **Required guides come first.** Start a guide with `Use when: every task.` to make it required. Catervas also recognises **About this workspace**, **Standing rules** and **Agent guide: standing rules**. Their text is in the first message of each conversation, up to 24,000 characters together, so keep them short. Put detailed steps in separate guides for specific tasks.
+- **Other guides depend on the task.** The first message holds the text of the one or two guides that fit your request best. Catervas compares the start of your message with the name and the "Use when" line of each guide, and with the code files that the guide names. From a long guide, only the parts that fit are there. The message also includes a short list of the other guides: first those that fit the words of your message, then those that agents read last. Agents can search all guides. For example, a guide can start with `Use when: a release fails.` Keep this line short, because the list shows its first 120 characters.
+- **Guides that grow old.** Each build of the code map looks for the files and names of code that a guide writes between backticks. When a name was in the code and is gone, agents see that beside the guide, so that they do not rely on it.
 - **New guides.** When an agent makes a page whose first line starts with "Use when:", the page becomes a guide. A page that you or an agent make inside a guide is a guide too. A page that you write in the editor stays in Artifacts until you move it. Agents make guides for their own notes, rules and plans.
 - **Moving a page.** To move a page to the Context center, open its **⋯** menu and choose **Move to Context center**. To move a guide back, choose **Move to Artifacts**. The pages inside it move with it, and it keeps its text and versions.
 - **Append-only guides.** A guide can be append-only, such as a decision log. Agents can then only add text at its end, and you can still change any part of it. To switch this on or off, open the guide's **⋯** menu. A guide that moves back to Artifacts stops being append-only.
@@ -30,7 +36,7 @@ Catervas checks the current project context before each ordinary message. A comm
 
 A change to memory sends the current memory to the agent on its next ordinary message. A new guide, or a changed required guide, is named on the next ordinary message too. Older versions remain available for recovery.
 
-In an ordinary thread, Catervas checks that the agent read each nonempty required guide before it changes workspace pages or settles a request. When a required guide changes after the agent read it, Catervas shows the agent the changed lines, and the agent then goes on. After a large change, the agent must read the whole guide again. This check applies to the workspace connection. It cannot check every local command or prove that an agent followed each instruction.
+The required guides are in the first message, so an agent does not have to open them. When a required guide changes, the next ordinary message shows the agent the changed lines. If the required guides are too long for the first message, or a change is too large to show, Catervas asks the agent to read the guide before it changes workspace pages or settles a request. This check applies to the workspace connection. It cannot check every local command or prove that an agent followed each instruction.
 
 ## What happens after a task
 
@@ -96,6 +102,10 @@ Each item of the memory shows its full text, its kind, the day it was written, w
 
 When the project description is empty, the page says what to write in it. Press **Start from an outline** to fill the editor with one heading for each subject. Then write under each heading and press **Save**.
 
+### Before you finish
+
+Give the project description a section with the heading `## Before you finish`. Write there what an agent must do at the end of each change: each check with its exact command, and each file to update, such as the changelog or the docs. Catervas puts this section last in what agents read. When there is no such section, Catervas tells the agent to run the checks that the project description names.
+
 ## The base branch and the workflows
 
 Each workflow tells the agent which branch new work starts from. Catervas reads this branch from the project description:
@@ -121,6 +131,8 @@ Press **Waiting proposals** in the list to see them. Each proposal shows:
 - why the agent proposes it,
 - the evidence, such as a test, a pull request or a run,
 - the text now and the text after the change, both formatted.
+
+An agent names the place as it knows it, such as a folder of the code. Catervas finds the file that takes the lesson, for example the note of that area, and tells the agent where the lesson went.
 
 For each proposal, do one of these:
 
@@ -162,6 +174,6 @@ After a merge to the base branch, Catervas checks the code map. A note whose fol
 
 Press **What agents see** to learn what each agent of the workspace receives from the Context center.
 
-Every agent receives the project description, the memory, the code map index and the list of workflows in the note on the first message of each conversation. Under the code map, the note shows the start of each lesson that agents added to the code map notes, so that a lesson helps before an agent opens the note. A run of a job or a loop receives only the project description, the memory and the start of a few lessons that fit its step. The code map notes and the workflows are Markdown files in the folder `~/.catervas/context` of the agent's home folder, and the note gives the path of each one. Catervas writes nothing in the agent program's own folders, settings or skills: the agent reads these files only when it needs them.
+Every agent receives the project description, the memory and the text of the guides that the work needs, in the note on the first message of each conversation. From the code map, the note names up to eight code files that fit your request, each with a test and files that use it. The list is a start for the agent's own search. Under it are the lessons that agents added to the code map notes. Those that fit your request have their whole text, and the others show their start. The note also names each workflow that you changed. A run of a job or a loop receives only the project description, the memory and the start of a few lessons that fit its step. The code map notes and the workflows are Markdown files in the folder `~/.catervas/context` of the agent's home folder, and the note says where they are. Catervas writes nothing in the agent program's own folders, settings or skills: the agent reads these files only when it needs them.
 
 This part also shows the size of the project description and of the memory, in characters.

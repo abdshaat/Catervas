@@ -1,3 +1,8 @@
+---
+title: "Talk to an agent from Slack"
+description: How to make a Slack app for each agent, choose its Slack workspace, and talk to the agent or answer its questions from Slack.
+---
+
 # Slack
 
 Each agent can have a Slack app of its own, so you can talk to the agent from Slack. In Discord, one bot serves every agent. In Slack, you connect each agent on its own. So one agent's app can be in one Slack workspace, and another agent's app can be in a different Slack workspace. The agent answers with the AI model that you connected to it, because Catervas provides no AI model.

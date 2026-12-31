@@ -15,6 +15,14 @@ describe("the agent programs that come with Catervas", () => {
     expect(Object.keys(getAdapter("codex")!.modelKinds!)).toEqual(["chatgpt"]);
     expect(getAdapter("gemini")?.modelKinds).toEqual({ google: { env: "GEMINI_API_KEY", proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" } } });
   });
+
+  it("read a skill that is put in their folder while they run", () => {
+    expect(builtinAdapters.map((adapter) => adapter.readsNewSkills)).toEqual([true, true, true]);
+    // Nobody measured it of a program that Catervas does not know, so there a skill waits for a restart.
+    const own = { id: "own", displayName: "Own", binaries: ["own"], launch: { kind: "binary" as const, args: [] }, skillsDir: "{{profile}}/skills" };
+    expect(manifestAdapter(own).readsNewSkills).toBeUndefined();
+    expect(manifestAdapter({ ...own, readsNewSkills: true }).readsNewSkills).toBe(true);
+  });
 });
 
 describe("a program file of a person's own", () => {

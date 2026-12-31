@@ -51,6 +51,8 @@ export const HarnessManifest = z.object({
   directories: z.array(z.string()).default([]),
   /** Where the harness looks for skills, inside the agent's profile. */
   skillsDir: z.string().optional(),
+  /** Whether the harness reads that folder again while it runs. */
+  readsNewSkills: z.literal(true).optional(),
   /** Other folders in the agent's profile where the harness looks for skills, and where Catervas never puts any. */
   moreSkillsDirs: z.array(z.string()).optional(),
   /** The harness's own instructions and settings files, which the dashboard offers for editing. */
@@ -250,6 +252,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.skillsDir !== undefined && {
       skillsDir: (paths) => manifest.skillsDir!.replaceAll("{{profile}}", paths.home),
     }),
+    ...(manifest.readsNewSkills && { readsNewSkills: true as const }),
     ...(manifest.moreSkillsDirs !== undefined && {
       moreSkillsDirs: (paths) => manifest.moreSkillsDirs!.map((dir) => dir.replaceAll("{{profile}}", paths.home)),
     }),

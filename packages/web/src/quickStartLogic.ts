@@ -58,7 +58,7 @@ export function startPrograms(harnesses: HarnessView[], signedIn: Record<string,
 export const START_IDEAS = [
   { label: "Build a small website", text: "Build a one-page website for a small bakery, and show it to me." },
   { label: "Plan a project", text: "Help me plan a project. Ask me three short questions first, then write the plan as a page." },
-  { label: "Explain some code", text: "Clone a public GitHub repository that I name, and explain in plain words how it works. Ask me for its address first." },
+  { label: "Explain some code", text: "Clone a public GitHub repository that I name, and explain its architecture and main code paths. Ask me for its address first." },
 ] as const;
 
 export const START_NAME = "My project";
