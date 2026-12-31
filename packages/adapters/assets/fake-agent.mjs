@@ -988,7 +988,9 @@ async function runPrompt(sessionId, text) {
       const answer = await fetch(`${host}/v1/messages`, { method: "POST", headers: { "x-api-key": process.env[SERVICE_KEYS[service]], "content-type": "application/json" }, body: "{}" });
       const words = await answer.text();
       if (answer.status === 429) return { refused: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." };
-      say(sessionId, answer.ok ? words : `The model call failed: ${answer.status}`);
+      // Any other refusal fails the reply with the maker's own words, as Claude Code's bridge passes them on.
+      if (!answer.ok) return { refused: `API Error: ${answer.status} ${words}` };
+      say(sessionId, words);
       return "end_turn";
     }
     case "home":

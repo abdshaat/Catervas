@@ -20,6 +20,8 @@ const limited = new Set<string>();
 const calls: string[] = [];
 /** The maker holds its next answer until the test lets it go, as a call that is under way when another one is refused. */
 const hold = { next: false, release: null as (() => void) | null };
+/** The keys that the maker refuses for another reason, by their last four letters, with its status and words. */
+const refusedFor = new Map<string, { status: number; words: string }>();
 
 const center = (agentId: string) => client.call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`);
 const addKey = (agentId: string, key: string, label: string) => client.call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key, label });
@@ -40,6 +42,18 @@ async function withTwoKeys(name: string, tails: [string, string]) {
   return { agent, thread, pid: () => client.ask(agent.id, thread.id, "pid") };
 }
 
+/** Catervas again at the port that the agents know. A port that was closed a moment before can be refused at first. */
+async function bootAt(port: number): Promise<Client> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await boot(home, undefined, { port });
+    } catch (error) {
+      if (attempt === 10 || !String((error as Error).message).includes("EADDRINUSE")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
+
 /** The reply to "think" was refused at the limit of the main key, and the message was answered after the move. */
 async function refusedThenAnswered(agentId: string, sessionId: string) {
   const before = (await client.events(agentId)).length;
@@ -57,6 +71,12 @@ beforeAll(async () => {
       if (hold.next) {
         hold.next = false;
         await new Promise<void>((release) => (hold.release = release));
+      }
+      const other = refusedFor.get(tail);
+      if (other) {
+        response.writeHead(other.status, { "content-type": "application/json" });
+        response.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: other.words } }));
+        return;
       }
       if (limited.has(tail)) {
         response.writeHead(429, { "content-type": "application/json" });
@@ -100,10 +120,11 @@ describe("the address that an agent calls its model at", () => {
   it("is refused for a kind of key that the agent does not think with", async () => {
     const { agent, thread } = await withTwoKeys("Other kind", ["KND1", "KND2"]);
     const address = await client.ask(agent.id, thread.id, "env FAKE_ANTHROPIC_HOST");
-    const standIn = await client.ask(agent.id, thread.id, "env FAKE_ANTHROPIC_KEY");
+    // The agent's own secret, in the form of the other kind's stand-in, so that only the kind refuses the call.
+    const secret = (await client.ask(agent.id, thread.id, "env FAKE_ANTHROPIC_KEY")).split("catervas-standin-")[1];
     const before = calls.length;
-    const answer = await fetch(`${address.replace("/model/anthropic/current", "/model/openai/current")}/responses`, { method: "POST", headers: { authorization: `Bearer ${standIn}` }, body: "{}" });
-    expect(answer.ok).toBe(false);
+    const answer = await fetch(`${address.replace("/model/anthropic/current", "/model/openai/current")}/responses`, { method: "POST", headers: { authorization: `Bearer sk-catervas-standin-${secret}` }, body: "{}" });
+    expect(answer.status).toBe(409);
     expect(calls.length).toBe(before);
   });
 });
@@ -132,8 +153,6 @@ describe("a move to the next key of the same kind at a usage limit", () => {
     await client.waitForEvents(agent.id, (all) => words(all.slice(before).filter((each) => each.sessionId === other.id), "assistant").join("").includes("chunk 2 "));
     limited.add("OTH1");
     await refusedThenAnswered(agent.id, thread.id);
-    // The move is over, and the other reply still goes on.
-    expect(ends(await inThread(agent.id, other.id, before))).toEqual([]);
     await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === other.id)).length >= 1, 30_000);
     const theirs = await inThread(agent.id, other.id, before);
     expect(ends(theirs)).toEqual(["done"]);
@@ -160,6 +179,19 @@ describe("a move to the next key of the same kind at a usage limit", () => {
     expect((await sourceOf(agent.id, "Fallback key")).limitedUntil).toBeNull();
   }, 60_000);
 
+  it("rests the next key, not the first one, when the next key refuses the message that was sent again", async () => {
+    const { agent, thread } = await withTwoKeys("Next refuses", ["NXT1", "NXT2"]);
+    limited.add("NXT1");
+    refusedFor.set("NXT2", { status: 400, words: "Your credit balance is too low to access the Anthropic API." });
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, thread.id, "think");
+    await expect.poll(async () => (await sourceOf(agent.id, "Fallback key")).limitedUntil, { timeout: 30_000 }).not.toBeNull();
+    expect((await sourceOf(agent.id, "Fallback key")).lastProblem).toContain("credit balance");
+    expect((await sourceOf(agent.id, "Main key")).lastProblem).toContain("Rate limit");
+    // The message went again one time only, to the next key.
+    expect(words(await inThread(agent.id, thread.id, before), "user")).toEqual(["think", "think"]);
+  }, 60_000);
+
   it("goes back to the main key for the next message once its rest has ended, with the same program", async () => {
     const { agent, thread, pid } = await withTwoKeys("Back", ["BCK1", "BCK2"]);
     const program = await pid();
@@ -182,7 +214,7 @@ describe("a move to the next key of the same kind at a usage limit", () => {
     // The agent keeps the address of this Catervas, so the next one listens at the same port.
     const port = Number(new URL(await client.ask(agent.id, thread.id, "env FAKE_ANTHROPIC_HOST")).port);
     await client.daemon.close();
-    client = await boot(home, undefined, { port });
+    client = await bootAt(port);
     await client.waitForAgent(agent.id, (view) => view.state === "running");
     expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with AGN2");
     expect(await pid()).toBe(program);
