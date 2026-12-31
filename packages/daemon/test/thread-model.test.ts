@@ -96,6 +96,12 @@ it("leaves the opening as it is when a model is chosen already, or when none is 
   expect(openingSettings("claude-code", {}, CLAUDE_LIST, "claude-custom-1")).toEqual({});
 });
 
+it("leaves the opening as it is for a thread that asks for a model of its own", () => {
+  // A job can ask for a model that this agent does not offer. Its run then stays on the program's own model.
+  expect(openingSettings("claude-code", {}, CLAUDE_LIST, undefined, "gpt-6.3-astra")).toEqual({});
+  expect(openingSettings("claude-code", {}, CLAUDE_LIST, "sonnet", "gpt-6.3-astra")).toEqual({});
+});
+
 it("adds no model to the opening of another program, which takes it with a command", () => {
   const astra = { id: "model", choices: [{ value: "gpt-6.3-astra", name: "GPT-6.3-Astra", description: null }] };
   expect(openingSettings("codex", {}, astra)).toEqual({});
