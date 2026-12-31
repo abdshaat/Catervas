@@ -353,17 +353,20 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
   switch (frame.method) {
     case "session.new": {
       await requireReady();
-      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation);
+      const opened = await connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation);
+      // A change came while the program opened it. Catervas was not told of this one with the answer to the change.
+      return connection.staleSessions().includes(opened.sessionId) ? { ...opened, stale: true } : opened;
     }
     case "session.load": {
       await requireReady();
-      return connection.loadSession(
+      const loaded = await connection.loadSession(
         frame.params.sessionId,
         frame.params.cwd ?? launch.cwd,
         frame.params.settings ?? {},
         frame.params.conversation,
         frame.params.titled === true,
       );
+      return connection.staleSessions().includes(frame.params.sessionId) ? { ...loaded, stale: true } : loaded;
     }
     case "session.prompt": {
       await requireReady();

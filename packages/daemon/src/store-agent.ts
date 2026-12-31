@@ -1379,6 +1379,17 @@ export class AgentData {
     return event?.type === "commands.update" ? event.commands : [];
   }
 
+  /** Whether anything was sent in a conversation as a message, a command to the agent's program included. */
+  hasAnyUserMessage(agentId: string, sessionId: string): boolean {
+    const found = this.db
+      .prepare(
+        `SELECT 1 FROM events INDEXED BY events_session_type
+          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user' LIMIT 1`,
+      )
+      .get(agentId, sessionId);
+    return found !== undefined;
+  }
+
   /** Who owns an agent, or `undefined` when there is none by that id. */
   ownerOfAgent(agentId: string): string | undefined {
     return (this.db.prepare(`SELECT owner_id FROM agents WHERE id = ?`).get(agentId) as { owner_id: string } | undefined)?.owner_id;

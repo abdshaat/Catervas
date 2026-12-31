@@ -793,7 +793,10 @@ export class AcpConnection implements HarnessConnection {
       this.refusing.delete(sessionId);
       this.ownTurns.delete(sessionId);
       this.lastAsked.delete(sessionId);
-      if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
+      // A thread has two conversations open for a moment when a change gave it a new one. Its connector programs
+      // serve the new one, so they stop only with the last.
+      const shared = [...this.opened.values()].some((other) => other.conversation === opened?.conversation);
+      if (opened?.conversation !== undefined && !shared) this.connectors?.endConversation(opened.conversation);
     });
     this.goingToClose.set(sessionId, closing);
     try {
