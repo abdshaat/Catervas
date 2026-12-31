@@ -330,14 +330,15 @@ export class ClaudeConnectors {
     const saved = this.read(agentId);
     // The account's plugins and skills would come with the sign-in too, and nothing in Catervas shows them.
     const never = { syncClaudeAiPlugins: false, syncClaudeAiSkills: false };
-    // Claude Code never loads the account's connectors by itself.
-    const env = { ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+    // Claude Code never loads the account's connectors by itself. A conversation that opens before claude.ai answered
+    // has none of the connectors in its first replies, so it waits for them, up to Claude Code's own five seconds. Both
+    // are the same with and without a connector, because the program reads them only when it starts, and a switch of a
+    // connector must not start it again.
+    const env = { ENABLE_CLAUDEAI_MCP_SERVERS: "false", MCP_CONNECTION_NONBLOCKING: "0" };
     const on = saved.account === null ? [] : saved.connectors.filter((each) => saved.on.includes(each.id));
     // This setting would also stop the ones that Catervas hands over.
     if (on.length === 0) return { settings: { ...never, disableClaudeAiConnectors: true }, servers: {}, env };
-    // A conversation that opens before claude.ai answered has none of the connectors in its first replies, so it waits
-    // for them, up to Claude Code's own five seconds.
-    return { settings: never, servers: serversOf(on), env: { ...env, MCP_CONNECTION_NONBLOCKING: "0" } };
+    return { settings: never, servers: serversOf(on), env };
   }
 
   /** Start Claude Code's own sign-in. Resolves once its page is known, so that the person's press can open it. */

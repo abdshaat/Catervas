@@ -136,8 +136,8 @@ describe("the Model center of an agent", () => {
     await wake(agent);
     // The agent holds only a stand-in and Catervas's address; the real key stays with Catervas.
     expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
-    const openaiSource = (await center(agent.id)).sources.find((each) => each.kind === "openai")!.id;
-    expect(await ask(agent.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${agent.id}/model/openai/${openaiSource}`);
+    // The address names no key: Catervas puts the key in use on each call, so the key can change while the agent runs.
+    expect(await ask(agent.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${agent.id}/model/openai/current`);
     expect(await ask(agent.id, "service")).toBe("openai");
     expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
     const view = await center(agent.id);
@@ -158,8 +158,8 @@ describe("the Model center of an agent", () => {
       expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
       expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
     }
-    expect(await ask(first.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${first.id}/model/openai/${mine.id}`);
-    expect(await ask(second.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${second.id}/model/openai/${theirs.id}`);
+    expect(await ask(first.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${first.id}/model/openai/current`);
+    expect(await ask(second.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${second.id}/model/openai/current`);
     // The second agent's xAI key is not at hand for the first.
     expect(await ask(first.id, "env FAKE_XAI_KEY")).toBe("(unset)");
     expect((await center(first.id)).agent.sourceId).toBe(mine.id);
@@ -169,6 +169,9 @@ describe("the Model center of an agent", () => {
     const standIn = await ask(first.id, "env FAKE_OPENAI_KEY");
     const across = await fetch(`${client.daemon.url}/agent/${first.id}/model/openai/${theirs.id}/responses`, { method: "POST", headers: { authorization: `Bearer ${standIn}` }, body: "{}" });
     expect(across.status).toBe(409);
+    // Nor does it open the second agent's own address, which names no key.
+    const theirAddress = await fetch(`${client.daemon.url}/agent/${second.id}/model/openai/current/responses`, { method: "POST", headers: { authorization: `Bearer ${standIn}` }, body: "{}" });
+    expect(theirAddress.status).toBe(401);
     await expect(client.call("PATCH", `/api/agents/${first.id}/model-center/sources/${theirs.id}`, { label: "Taken" })).rejects.toMatchObject({ status: 404 });
     await expect(client.call("DELETE", `/api/agents/${first.id}/model-center/sources/${theirs.id}`)).rejects.toMatchObject({ status: 404 });
     expect((await center(second.id)).sources.map((each) => each.label)).toContain("Second's key");

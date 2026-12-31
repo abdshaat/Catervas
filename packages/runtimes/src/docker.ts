@@ -580,6 +580,7 @@ export class DockerRuntime implements RuntimeDriver {
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
       ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
       ...(options.programServers !== undefined && { programServers: options.programServers }),
+      ...(options.configHash !== undefined && { configHash: options.configHash }),
     };
     // The runner reads it and deletes it before it starts the agent's program.
     writeAgentFile(paths.run, paths.launch, JSON.stringify(runnerLaunch), 0o600);

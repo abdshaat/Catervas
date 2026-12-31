@@ -1,5 +1,5 @@
 import { OUTSIDE, withMarksShown, type ChatQuestion, type WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
+import type { WaitingItem, AgentSpec, GroupSpec, ModelSourceKind, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
@@ -321,6 +321,17 @@ export interface Live {
   remoteCommands: RemoteCommands;
   /** The number of the latest tool call each conversation began in this run, by conversation. */
   lastToolCall: Map<string, number>;
+  /**
+   * The open conversations that still hold an older configuration than the runner, by the program's ids, as the runner
+   * last said. Each one rests when nothing goes on in it, and its next message picks it up with the new configuration.
+   */
+  stale: Set<string>;
+  /**
+   * The model key that a conversation in `stale` was opened with, by the program's id of the conversation, after the
+   * agent moved to a key of another kind with no new start. Null for one that was opened with no key. A conversation
+   * that is only stale for another change is not in here.
+   */
+  keyOf: Map<string, { centerId: string; sourceId: string; kind: ModelSourceKind; label: string } | null>;
 }
 
 /** Everything an agent can use: its own skills and GitHub account, and what it has from its workspace. */

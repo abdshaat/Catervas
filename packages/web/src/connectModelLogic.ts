@@ -67,6 +67,16 @@ export function needsModel(
 }
 
 /**
+ * What the agent still needs after the panel saved its first key. A running agent whose program reads its key at
+ * each opening of a conversation thinks with the key already, as its Model center then says, and is left alone
+ * (owner, 30 December 2026). Any other running agent reads the key only when its program starts.
+ */
+export function afterFirstKey(running: boolean, center: ModelCenterView | null | undefined): "start" | "restart" | null {
+  if (!running) return "start";
+  return center?.agent.sourceId ? null : "restart";
+}
+
+/**
  * Whether the agent's Model center holds an account that its program can use. A running agent that started without one
  * names no source, and takes this one at its next start.
  */

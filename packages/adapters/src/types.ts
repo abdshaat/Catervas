@@ -1,4 +1,4 @@
-import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, LiveConfig, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary } from "./context.js";
 
 /**
@@ -172,6 +172,13 @@ export interface HarnessAdapter {
    */
   modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
   /**
+   * Set where the program reads the variables of `modelKinds` from the settings of each conversation that opens or is
+   * picked up, as Claude Code does (`settings.env`, measured on 31 December 2026). Catervas then starts the program
+   * with none of them and gives them with each opening, so that an agent can change between its own sign-in and a key
+   * while its program runs on.
+   */
+  keysAtOpening?: true;
+  /**
    * Whether this harness is Claude Code, which can sign in to a person's Claude account and use the connectors of
    * that account (`claude auth`). Its agents then have the tab Claude Connectors.
    */
@@ -280,6 +287,13 @@ export interface HarnessConnection {
    * up again as after a restart. "busy" means something still goes on in it, and nothing was closed.
    */
   rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
+  /**
+   * Replace what conversations are given when they open, while the program runs. The answer names the conversations
+   * that are open with other values. Each of them takes the new ones when it was closed and is picked up again.
+   */
+  configure(config: LiveConfig): string[];
+  /** The open conversations that hold an older configuration than the one given last. */
+  staleSessions(): string[];
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
   /** The ways the harness offers to sign in to the account behind it. */
