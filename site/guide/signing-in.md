@@ -73,7 +73,7 @@ The list **Order** says which key the agent uses. Number 1, with the yellow badg
 
 **At a limit** says what happens when a maker refuses a reply because a key reached a limit, such as a rate limit or a used-up credit:
 
-- **Next in order**: the agent moves to the next key that its program can use, and sends your message again in the same conversation. Between two API keys of the same maker, the agent does not start again, and its other conversations go on. For a ChatGPT plan, a Claude subscription or a key of another maker, the agent starts again on that key.
+- **Next in order**: the agent moves to the next key that its program can use, and sends your message again in the same conversation. Between two API keys of the same maker, or two pasted Claude tokens, the agent does not start again, and its other conversations go on. For a ChatGPT plan, the agent's own sign-in to Claude or a key of another kind, the agent starts again on that key.
 - **Stop**: the agent waits. The conversation says which key reached its limit.
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.

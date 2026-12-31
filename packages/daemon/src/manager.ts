@@ -2818,6 +2818,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.modelMoving.add(agentId);
     try {
       await this.moveModel(agentId);
+      // No thread works, so no call is on its way with the key before. A call of it that the maker refused a moment
+      // ago and that the program got over by itself must not take the next refusal, which belongs to the new key.
+      this.refusedCalls.delete(agentId);
     } catch (error) {
       console.error(`The move of agent ${agentId} to a ready model source failed: ${(error as Error).message}`);
     } finally {
