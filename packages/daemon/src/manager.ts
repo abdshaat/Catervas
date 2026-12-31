@@ -3211,6 +3211,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const source = this.modelCenter.addKey(agentId, input);
     if (checked === "unchecked") this.modelCenter.setKeyState(agentId, source.id, "unchecked");
     this.emitModelCenter(agentId);
+    // A running agent with no key takes this one now, where its program reads the key at each opening. The panel that
+    // asked for the key then needs no new start of the agent (owner, 30 December 2026).
+    if (adapter?.keysAtOpening && this.store.getAgent(agentId)?.state === "running" && !this.modelInUse.has(agentId) && this.startedWithKeysAtOpening(agentId)) {
+      await this.takeBetterModelSource(agentId).catch(() => undefined);
+    }
     return this.modelCenterView(agentId);
   }
 
