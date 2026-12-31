@@ -2781,7 +2781,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const named = sourceId !== CURRENT_SOURCE ? sourceId : own ? inUse.sourceId : (inUse?.before?.[kind as ModelSourceKind] ?? inUse?.sourceId);
     const source = this.modelCenter.read(agentId).sources.find((each) => each.id === named);
     const key = source?.kind === kind ? this.vault.get(modelSecretKey(agentId, source.id)) : undefined;
-    if (key === undefined || source?.signIn) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
+    if (key === undefined || source?.signIn) throw new CatervasError(409, "That key is no longer in this agent's Model center. Send your message again.");
     return { upstream: proxy.upstream, auth: proxy.auth, key, sourceId: source!.id };
   }
 
@@ -2952,7 +2952,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     try {
       // Written down until the runner has it: Catervas can stop before that, and its next start gives the change.
       if (!this.store.hostSetting(accountRestartKey(agentId))) this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(["model"]));
-      if (!(await this.giveLive(agentId, from))) return false;
+      if (!(await this.giveLive(agentId, from))) {
+        // The program still holds what it had. The note says so until the new start that follows chooses the source:
+        // the caller's, or the one of the next message, when the key from before is gone.
+        if (this.modelInUse.get(agentId)?.sourceId === next.id) {
+          if (from) this.rememberModelInUse(agentId, from);
+          else this.forgetModelInUse(agentId);
+        }
+        return false;
+      }
     } finally {
       this.modelMovingFrom.delete(agentId);
     }
@@ -3171,7 +3179,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.store.getAgent(agentId);
     if (record?.spec.harness.id !== "codex") {
       // The agent thinks with a key that is gone. Where it can take the next key as it runs, it moves now, so that a
-      // reply under way goes on with that key. Otherwise the move waits for the next message, as before.
+      // reply under way goes on with that key. Otherwise its next message starts it again with the next key, as before.
       if (record?.state !== "running" || this.modelMoving.has(agentId) || this.modelMoves.has(agentId)) return;
       this.modelMoving.add(agentId);
       try {
