@@ -322,6 +322,20 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
       path.join(home, "manifests", "claudish.json"),
       JSON.stringify({ id: "claudish", displayName: "Claudish", binaries: ["claudish"], launch: { kind: "binary", args: ["acp"] }, claudeAccount: true, modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN" } } }),
     );
+    // The same program, with its keys given at each opening of a conversation, as the real Claude Code gets them.
+    const proxy = (auth: string, keyStart: string) => ({ hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.example", auth, keyStart });
+    fs.writeFileSync(
+      path.join(home, "manifests", "claudish-opening.json"),
+      JSON.stringify({
+        id: "claudish-opening",
+        displayName: "Claudish at opening",
+        binaries: ["claudish"],
+        launch: { kind: "binary", args: ["acp"] },
+        claudeAccount: true,
+        keysAtOpening: true,
+        modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY", proxy: proxy("x-api-key", "sk-ant-api03-") }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN", proxy: proxy("bearer", "sk-ant-oat01-") } },
+      }),
+    );
     client = await boot(home);
     group = await client.call<GroupView>("POST", "/api/groups", { name: "Claude connectors" });
   });
@@ -413,6 +427,25 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
 
     await allow(agent.id, "Gmail", false);
     await until(agent, "ANTHROPIC_API_KEY", "sk-ant-api03-test-0002");
+  });
+
+  it("move an agent from its key to the Claude plan with no new start, when its program takes the key at each opening", async () => {
+    const agent = await client.createAgent({ harness: { id: "claudish-opening" }, groupId: group.id });
+    await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-ant-api03-test-0009" });
+    await signedIn(agent);
+    await settled(agent);
+    const thread = await client.newSession(agent.id);
+    const program = await client.ask(agent.id, thread.id, "pid");
+    // The key stands before the sign-in in the Model center, so the agent thinks with the key.
+    expect(await client.ask(agent.id, thread.id, "env ANTHROPIC_API_KEY")).toMatch(/^sk-ant-api03-/);
+    await allow(agent.id, "Gmail", true);
+    await settled(agent);
+    // The connector works only on the Claude plan. The open thread has both with its next message.
+    expect(await client.ask(agent.id, thread.id, "env ANTHROPIC_API_KEY")).toBe("(unset)");
+    expect(JSON.parse(await client.ask(agent.id, thread.id, "session-meta")).claudeCode.options.mcpServers).toEqual({ "claude-gmail": { type: "claudeai-proxy", id: "srv_Gmail", url: "https://service.example/Gmail" } });
+    const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
+    expect(center.agent.sourceId).toBe(center.sources.find((each) => each.signIn)!.id);
+    expect(await client.ask(agent.id, thread.id, "pid")).toBe(program);
   });
 
   it("refuses to switch on a connector that the account does not have, or that is not connected there", async () => {
