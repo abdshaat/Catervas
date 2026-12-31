@@ -136,6 +136,9 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
       } catch {
         throw new CatervasError(502, `Catervas could not reach ${new URL(address).host}.`);
       }
+      // The maker refused the call of this key, at a limit or for another reason. The agent's program says so in its
+      // reply a moment later, and that refusal belongs to this key, not to a key that the agent moved to meanwhile.
+      if (response.status >= 400) manager.modelCallRefused(agentId, target.sourceId);
       // The maker has the request now, so its bytes can go while the answer comes in.
       body = undefined;
       request.body = undefined;

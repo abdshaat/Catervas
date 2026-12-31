@@ -355,6 +355,20 @@ const CHAT_QUESTION = "chatq-";
 /** What a stand-in model key holds after its kind's start: it marks the key as Catervas's, before the agent's secret. */
 const MODEL_STAND_IN_MARK = "catervas-standin-";
 
+/**
+ * The place of a key in the address that an agent calls its model at, since live configuration (owner, 30 December
+ * 2026): it names no key, so Catervas puts the key that the agent thinks with at that moment on each call. An agent
+ * can then move to another key of the same kind while its program runs on.
+ */
+const CURRENT_SOURCE = "current";
+
+/**
+ * For how long a refusal that an agent's program reports is taken as the one that the maker gave to a call just
+ * before. A program reports the refusal right after the last call that it tried, so the time only has to cover a
+ * busy computer.
+ */
+const REFUSED_CALL_MS = 15_000;
+
 function proxySecretKey(agentId: string): string {
   return `agent/${agentId}/proxy-secret`;
 }
@@ -519,6 +533,8 @@ interface ModelInUse {
   sourceId: string;
   kind: ModelSourceKind;
   label: string;
+  /** The agent's program calls its model at an address that names no key, so the key can change while it runs. */
+  live?: boolean;
 }
 
 /** A model maker's refusal of a reply. */
@@ -2689,7 +2705,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return;
     }
     launch.env[way.env] = `${way.proxy.keyStart}${MODEL_STAND_IN_MARK}${this.proxySecret(spec.id)}`;
-    launch.env[way.proxy.hostEnv] = `${this.daemonUrlFor(spec)}/agent/${spec.id}/model/${source.kind}/${source.id}`;
+    launch.env[way.proxy.hostEnv] = `${this.daemonUrlFor(spec)}/agent/${spec.id}/model/${source.kind}/${CURRENT_SOURCE}`;
   }
 
   /**
@@ -2702,7 +2718,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     kind: string,
     sourceId: string,
     presented: string | undefined,
-  ): { upstream: string; auth: ModelProxyWay["auth"]; key: string } {
+  ): { upstream: string; auth: ModelProxyWay["auth"]; key: string; sourceId: string } {
     const record = this.store.getAgent(agentId);
     const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
     const way = adapter?.modelKinds?.[kind as ModelSourceKind];
@@ -2711,10 +2727,38 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const mark = `${proxy.keyStart}${MODEL_STAND_IN_MARK}`;
     const secret = presented?.startsWith(mark) ? presented.slice(mark.length) : undefined;
     this.checkAgentSecret(agentId, secret);
-    const source = this.modelCenter.read(agentId).sources.find((each) => each.id === sourceId);
-    const key = source?.kind === kind ? this.vault.get(modelSecretKey(agentId, sourceId)) : undefined;
+    // A call can come before a Catervas that started again reached the agent, so the note of its start is read too.
+    const named = sourceId === CURRENT_SOURCE ? (this.modelInUse.get(agentId) ?? this.keptModelInUse(agentId))?.sourceId : sourceId;
+    const source = this.modelCenter.read(agentId).sources.find((each) => each.id === named);
+    const key = source?.kind === kind ? this.vault.get(modelSecretKey(agentId, source.id)) : undefined;
     if (key === undefined || source?.signIn) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
-    return { upstream: proxy.upstream, auth: proxy.auth, key };
+    return { upstream: proxy.upstream, auth: proxy.auth, key, sourceId: source!.id };
+  }
+
+  /** The newest call of each agent that its maker refused, with the key that the call left with. */
+  private readonly refusedCalls = new Map<string, { sourceId: string; at: number }>();
+
+  /**
+   * The maker refused a model call of an agent, at a usage limit or for another reason. The agent's program reports
+   * it as a refused reply a moment later. Every refusal counts, not only a 429: after a move, a refusal of the key
+   * that the agent moved to must replace the one of the key before, or it is laid on the key before.
+   */
+  modelCallRefused(agentId: string, sourceId: string): void {
+    this.refusedCalls.set(agentId, { sourceId, at: Date.now() });
+  }
+
+  /**
+   * The key that a refused reply belongs to: the key of the newest call that the maker refused, when that was a
+   * moment ago, and otherwise the key that the agent thinks with. After a move with no new start, a call of another
+   * thread that left with the key before can still be refused, and its refusal must not rest the key that the agent
+   * moved to. Null when the person removed that key meanwhile: the refusal then says nothing about any key that is left.
+   */
+  private refusedSource(agentId: string): ModelInUse | null {
+    const inUse = this.modelInUse.get(agentId) ?? null;
+    const refused = this.refusedCalls.get(agentId);
+    if (!inUse?.live || !refused || Date.now() - refused.at > REFUSED_CALL_MS || refused.sourceId === inUse.sourceId) return inUse;
+    const source = this.modelCenter.read(agentId).sources.find((each) => each.id === refused.sourceId);
+    return source ? { centerId: agentId, sourceId: source.id, kind: source.kind, label: source.label } : null;
   }
 
   private modelKindsOf(adapter: HarnessAdapter): Set<ModelSourceKind> {
@@ -2774,6 +2818,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.modelMoving.add(agentId);
     try {
       await this.moveModel(agentId);
+      // No thread works, so no call is on its way with the key before. A call of it that the maker refused a moment
+      // ago and that the program got over by itself must not take the next refusal, which belongs to the new key.
+      this.refusedCalls.delete(agentId);
     } catch (error) {
       console.error(`The move of agent ${agentId} to a ready model source failed: ${(error as Error).message}`);
     } finally {
@@ -2800,8 +2847,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** Restart an agent onto another source, and let a message sent in the meantime wait until it runs again. */
+  /**
+   * Move a running agent to the source that a start would give it now, with no new start: both are keys of one kind
+   * that the agent calls through Catervas, at an address that names no key. The replies of its other threads go on.
+   * Answers false when only a new start can do the move, as for a key of another kind or a plan.
+   */
+  private moveModelLive(agentId: string): boolean {
+    const record = this.store.getAgent(agentId);
+    const inUse = this.modelInUse.get(agentId);
+    const adapter = record && getAdapter(record.spec.harness.id);
+    if (!record || record.state !== "running" || !adapter || !inUse?.live) return false;
+    const next = this.modelCenterSource(record.spec, adapter)?.source;
+    const way = adapter.modelKinds?.[inUse.kind];
+    if (!next || next.kind !== inUse.kind || next.signIn || !way || !("env" in way) || !way.proxy) return false;
+    if (next.id !== inUse.sourceId) {
+      this.rememberModelInUse(agentId, { centerId: agentId, sourceId: next.id, kind: next.kind, label: next.label, live: true });
+      this.emitModelCenter(agentId);
+      this.changed(agentId);
+    }
+    return true;
+  }
+
+  /** Move an agent onto another source. Where that needs a new start, a message sent in the meantime waits until it runs again. */
   private async moveModel(agentId: string): Promise<void> {
+    if (this.moveModelLive(agentId)) return;
     // A different thread can hit its limit while a message is on its way. Let the runner accept or refuse
     // that message before restart takes its list of interrupted turns. New messages wait on modelMoves.
     const move = Promise.allSettled(this.pendingPrompts.get(agentId) ?? []).then(() => this.restart(agentId));
@@ -2827,6 +2896,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The agent starts with no source. This is written down too, so that no older file is asked. */
   private forgetModelInUse(agentId: string): void {
     this.modelInUse.delete(agentId);
+    this.refusedCalls.delete(agentId);
     this.keepModelInUse(agentId, null);
   }
 
@@ -2885,7 +2955,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // the environment would go before it.
       this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
     }
-    this.rememberModelInUse(spec.id, { centerId: spec.id, sourceId: chosen.source.id, kind: chosen.source.kind, label: chosen.source.label });
+    const live = "env" in way && way.proxy !== undefined && !chosen.source.signIn;
+    this.rememberModelInUse(spec.id, { centerId: spec.id, sourceId: chosen.source.id, kind: chosen.source.kind, label: chosen.source.label, ...(live && { live }) });
   }
 
   /** Renewals of ChatGPT plans under way, by "Model center source", so that a plan is renewed once at a time. */
@@ -7829,7 +7900,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (raw.event.type === "turn.end" && raw.event.reason === "done" && this.modelInUse.has(agentId)) this.noteKey(this.modelInUse.get(agentId)!, null);
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
-    if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
+    const refusedKey = raw.event.type === "error" ? this.refusedSource(agentId) : null;
+    if (raw.event.type === "error" && refusedKey) {
       const previousEnd = sessionId ? this.store.lastTurnEnd(agentId, sessionId)?.seq ?? 0 : 0;
       const said = this.store
         .recentEventsOfType(agentId, "message.delta", 20)
@@ -7846,7 +7918,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         at: raw.ts,
         seq: raw.seq + this.store.seqOffset(agentId),
         ownTurn: sessionId !== null && !live.busy.has(sessionId),
-        inUse: this.modelInUse.get(agentId)!,
+        inUse: refusedKey,
       });
     }
   }

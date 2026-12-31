@@ -220,6 +220,8 @@ const SERVICE_KEYS = {
   claude: "FAKE_LONG_SIGN_IN",
 };
 const service = Object.keys(SERVICE_KEYS).find((kind) => process.env[SERVICE_KEYS[kind]]);
+/** Where it calls the model of each kind: the address that Catervas gave it at its start. */
+const SERVICE_HOSTS = { anthropic: "FAKE_ANTHROPIC_HOST", openai: "FAKE_OPENAI_HOST", google: "FAKE_GOOGLE_HOST", claude: "FAKE_CLAUDE_HOST" };
 
 function configOptions(sessionId) {
   return [
@@ -975,6 +977,22 @@ async function runPrompt(sessionId, text) {
     case "service":
       say(sessionId, service ?? "(none)");
       return "end_turn";
+    // "think": calls its model, as a real program does for each reply, at the address and with the key that it was
+    // started with. The maker's answer is the reply. A 429 of the maker refuses the reply as a usage limit.
+    case "think": {
+      const host = process.env[SERVICE_HOSTS[service]];
+      if (!host) {
+        say(sessionId, "(no model address)");
+        return "end_turn";
+      }
+      const answer = await fetch(`${host}/v1/messages`, { method: "POST", headers: { "x-api-key": process.env[SERVICE_KEYS[service]], "content-type": "application/json" }, body: "{}" });
+      const words = await answer.text();
+      if (answer.status === 429) return { refused: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." };
+      // Any other refusal fails the reply with the maker's own words, as Claude Code's bridge passes them on.
+      if (!answer.ok) return { refused: `API Error: ${answer.status} ${words}` };
+      say(sessionId, words);
+      return "end_turn";
+    }
     case "home":
       say(sessionId, home);
       return "end_turn";
