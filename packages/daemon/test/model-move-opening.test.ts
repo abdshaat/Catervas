@@ -35,6 +35,7 @@ type Inside = {
   applyLive(id: string, what: string[]): Promise<void>;
   refusedCalls: Map<string, unknown>;
   refusedSource(agentId: string, sessionId: string | null): { sourceId: string } | null;
+  modelMovingFrom: Map<string, { centerId: string; sourceId: string; kind: string; label: string } | null>;
 };
 const inside = () => client.daemon.manager as unknown as Inside;
 /** A program that the agent runs now, read in a thread of its own. Null while the agent starts. */
@@ -249,6 +250,25 @@ describe("a move to a key of another kind at a usage limit", () => {
     expect(inside().refusedSource(agent.id, thread.id)?.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
   }, 60_000);
 
+  it("lays a refusal on the key of the thread's own opening, also while the agent moves on to a third key", async () => {
+    const { agent, thread } = await withKeyAndToken("Second move", ["SEC1", "SEC2"]);
+    const keeps = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, keeps.id, "background 60000")).toMatch(/^started /);
+    limited.add("SEC1");
+    await refusedThenAnswered(agent.id, thread.id);
+    inside().refusedCalls.delete(agent.id);
+    // A second move is under way, away from the pasted token. This thread never held that token.
+    const token = await sourceOf(agent.id, "Pasted token");
+    inside().modelMovingFrom.set(agent.id, { centerId: agent.id, sourceId: token.id, kind: token.kind, label: token.label });
+    try {
+      expect(inside().refusedSource(agent.id, keeps.id)?.sourceId).toBe((await sourceOf(agent.id, "Main key")).id);
+      // A thread that took the token holds it until the runner has the move.
+      expect(inside().refusedSource(agent.id, thread.id)?.sourceId).toBe(token.id);
+    } finally {
+      inside().modelMovingFrom.delete(agent.id);
+    }
+  }, 60_000);
+
   it("waits for the end of a reply that a subscription limit refused, and then moves with the same program", async () => {
     const { agent, thread, pid } = await withKeyAndToken("Slow end", ["SLW1", "SLW2"]);
     const program = await pid();
@@ -324,4 +344,16 @@ describe("a move between two keys of one kind, for a program that reads its key 
     expect(order).toEqual(["turn.start", "turn.end", "turn.start", "turn.end"]);
     expect(await programNow(agent.id)).toBe(program);
   }, 90_000);
+
+  it("leaves the agent stopped when the person stops it while the refused reply still ends", async () => {
+    const { agent, thread } = await withTwoKeys("Stopped", ["STP1", "STP2"]);
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, thread.id, "limit-hit 4000");
+    await expect.poll(async () => (await sourceOf(agent.id, "Main key")).limitedUntil, { timeout: 40_000 }).not.toBeNull();
+    await client.call("POST", `/api/agents/${agent.id}/stop`);
+    // Longer than a new start of the agent takes.
+    await new Promise((done) => setTimeout(done, 4_000));
+    expect((await client.agent(agent.id)).state).toBe("stopped");
+    expect(words(await inThread(agent.id, thread.id, before), "user")).toEqual(["limit-hit 4000"]);
+  }, 60_000);
 });
