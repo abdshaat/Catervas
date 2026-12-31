@@ -192,10 +192,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const refused = new Set<string>();
   const saved = new Set<string>();
   let endedWell = false;
-  // For the lines about what a reply claims: its steps, whether an earlier one did something, and what the thread shows
-  // of artifacts and of work given to other agents.
+  // For the lines about what a reply claims: its steps, and what the thread shows of artifacts and of work given to
+  // other agents.
   let taken: TakenStep[] = [];
-  let worked = false;
   let artifact = false;
   const gaveWork: string[] = [];
   const claims = new Set<ChatItem>();
@@ -290,7 +289,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.task !== undefined) background.set(event.task, tool.name);
         if (event.status !== "running") {
           const first = firstNames.get(event.id)!;
-          taken.push({ name: tool.name, first, kind: tool.toolKind, ok: event.status === "ok" });
+          taken.push({ name: tool.name, first, ok: event.status === "ok" });
           if (startsSubagent(first) && event.status === "ok") stoppedAgents.delete(notFinished(tool.name));
           else if (startsSubagent(first) && !refused.has(event.id)) stoppedAgents.add(notFinished(tool.name));
           const own = event.status === "ok" ? savedBy(tool.name) : null;
@@ -459,15 +458,14 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           const said = reply.flatMap((item) => (item.kind === "assistant" ? [item.text] : [])).join("\n\n");
           if (asked?.kind === "user" && !asked.automatic && said !== "") {
             const known = others.map((each) => ({ name: each.name, handed: each.handed || gaveWork.some((answer) => answer.includes(each.name)) }));
-            const from = JSON.stringify([asked.text.length, said.length, taken.length, worked, artifact, known]);
+            const from = JSON.stringify([asked.text.length, said.length, taken.length, artifact, known]);
             let read = claimsOf.get(event);
-            if (read?.from !== from) claimsOf.set(event, (read = { from, lines: unprovenClaims({ asked: asked.text, said, steps: taken, worked, artifact, others: known }) }));
+            if (read?.from !== from) claimsOf.set(event, (read = { from, lines: unprovenClaims({ asked: asked.text, said, steps: taken, artifact, others: known }) }));
             const before = items.length;
             warn(read.lines, seq, lines);
             for (const line of items.slice(before)) claims.add(line);
           }
         }
-        worked ||= taken.some((step) => step.ok && step.kind !== "read" && step.kind !== "search");
         stoppedAgents.clear();
         since = null;
         break;
