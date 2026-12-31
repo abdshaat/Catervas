@@ -109,7 +109,7 @@ No agent holds a real API key from the Model center. An agent gets only a stand-
 - **A sign-in to Claude**: Claude Code keeps it in the agent's own folder on your computer, and Catervas does not read it. A command that the agent runs can read that folder.
 - **A ChatGPT plan**: the agent holds the plan's current pass, which ends after a short time, but never the sign-in that renews it.
 
-A Claude Code agent changes between its own sign-in to Claude, an API key and a pasted token while it runs. A conversation takes the change with its next message, and a reply that the agent writes at that moment ends with the key that it began with. A conversation with a command in the background keeps its key until the command ends. If a limit refuses a reply in such a conversation, the agent starts again, because that conversation cannot take the next key in another way. The agent also starts again after a new sign-in to Claude, and when Catervas continues a paused conversation after a limit. A Codex agent changes to another ChatGPT plan when it starts again.
+A Claude Code agent changes between its own sign-in to Claude, an API key and a pasted token while it runs. A conversation takes the change with its next message, and a reply that the agent writes at that moment ends with the key that it began with. A conversation with a command in the background keeps its key until the command ends. If a limit refuses a reply in such a conversation, the agent starts again, because that conversation cannot take the next key in another way. The agent also starts again after a new sign-in to Claude. An agent of each program starts again when Catervas continues a paused conversation after a limit with another key. A Codex agent changes to another ChatGPT plan when it starts again.
 
 ## Connect a new agent to a model
 
@@ -143,7 +143,7 @@ Gemini uses [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp
 
 Choose a Gemini model in each thread. The choices depend on your key. If the program lacks support for API keys over ACP, update Antigravity CLI.
 
-To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Then remove the old key. The agent takes the new key at once, and you do not need to restart it. A reply that the agent writes at that moment goes on with the new key when both keys are of the same kind, for example two Anthropic API keys. If the next key is of another kind, that reply ends with an error. Then send your message again. If no key is left, add one first.
+To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Then remove the old key. The agent takes the new key at once, and you do not need to restart it. A reply that the agent writes at that moment goes on with the new key when both keys are of the same kind, for example two Anthropic API keys. If the next key is of another kind, that reply ends with an error. Then send your message again. A conversation with a command in the background cannot take a key of another kind until that command ends, and its replies end with the same error until then. To use it sooner, restart the agent. If no key is left, add one first.
 
 ## A sign-in to Claude
 

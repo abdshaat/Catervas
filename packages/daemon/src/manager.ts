@@ -5710,7 +5710,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const live = this.live.get(agentId);
     const record = this.store.getAgent(agentId);
     const session = sessionId === null ? null : this.store.getSession(agentId, sessionId);
-    if (!live || !record || !session || session.epoch !== record.epoch || !live.stale.has(session.harnessSessionId)) return undefined;
+    // A thread on its way to rest has the minus of the run's number, and its conversation is still open with the key
+    // that it held: a refusal of a turn that the program began itself can arrive before the program answers the rest.
+    // Once it rests, it is no longer in `stale`.
+    if (!live || !record || !session || Math.abs(session.epoch) !== record.epoch || !live.stale.has(session.harnessSessionId)) return undefined;
     return live.keyOf.get(session.harnessSessionId);
   }
 
