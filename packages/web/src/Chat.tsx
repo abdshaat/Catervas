@@ -28,7 +28,6 @@ import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePa
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
   afterFailedSend,
-  answeredBy,
   answeredMessage,
   buildTranscript,
   refusedMessage,
@@ -680,7 +679,7 @@ const Item = memo(
     before.asker === after.asker,
 );
 
-function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
+export function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
   switch (item.kind) {
     case "user":
       if (item.automatic) return <AutomaticNotice reason={item.automatic} groupId={agent.group?.id} />;
@@ -742,14 +741,8 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
         </div>
       );
     case "assistant":
-      return (
-        <div>
-          <Markdown text={item.text} />
-          <p className="mt-1 text-[12px] text-ink-2 [overflow-wrap:anywhere]">
-            {answeredBy(item.replyModel)}
-          </p>
-        </div>
-      );
+      // A reply shows the words of the agent alone. The service checks which model wrote it.
+      return <Markdown text={item.text} />;
     case "thought":
       return (
         <details className="text-[13px] text-ink-2">

@@ -5,8 +5,8 @@ import type { AgentEvent, StoredEvent } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { Answers } from "../src/Answers";
 import { AskedStep } from "../src/AskedStep";
-import { Permission, Tool } from "../src/Chat";
-import { answeredBy, buildTranscript, type ChatItem } from "../src/chatLogic";
+import { ItemRow, Permission, Tool } from "../src/Chat";
+import { buildTranscript, type ChatItem } from "../src/chatLogic";
 import { inProject, replyCheckpoints } from "../src/chatSteps";
 import { fieldsOf } from "../src/phoneWords";
 import { rowLine } from "../src/stepRow";
@@ -87,9 +87,16 @@ describe("what the agent does now", () => {
     expect(words(renderToStaticMarkup(createElement(Working, { since: null })))).toBe("Working…");
   });
 
-  it("says who answered, and says so when the program did not tell", () => {
-    expect(answeredBy("claude-haiku-5-5")).toBe("Answered by claude-haiku-5-5");
-    expect(answeredBy(undefined)).toBe("The agent program did not say which model answered");
+  it("shows a reply as the words of the agent alone, with no line about the model under it", () => {
+    const shown = (...events: AgentEvent[]) => {
+      const item = found(read(...events, { type: "turn.end", reason: "done" }).items, "assistant");
+      return words(renderToStaticMarkup(createElement(ItemRow, { item, agent, sessionId: "s1" })));
+    };
+    // The program named the model of the reply, with the reply itself or in its report of the use.
+    expect(shown({ type: "message.delta", role: "assistant", text: "It is done.", replyModel: "claude-haiku-5-5" })).toBe("It is done.");
+    expect(shown({ type: "message.delta", role: "assistant", text: "It is done." }, { type: "model.report", model: "claude-haiku-5-5", source: "usage" })).toBe("It is done.");
+    // The program named none.
+    expect(shown({ type: "message.delta", role: "assistant", text: "It is done." })).toBe("It is done.");
   });
 });
 

@@ -614,7 +614,9 @@ New Astra threads use **Persistent** effort when Codex offers it. You can change
 
 **Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
-Under the reply, **Answered by** shows the name of the model if the program supplies one. If not, the line says **The agent program did not say which model answered**. If the reply names a different model, a card above the message box says so, and your next message waits until you choose. The previous reply can still count towards your usage.
+Catervas gives your model to Claude Code when it opens the thread, so the thread starts on that model. The model menu under the message box shows the model of the thread. A reply shows nothing about its model.
+
+Catervas still compares each reply with your choice, where the program reports the model of the reply. If a reply came from a different model, a card above the message box says so, and your next message waits until you choose. The previous reply can still count towards your usage.
 
 The card has a **Use** button for the model that you chose, and one for the reported model when the program offers it. **Let the program choose** gives the choice to the program. You can also select another model from the menu. If a message waits, it goes after your choice. **Take the message back** puts it in the message box again.
 
