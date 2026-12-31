@@ -33,9 +33,6 @@ describe("who may propose, from the person's words", () => {
       "Record what we learned about the build in the memory.",
       "Use propose_context_change for it.",
       "Keep that for future agents.",
-      "Write it, and propose it with `propose_context_change` (file \"project\").",
-      "Add the release check to the project description.",
-      "Please update the project description: the tests need Docker.",
     ]) {
       expect(asksToRemember(asks), asks).toBe(true);
     }
@@ -49,9 +46,6 @@ describe("who may propose, from the person's words", () => {
       "Do not keep this as a lesson.",
       "Never use propose_context_change for this.",
       "Why did you call propose_context_change?",
-      "Do not propose it with propose_context_change.",
-      "What does the project description say about tests?",
-      "Write tests for the tool propose_context_change.",
       "Save the file and run the tests.",
       "Keep the lesson page of the course short.",
       "What lessons did you save for later agents?",
@@ -188,42 +182,6 @@ describe("propose_context_change on the installed version", () => {
     expect(await propose(session, { ...trap, evidence: undefined })).toMatch(/needs its evidence/);
     expect(await propose(session, { ...trap, kind: "research" })).toMatch(/one of these kinds/);
     expect(await propose(session, { ...trap, file: "workflows" })).toMatch(/no context file/);
-  });
-
-  it("takes a lesson whatever the agent calls its place, and says where it went", async () => {
-    const context = client.daemon.manager.context;
-    const index = "Built from main at abc1234.\n- packages-pay: folder `packages/pay/`, note x\n- packages-pay-src: folder `packages/pay/src/`, note x\n- docs: folder `docs/`, note x";
-    context.saveCodemap(group.id, { kind: "codemap-index", repository: "catervas/shop", name: "index", text: index, describesCommit: "abc1234" });
-    for (const name of ["packages-pay", "packages-pay-src", "docs"]) context.saveCodemap(group.id, { kind: "codemap-note", repository: "catervas/shop", name, text: `Folder ${name}.`, describesCommit: "abc1234" });
-    const session = await conversation("Fix the payments");
-    let count = 0;
-    const words = ["ledger", "voucher", "terminal", "courier", "barcode", "shelf", "discount", "refund", "cashier", "parcel", "stamp", "basket", "coupon", "register", "pallet", "label"];
-    /** Propose a lesson of its own words, and give the file that took it, with its kind and text. */
-    const goes = async (file: string, kind: string, text = "") => {
-      const word = words[count++]!;
-      const answer = JSON.parse(await propose(session, { ...trap, file, kind, text: `The ${word} ${text || "stops when it is empty"} (${word}).` }));
-      const made = (await proposals()).find((each) => each.id === answer.proposal)!;
-      const at = context.read(group.id, made.fileId);
-      return { at: at.kind === "codemap-note" ? at.name : at.kind, kind: made.kind, text: made.text, message: answer.message as string };
-    };
-    // The folder or the file of the code, with or without the repository, and marks around the name.
-    for (const name of ["packages/pay/src/card.ts", "catervas/shop/packages/pay/src", "shop/packages/pay/src/", "repository/catervas/shop/packages/pay/src", "`packages-pay-src`", "catervas/shop/packages-pay-src.md", "wrong/packages/pay/src"]) {
-      expect(await goes(name, "trap"), name).toMatchObject({ at: "packages-pay-src", kind: "trap" });
-    }
-    expect((await goes("<span>memory</span>", "trap")).at).toBe("memory");
-    // A trap or a fact for the project description goes to the note of the files that its text names, or else to the memory.
-    const moved = await goes("project", "trap", "in `docs/till.md` is old");
-    expect(moved).toMatchObject({ at: "docs", kind: "trap" });
-    expect(moved.message).toContain("Catervas put it in the code map note catervas/shop/docs");
-    expect(await goes("project", "trap")).toMatchObject({ at: "memory", kind: "trap" });
-    expect(await goes("project", "project-fact", "in docs/till.md is old")).toMatchObject({ at: "docs", kind: "codemap" });
-    expect(await goes("somewhere/else", "trap")).toMatchObject({ at: "memory", kind: "trap" });
-    // A fact without a heading gets one from its first words, and an item is one paragraph.
-    expect((await goes("project", "project-fact")).text).toMatch(/^## The \w+ stops when it is empty/);
-    expect((await goes("memory", "trap", "has two parts.\n\n## Second\n\nAnd this")).text).not.toMatch(/\n\n|##/);
-    // A person's rule stays a person's rule, which always waits for a person.
-    expect(await goes("packages/pay/src", "person-rule")).toMatchObject({ at: "memory", kind: "person-rule" });
-    for (const each of await proposals("waiting")) await client.call("POST", `/api/workspaces/${group.id}/context/proposals/${each.id}/refuse`);
   });
 
   it("refuses a plain conversation about research, and a call that names no conversation", async () => {

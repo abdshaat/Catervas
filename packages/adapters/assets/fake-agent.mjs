@@ -186,19 +186,6 @@ const efforts = new Map();
 const modes = new Map();
 let signedInWith = null;
 
-/** The model each conversation had right after it was opened or picked up, before any command. */
-const openedOn = new Map();
-
-/**
- * As Claude Code's bridge does (claude-agent-acp 0.116.0, measured on 30 December 2026): a model in the settings of a
- * conversation is the one that it opens on, and a name that is not listed is taken without a word.
- */
-function openOnGivenModel(sessionId, params) {
-  const given = params._meta?.claudeCode?.options?.settings?.model;
-  if (typeof given === "string") models.set(sessionId, given);
-  openedOn.set(sessionId, models.get(sessionId) ?? startModel());
-}
-
 /** The model a new conversation starts on: the "default" entry. */
 function startModel() {
   return process.env.FAKE_NAMED_ONLY ? "small" : "default";
@@ -1281,9 +1268,6 @@ async function runPrompt(sessionId, text) {
       denyNextChoice.add(sessionId);
       say(sessionId, "ready");
       return "end_turn";
-    case "opened-on":
-      say(sessionId, openedOn.get(sessionId) ?? "unknown");
-      return "end_turn";
     case "raw-model":
       say(sessionId, models.get(sessionId) ?? startModel());
       return "end_turn";
@@ -1564,7 +1548,6 @@ async function handle(message) {
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
       sessionMetas.set(sessionId, params._meta);
-      openOnGivenModel(sessionId, params);
       openSessions.add(sessionId);
       fs.mkdirSync(sessionsDir, { recursive: true });
       fs.writeFileSync(sessionFile(sessionId), "");
@@ -1583,7 +1566,6 @@ async function handle(message) {
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
       sessionMetas.set(sessionId, params._meta);
-      openOnGivenModel(sessionId, params);
       openSessions.add(sessionId);
       listCommands(sessionId);
       // A real harness plays the whole conversation back while it loads it.

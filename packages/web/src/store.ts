@@ -1479,14 +1479,6 @@ class Store {
     if (asked.length > 0) this.set({ askingRestart: asked });
   }
 
-  /** Close the notice that changes wait for a restart of these agents. */
-  async closeRestartNotice(...agentIds: string[]): Promise<void> {
-    for (const agentId of agentIds) {
-      const agent = await this.attempt(() => call<AgentView>("POST", `/api/agents/${agentId}/restart-waiting/close`));
-      if (agent) this.receive({ type: "agent", agent });
-    }
-  }
-
   answerRestart(yes: boolean): void {
     const asked = this.state.askingRestart ?? [];
     this.set({ askingRestart: null });

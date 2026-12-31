@@ -2075,8 +2075,7 @@ a.d-made {
 }
 .d-newest {
   position: absolute;
-  /* Above the soft edge of the message box. */
-  bottom: 18px;
+  bottom: 10px;
   right: calc(16px + var(--d-right));
   width: 44px;
   height: 44px;
@@ -2611,137 +2610,26 @@ a.d-made {
   place-items: center;
   margin-right: -12px;
 }
-/* The kinds that the list can be cut down to. */
-.d-kinds {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 18px;
-  padding: 1px 16px;
-}
-.d-kinds > button {
-  position: relative;
-  flex-shrink: 0;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 18px;
-  box-shadow: inset 0 0 0 1px var(--d-line-strong);
-  font-size: 15px;
-  color: var(--color-ink-2);
-}
-/* A finger needs more room than the shape has. */
-.d-kinds > button::after {
-  content: "";
-  position: absolute;
-  inset: -4px 0;
-  height: 44px;
-}
-.d-kinds > button[aria-pressed="true"] {
-  background: var(--color-ink);
-  box-shadow: none;
-  font-weight: 500;
-  color: var(--color-canvas);
-}
-/* A small sheet of paper that looks out of its place, with the sign of the artifact on it. */
-.d-cover {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  background: var(--d-bubble);
-  color: var(--color-ink-3);
-}
-.d-cover > span {
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  width: 72px;
-  height: 100px;
-  margin-left: -36px;
-  padding: 10px;
-  border-radius: 8px;
-  background: var(--color-canvas);
-  box-shadow: 0 0 0 1px var(--d-line), 0 4px 14px var(--d-box-shade);
-  line-height: 22px;
-}
-[data-theme="dark"] .d-cover > span {
-  background: var(--color-active);
-}
-.d-cover > span > :first-child {
-  display: block;
-  height: 22px;
-  margin-bottom: 8px;
-}
-.d-cover svg:last-child {
-  display: block;
-  color: var(--d-line-strong);
-}
-.d-recent {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-  padding: 6px 16px 4px;
-}
-.d-recent > button {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding-bottom: 12px;
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--d-line);
-}
-.d-recent .d-cover {
-  height: 82px;
-  margin-bottom: 10px;
-}
-.d-recent > button > :not(.d-cover) {
-  margin-inline: 12px;
-}
-.d-recent .d-artifact-name {
-  flex: none;
-  font-size: 15px;
-  line-height: 20px;
-}
-.d-recent small {
-  margin-top: auto;
-  padding-top: 4px;
-}
-.d-recent small,
-.d-artifact small {
-  font-size: 14px;
-  line-height: 19px;
-  color: var(--color-ink-3);
-}
 .d-artifact {
-  display: flex;
-  align-items: center;
-  padding-right: 8px;
-}
-.d-artifact-open {
-  flex: 1;
-  min-width: 0;
-  min-height: 64px;
+  width: 100%;
+  min-height: 52px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 8px 8px 0;
+  padding: 8px 16px;
 }
 .d-artifact-mark {
   flex-shrink: 0;
-  width: 40px;
-  height: 40px;
+  width: 26px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
-  background: var(--d-bubble);
-  line-height: 1;
-  color: var(--color-ink-2);
-}
-.d-artifact-words {
-  flex: 1;
-  min-width: 0;
+  font-size: 20px;
+  line-height: 26px;
+  color: var(--color-ink-3);
 }
 .d-artifact-name {
+  flex: 1;
+  min-width: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -2751,152 +2639,9 @@ a.d-made {
   line-height: 21px;
 }
 .d-artifact small {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.d-artifact-inside {
   flex-shrink: 0;
-  min-width: 56px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-}
-.d-artifact-inside > span {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 7px 0 10px;
-  border-radius: 15px;
-  background: var(--d-bubble);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink-2);
-}
-.d-artifact-inside .d-icon {
-  transition: transform 180ms var(--ease-out);
-}
-.d-artifact-inside[aria-expanded="true"] .d-icon {
-  transform: rotate(180deg);
-}
-.d-inside {
-  margin-top: 32px;
-  border-top: 1px solid var(--d-line);
-}
-.d-inside > .d-heading {
-  margin-top: 18px;
-}
-/* The card of an artifact in a thread. It is the result of the work, so it stands out more than a step. */
-.d-work {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 84px;
-  margin: 0 16px;
-  padding-right: 14px;
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--d-line-strong), 0 4px 16px var(--d-box-shade);
-}
-.d-work + .d-work {
-  margin-top: -8px;
-}
-.d-work > .d-cover {
-  align-self: stretch;
-  flex-shrink: 0;
-  width: 76px;
-}
-.d-work > .d-cover > span {
-  top: 14px;
-  width: 52px;
-  margin-left: -26px;
-  padding: 9px 8px;
-}
-.d-work > .d-cover svg:last-child {
-  width: 36px;
-  height: 28px;
-}
-.d-work-words {
-  flex: 1;
-  min-width: 0;
-  padding: 12px 0;
-}
-.d-work-words > strong {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-  line-height: 21px;
-}
-.d-work-words > small {
-  display: block;
-  margin-top: 2px;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-ink-3);
-}
-.d-work-open {
-  flex-shrink: 0;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px 0 13px;
-  border-radius: 17px;
-  background: var(--color-ink);
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-canvas);
-}
-/* Names an artifact of the newest reply while its card is out of sight below. */
-.d-unseen {
-  position: absolute;
-  /* Above the soft edge of the message box. */
-  bottom: 18px;
-  left: calc(16px + var(--d-left));
-  max-width: calc(100% - 84px - var(--d-left) - var(--d-right));
-  height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 14px;
-  border-radius: 22px;
-  background: var(--color-ink);
-  box-shadow: 0 4px 16px var(--d-shade);
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-canvas);
-  animation: d-show 150ms;
-}
-.d-unseen > span {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* One artifact to read. */
-.d-article-head {
-  padding: 4px 16px 22px;
-}
-.d-article-in {
-  max-width: 100%;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: -14px;
-  font-size: 14px;
-  color: var(--color-ink-3);
-}
-.d-article-in > span:not(.sr-only) {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .d-article {
   padding: 4px 16px 12px;
@@ -2906,38 +2651,12 @@ a.d-made {
   font-size: 40px;
   line-height: 52px;
 }
-.d-article-head > h2 {
-  margin-top: 4px;
+.d-article > h2 {
+  margin: 4px 0 20px;
   font: 600 28px/1.2 var(--font-display);
   letter-spacing: -0.025em;
   text-wrap: balance;
   overflow-wrap: anywhere;
-}
-.d-article-head > p {
-  margin-top: 8px;
-  font-size: 14px;
-  color: var(--color-ink-3);
-}
-/* A document is read for longer than a message, so its words are larger and its parts stand further apart. */
-.d-article > .d-md {
-  gap: 14px;
-  font-size: 17px;
-  line-height: 1.58;
-}
-.d-article .d-md-heading[data-level] {
-  margin-top: 18px;
-  font-size: 18px;
-}
-.d-article .d-md-heading[data-level="1"] {
-  font-size: 24px;
-  letter-spacing: -0.02em;
-}
-.d-article .d-md-heading[data-level="2"] {
-  font-size: 21px;
-  letter-spacing: -0.015em;
-}
-.d-article > .d-md > .d-md-heading:first-child {
-  margin-top: 0;
 }
 .d-article > .d-quiet {
   padding-inline: 0;
@@ -3170,15 +2889,15 @@ a.d-made {
 .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-box-button, .d-model, .d-panel > button, .d-stop-button):active:not(:disabled) {
   background: var(--color-active);
 }
-.desk :is(.d-row, .d-artifact-open, .d-recent > button, .d-work, .d-ask-head, .d-steps li > button, .d-option, .d-made:is(button, a), .d-sent-file):active,
+.desk :is(.d-row, .d-artifact, .d-ask-head, .d-steps li > button, .d-option, .d-made:is(button, a), .d-sent-file):active,
 .desk .d-button:not([data-kind="primary"]):active:not(:disabled) {
   background: var(--d-press);
 }
-.desk :is(.d-button[data-kind="primary"], .d-send, .d-thumb, .d-unseen, .d-kinds > button, .d-artifact-inside):active:not(:disabled) {
+.desk :is(.d-button[data-kind="primary"], .d-send, .d-thumb):active:not(:disabled) {
   opacity: 0.8;
 }
 @media (hover: hover) {
-  .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact-open, .d-recent > button, .d-work, .d-ask-head, .d-steps li > button, .d-made:is(button, a), .d-box-button, .d-model, .d-stop-button, .d-panel > button, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
+  .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact, .d-ask-head, .d-steps li > button, .d-made:is(button, a), .d-box-button, .d-model, .d-stop-button, .d-panel > button, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
     background: var(--color-hover);
   }
 }
@@ -3377,41 +3096,20 @@ a.d-made {
   }
 }
 
-.d-board {
-  border: 1px solid var(--d-line);
-  border-radius: 14px;
-  overflow: hidden;
-}
-.d-board > div {
-  max-height: 60vh;
-  overflow: auto;
-}
-.d-board img {
+.d-whiteboard img {
   width: 100%;
   max-height: 45vh;
   object-fit: contain;
+  border-radius: 10px;
 }
-.d-board[data-large] img {
-  width: auto;
-  max-width: none;
-  max-height: none;
-}
-[data-theme="dark"] .d-board img {
-  filter: invert(1) hue-rotate(180deg) brightness(1.1);
-}
-.d-board > button {
-  width: 100%;
-  min-height: 48px;
-  border-top: 1px solid var(--d-line);
-  font-size: 15px;
-  font-weight: 500;
-  text-align: center;
+[data-theme="dark"] .d-whiteboard img {
+  filter: invert(1);
 }
 .d-whiteboard h3 {
   font-weight: 600;
   margin: 20px 0 8px;
 }
-.d-whiteboard > button {
+.d-whiteboard button {
   display: block;
   min-height: 48px;
   width: 100%;

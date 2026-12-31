@@ -1,8 +1,3 @@
----
-title: "Commands: start, stop, update and back up"
-description: The scripts that start, stop, update, check, back up and remove Catervas, and what each one does.
----
-
 # Commands
 
 You use Catervas from the dashboard. A few scripts in the `Catervas` folder start it, stop it and manage its data. Open a terminal in that folder before you run one.

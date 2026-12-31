@@ -104,12 +104,6 @@ export function AwayNote() {
   );
 }
 
-/** A place that the Catervas on the main computer does not know yet. */
-export function Older() {
-  const { computer } = useShared();
-  return <Calm title="Update Catervas first" words={`This place needs a newer Catervas on ${computer}. Update it there, then come back.`} />;
-}
-
 /** A place of the sidebar: its bar, and what it holds in one column. */
 export function PlaceOf({ title, below, children }: { title: string; below?: string | undefined; children: ReactNode }) {
   const desk = useDeskOf();

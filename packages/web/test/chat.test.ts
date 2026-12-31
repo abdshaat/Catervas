@@ -464,13 +464,12 @@ describe("a command to the agent's program", () => {
   });
 });
 
-it("keeps the model of a reply out of the chat, because the service checks it", () => {
+it("keeps model evidence on the reply that reported it", () => {
   const { items } = buildTranscript(history("s", [
     { type: "message.delta", role: "assistant", text: "one", replyModel: "opus" },
-    { type: "model.report", model: "claude-opus-5-6", source: "usage" },
     { type: "message.delta", role: "user", text: "next" },
     { type: "message.delta", role: "assistant", text: "two" },
   ]), "s");
-  expect(items.map((item) => [item.kind, "text" in item ? item.text : ""])).toEqual([["assistant", "one"], ["user", "next"], ["assistant", "two"]]);
-  for (const item of items) expect(item).not.toHaveProperty("replyModel");
+  expect(items[0]).toMatchObject({ replyModel: "opus" });
+  expect(items[2]).not.toHaveProperty("replyModel");
 });

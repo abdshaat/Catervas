@@ -14,7 +14,6 @@ import { PageMark } from "./PageMark";
 import { artifactsDashboard, type DashboardPage } from "./pagesDashboardLogic";
 import { useWholePage, watchNear, type WhenNear } from "./nearScreen";
 import { isPinned, usePins } from "./pins";
-import { DOCUMENT_WORDS } from "./phoneArtifacts";
 import { deletedRoots } from "./pageVersions";
 import { pageExcerpt, setArtifactKind, useArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { DesignSystemSymbol, PagesSymbol } from "./placeSymbols";
@@ -74,6 +73,13 @@ function insideWords(page: WorkspaceItemSummary): string | null {
   const parts = (page.path ?? page.name).split("/");
   return parts.length > 1 ? parts.slice(0, -1).join(" / ") : null;
 }
+
+/**
+ * What the Artifacts place calls a page, as the approved mockup "Proposal: Artifacts place" names the kind (owner, 18
+ * December 2026). Everywhere else the dashboard says "page" (connected pages, stage 5); test/pageWords.test.ts allows
+ * these words only here.
+ */
+const DOCUMENT_WORDS = { one: "Document", many: "Documents" };
 
 /** What an artifact is, in the words of the Artifacts place: a document, sheet or design system. */
 function kindWord(page: Pick<WorkspaceItemSummary, "kind">): string {

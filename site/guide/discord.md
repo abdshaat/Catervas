@@ -1,8 +1,3 @@
----
-title: "Talk to your agents from Discord"
-description: How to connect a Discord bot of your own, so that you can send messages to your agents and answer their questions away from the computer.
----
-
 # Discord
 
 Discord is an optional way to send messages to your agents when you are away from the computer. Discord adds to the dashboard and does not replace it. Catervas opens the connection to Discord from your computer. So you do not need to open anything on your computer to the internet. The agents answer with the AI model that you connected to each one, because Catervas provides no AI model.

@@ -29,7 +29,6 @@ import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
 import { subjectWords } from "../relevance.js";
-import type { GraphFile } from "./codemap/map.js";
 import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
@@ -413,7 +412,6 @@ export class ContextCenter {
     const moving = rows.filter((row) => row.repository === from);
     if (moving.length === 0) return 0;
     this.data.inTransaction(() => {
-      this.data.moveCode(groupId, from, to);
       for (const row of moving) {
         this.data.moveFile(groupId, row.id, to);
         if (row.kind === "codemap-index") this.data.saveFile(groupId, row.id, row.version, this.firstSave(rename(row.text), null, null, row.describes_commit));
@@ -421,79 +419,6 @@ export class ContextCenter {
     });
     this.changed(groupId);
     return moving.length;
-  }
-
-  // What a build of the code map keeps beside its files.
-
-  /** The graphs read last, by workspace and repository, so that a first message does not read a large one again. */
-  private readonly graphs = new Map<string, { commit: string; graph: GraphFile[] }>();
-
-  /** Keep which code file of a repository uses which, from a build at this commit. */
-  saveCode(groupId: string, repository: string, commit: string, graph: readonly GraphFile[]): void {
-    this.data.setCode(groupId, repository, commit, JSON.stringify(graph));
-    this.graphs.delete(`${groupId}\n${repository}`);
-  }
-
-  /** Whether a build kept the graph of this repository. One from before version 0.1.20 did not. */
-  hasCode(groupId: string, repository: string): boolean {
-    return this.data.codeCommits(groupId).some((each) => each.repository === repository);
-  }
-
-  /** Which code file uses which, for each repository of a workspace that has a code map. */
-  codeGraphs(groupId: string): { repository: string; graph: readonly GraphFile[] }[] {
-    return this.data.codeCommits(groupId).map(({ repository, commit }) => {
-      const key = `${groupId}\n${repository}`;
-      const known = this.graphs.get(key);
-      if (known?.commit === commit) return { repository, graph: known.graph };
-      const graph = JSON.parse(this.data.code(groupId, repository) ?? "[]") as GraphFile[];
-      // A few are enough: they are only read when a conversation opens.
-      if (this.graphs.size >= 20) this.graphs.delete(this.graphs.keys().next().value!);
-      this.graphs.set(key, { commit, graph });
-      return { repository, graph };
-    });
-  }
-
-  /**
-   * After a build read a repository: which of the names between backticks in each guide it found. A name that an
-   * earlier build found and this one did not is gone, until a build finds it again. A name that no build ever found is
-   * of something else, such as a command, and is never counted. A path into a folder of the repository is gone when
-   * nothing is there, also the first time.
-   */
-  saveGuideNames(groupId: string, repository: string, guides: readonly { id: string; names: readonly string[]; found: ReadonlySet<string>; missing: ReadonlySet<string> }[]): void {
-    const before = new Map(this.data.guideNames(groupId).filter((each) => each.repository === repository).map((each) => [each.pageId, each]));
-    this.data.inTransaction(() => {
-      for (const guide of guides) {
-        const known = new Set([...(before.get(guide.id)?.found ?? []), ...(before.get(guide.id)?.gone ?? [])]);
-        const found = guide.names.filter((name) => guide.found.has(name));
-        const gone = guide.names.filter((name) => !guide.found.has(name) && (known.has(name) || guide.missing.has(name)));
-        this.data.setGuideNames(groupId, guide.id, repository, { found, gone });
-      }
-    });
-  }
-
-  /**
-   * How much each guide says about these files, the best first: two for each of the first three that it names, and one
-   * for each other. By the guide's id; a guide that names none is left out.
-   */
-  guidesNaming(groupId: string, files: readonly { repository: string; path: string }[]): Map<string, number> {
-    const points = new Map<string, number>();
-    for (const row of files.length === 0 ? [] : this.data.guideNames(groupId)) {
-      const names = row.found.filter((name) => /[./]/.test(name)).map((name) => name.replace(/\/$/, ""));
-      const own = files.reduce((sum, file, at) => sum + (file.repository === row.repository && names.some((name) => file.path === name || file.path.endsWith(`/${name}`)) ? (at < 3 ? 2 : 1) : 0), 0);
-      if (own > 0) points.set(row.pageId, (points.get(row.pageId) ?? 0) + own);
-    }
-    return points;
-  }
-
-  /** The names that each guide gives and that left the code, by the guide's id. A name that another repository holds is not gone. */
-  goneNames(groupId: string): Map<string, string[]> {
-    const rows = this.data.guideNames(groupId);
-    const gone = new Map<string, string[]>();
-    for (const row of rows) {
-      const left = row.gone.filter((name) => !rows.some((other) => other.pageId === row.pageId && other.found.includes(name)));
-      if (left.length > 0) gone.set(row.pageId, [...new Set([...(gone.get(row.pageId) ?? []), ...left])]);
-    }
-    return gone;
   }
 
   /** Mark a code map file as old, when its folder changed after the commit it describes, or as current again. */

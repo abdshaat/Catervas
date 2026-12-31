@@ -40,7 +40,7 @@ export function workspaceInstructions(): string {
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
     // Without a word on when to make one, agents made a document for most requests (owner, 28 December 2026).
     "- Make a new artifact only when the person's own words ask for one. Otherwise answer in your reply.",
-    "- Documents: make one with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change one with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, exact technical terms, whole sentences.",
+    "- Documents: make one with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change one with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
     "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
     // A lesson about the code goes to the Context center and add_knowledge keeps the workspace's facts (owner,
@@ -288,7 +288,7 @@ const BASE_TOOLS = [
   {
     name: "create_guide",
     description:
-      'First look with list_guides or search_pages for a guide that covers the subject, and change that one. If there is none, make a guide of the Context center: a page for agents, never for people, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from. Start its text with a line "Use when: …" that says when an agent reads it, as each conversation lists the guides by that line. Never write that a list of files or steps is complete: name how to find the rest, such as the words to search for. Put it inside another guide with "inside", or at the top of the Context center. With "append_only" true, Catervas refuses every change but an addition at its end, as for a decision log. Example: {"name": "Runbook: failed deploys", "emoji": "🚨", "markdown": "Use when: a deploy fails.\\n\\n## Steps\\n\\n1. …"}.',
+      'First look with list_guides or search_pages for a guide that covers the subject, and change that one. If there is none, make a guide of the Context center: a page for agents, never for people, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from. Start its text with a line "Use when: …" that says when an agent reads it, as each conversation lists the guides by that line. Put it inside another guide with "inside", or at the top of the Context center. With "append_only" true, Catervas refuses every change but an addition at its end, as for a decision log. Example: {"name": "Runbook: failed deploys", "emoji": "🚨", "markdown": "Use when: a deploy fails.\\n\\n## Steps\\n\\n1. …"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -489,7 +489,7 @@ const DESIGN_SYSTEM_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        text: { type: "string", description: "What to say." },
+        text: { type: "string", description: "What to say, in plain words." },
         reply_to: { type: "string", description: "The id of the comment to answer, such as dsc_1a2b3c4d5e." },
         close: { type: "boolean", description: "True to mark the comment in reply_to as done." },
         item: { type: "string", description: "For a new comment: the item it is about, by name or id." },
@@ -1321,36 +1321,30 @@ function guidesReadNow(items: WorkspaceItems, groupId: string, reads: ReadonlyMa
   return new Map([...reads].filter(([id, version]) => items.pageVersionOf(groupId, id)?.version === version));
 }
 
-/** The required guides that a conversation read before they changed, each with its version of now and what changed. One whose changes are too long is left out. */
-export function changedRequiredGuides(items: WorkspaceItems, groupId: string, reads: ReadonlyMap<string, number>): { id: string; version: number; text: string }[] {
-  const changed: { id: string; version: number; text: string }[] = [];
-  for (const page of items.knowledgePages(groupId)) {
-    const read = reads.get(page.id);
-    if (!requiredGuide(page) || page.empty || read === undefined) continue;
-    const version = items.pageVersionOf(groupId, page.id)?.version;
-    if (version === undefined || version === read) continue;
-    try {
-      const changes = guideChanges(items.readVersion(page.id, read, groupId).content.markdown, items.readVersion(page.id, version, groupId).content.markdown);
-      if (changes !== null) changed.push({ id: page.id, version, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
-    } catch {
-      // An earlier version that cannot be read: the whole guide is asked for.
-    }
-  }
-  return changed;
-}
-
 /**
  * Why a change waits for a required guide, or null when the conversation has read each one as it is now. A guide the
  * conversation never read must be read in full. For one it read before a change, the answer holds the changed lines,
  * and counts as the read: agents once read 27,000 characters again for each line that changed.
  */
 export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, reads: Map<string, number>, name: string): string | null {
-  const changed = changedRequiredGuides(items, groupId, reads);
-  const unread = items
-    .knowledgePages(groupId)
-    .filter((page) => requiredGuide(page) && !page.empty && !changed.some((each) => each.id === page.id))
-    .filter((page) => reads.get(page.id) === undefined || reads.get(page.id) !== items.pageVersionOf(groupId, page.id)?.version)
-    .map((page) => page.id);
+  const changed: { id: string; version: number; text: string }[] = [];
+  const unread: string[] = [];
+  for (const page of items.knowledgePages(groupId)) {
+    if (!requiredGuide(page) || page.empty) continue;
+    const version = items.pageVersionOf(groupId, page.id)?.version;
+    const read = reads.get(page.id);
+    if (read !== undefined && read === version) continue;
+    let changes: string | null = null;
+    if (read !== undefined && version !== undefined) {
+      try {
+        changes = guideChanges(items.readVersion(page.id, read, groupId).content.markdown, items.readVersion(page.id, version, groupId).content.markdown);
+      } catch {
+        // An earlier version that cannot be read: the whole guide is asked for.
+      }
+    }
+    if (changes === null) unread.push(page.id);
+    else changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
+  }
   // All of them at once: named one by one, each cost the agent one more refused call.
   if (unread.length > 0) {
     return `Read the required ${unread.length === 1 ? "guide" : "guides"} ${unread.join(", ")} in full with read_artifact (whole: true), then retry ${name}.`;
@@ -1405,10 +1399,9 @@ export async function registerWorkspaceMcp(
     authorise,
     waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job", "save_code_review"]),
     call: async (caller, name, args) => {
-      // A section, an outline or an older version is not a receipt for the current guide. A lesson waits for no guide: it
-      // changes no code and no page, and an agent that is refused at the end of its work often gives the lesson up.
+      // A section, an outline or an older version is not a receipt for the current guide.
       if (caller.guideReads && !caller.inRun && (changesItem(name, args) ||
-          /^(delete_|create_|update_|write_|comment_|save_|move_|rename_|report_|hand_to_agent|settle_request)/.test(name))) {
+          /^(delete_|create_|update_|write_|comment_|save_|move_|rename_|propose_|report_|hand_to_agent|settle_request)/.test(name))) {
         const refused = requiredGuidesUnread(items, caller.groupId, caller.guideReads, name);
         if (refused !== null) throw new CatervasError(409, refused);
       }
@@ -1444,13 +1437,6 @@ export async function registerWorkspaceMcp(
             : name === "read_workspace_overview"
               ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, () => notices.readGoal(caller), caller.unsettledThreads), projectContext: caller.projectContext, ...(caller.github && { github: caller.github }) }, caller)
               : await counted(() => callTool(items, files, caller, name, args, designSystem));
-      if (name === "list_guides") {
-        const gone = context.goneNames(caller.groupId);
-        for (const guide of (result as { guides?: { id: string; goneFromCode?: string[] }[] }).guides ?? []) {
-          const names = gone.get(guide.id);
-          if (names) guide.goneFromCode = names.slice(0, 12);
-        }
-      }
       if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
         const read = result as Args;
         if (typeof read.id === "string" && typeof read.version === "number" && typeof read.markdown === "string" &&

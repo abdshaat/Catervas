@@ -85,8 +85,7 @@ describe("which messages are drawn again", () => {
     ["a question card with answers", cards.slice(2), [{ type: "question.answered", id: "q1", answers: [], name: null } as never], ["questions"]],
     ["a question card the person passed by", cards.slice(2), [words("user", "Never mind.")], ["questions"]],
     ["a card of a page that was changed again", cards.slice(0, 1), [{ ...cards[0], name: "New plan" } as AgentEvent], ["item"]],
-    // The service checks the model of a reply. The chat shows nothing of it, so the reply is not drawn again.
-    ["nothing, for the model of a reply, told later", [{ type: "turn.start" }, words("assistant", "Hi")], [{ type: "model.report", source: "usage", model: "m1" } as never], []],
+    ["the model of a reply, told later", [{ type: "turn.start" }, words("assistant", "Hi")], [{ type: "model.report", source: "usage", model: "m1" } as never], ["assistant"]],
     ["nothing, for a file card and a message sent into the work", [{ type: "message.delta", role: "user", text: "Also this.", steer: true } as AgentEvent, cards[1]!], [words("assistant", "Yes.")], []],
   ])("draws again %s", (_, before, more, expected) => {
     expect(changed(before, ...more)).toEqual(expected);

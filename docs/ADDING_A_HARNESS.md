@@ -76,7 +76,6 @@ Only `id`, `displayName`, `binaries` and `launch` are required. Everything else 
 | `env` | Variables given to the harness. This is where the harness is told to keep its settings and state inside the agent's own folder. |
 | `directories` | Folders to create before the harness starts, for harnesses that do not create their own. |
 | `skillsDir` | Where the harness looks for skills. Catervas copies an agent's skills there. A skill that the agent puts there itself shows in its **Skills** tab. |
-| `readsNewSkills` | `true` when the harness reads `skillsDir` again while it runs, also in an open thread. Catervas then copies a new skill at once. Leave it out when you did not test this: a changed skill then waits for the agent's next start. |
 | `moreSkillsDirs` | Other folders where the harness looks for skills, as a list. Catervas puts nothing there. It only shows the agent's own skills from them. |
 | `extraFilesDir` | A folder where the harness reads every Markdown file as more instructions, such as Claude Code's `{{profile}}/.claude/rules`. People add files there, such as `RULES.md`, from the agent's Customize tab. Leave it out when the harness reads only its one instructions file. |
 | `signedInArgs` | Arguments that make the harness say whether the person is signed in to it, such as `["login", "status"]`, with exit code 0 for yes. The start page then offers that harness first. Catervas reads only the exit code. |

@@ -280,10 +280,3 @@ export function holderState(item: Pick<DirectoryItem, "name">, holder: { skills:
   if (holder.skills.includes(item.name)) return "has";
   return holder.inheritedSkills?.includes(item.name) ? "workspace" : "none";
 }
-
-/** What the person reads after they gave a skill to an agent, or to a workspace when no agent is named. */
-export function givenWords(to: { name: string }, agent?: { state: string; restartWaiting?: { itself: boolean } }): string {
-  if (!agent) return `Every agent in ${to.name} has it.`;
-  if (agent.state !== "running") return `${to.name} uses it from its next start.`;
-  return agent.restartWaiting?.itself === false ? `${to.name} has it. Its page says what waits for a restart.` : `${to.name} uses it from its next message.`;
-}

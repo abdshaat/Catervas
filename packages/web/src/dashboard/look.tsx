@@ -358,7 +358,6 @@ const pullWords = (state: string) => state.charAt(0).toUpperCase() + state.slice
 export function AboutSheet({ agentId, session, title, changes, onGone }: { agentId: string; session: string; title: string; /** The steps of the thread that changed files. */ changes: TurnEnd["changes"]; onGone: () => void }) {
   const { desk } = useShared();
   const { value, problem, again } = useRead(() => desk.about(agentId, session), []);
-  const group = useDesk(desk, (state) => state.agents.find((each) => each.id === agentId)?.groupId);
   const [looks, setLooks] = useState(false);
   const names = changedNames(changes.map((each) => each.name));
   if (looks) return <ChangesSheet agentId={agentId} session={session} steps={changes} onGone={onGone} />;
@@ -392,7 +391,7 @@ export function AboutSheet({ agentId, session, title, changes, onGone }: { agent
             made.kind === "file" ? (
               <GivenFile key={made.id} groupId={made.groupId} fileId={made.id} name={made.name} bytes={made.bytes} />
             ) : made.kind === "item" ? (
-              <button key={made.id} type="button" className="d-made" onClick={() => push({ at: "artifact", id: made.id, ...(group && { group }) })}>
+              <button key={made.id} type="button" className="d-made" onClick={() => push({ at: "artifact", id: made.id })}>
                 <FileWords name={made.name} detail="In the workspace" />
                 <Icon name="next" size={18} />
               </button>

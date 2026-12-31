@@ -305,50 +305,6 @@ function resolveImport(from: string, spec: string, grammar: string, repo: Projec
   return null;
 }
 
-/** Each import of a code file that points at a file or a package of the repository, in the order of the files. */
-function importEdges(repo: Project, parsedFiles: ReadonlyMap<string, ParsedFile>): { from: string; to: NonNullable<Target> }[] {
-  const edges: { from: string; to: NonNullable<Target> }[] = [];
-  for (const file of repo.sources) {
-    const parsed = parsedFiles.get(file);
-    if (!parsed) continue;
-    const grammar = /\.tsx$/.test(file) ? "tsx" : /\.(m|c)?ts$/.test(file) ? "typescript" : /\.(m|c)?jsx?$/.test(file) ? "javascript" : /\.py$/.test(file) ? "python" : /\.go$/.test(file) ? "go" : "";
-    for (const spec of parsed.imports) {
-      const target = resolveImport(file, spec, grammar, repo);
-      if (target) edges.push({ from: file, to: target });
-    }
-  }
-  return edges;
-}
-
-/** The files that each file imports, each one time and never itself. */
-function usesOf(edges: readonly { from: string; to: NonNullable<Target> }[]): Map<string, Set<string>> {
-  const uses = new Map<string, Set<string>>();
-  for (const { from, to } of edges) {
-    if (!("file" in to) || to.file === from) continue;
-    const targets = uses.get(from) ?? new Set();
-    uses.set(from, targets.add(to.file));
-  }
-  return uses;
-}
-
-/** The most code files and the most names of one file that the graph keeps. */
-const GRAPH_LIMITS = { files: 20_000, names: 60 } as const;
-
-/** One code file: its path, its main names, and the places in the list of the files that it imports. */
-export type GraphFile = [path: string, names: string[], uses: number[]];
-
-/**
- * Which code file uses which, with the main names of each, from the same read as the map. The first message of a
- * conversation finds the files that fit its request with it (places.ts). Empty for a repository with too many files.
- */
-export function codeGraph(files: readonly RepoFile[], parsed: ReadonlyMap<string, ParsedFile>): GraphFile[] {
-  const repo = project(files);
-  if (repo.sources.length > GRAPH_LIMITS.files) return [];
-  const uses = usesOf(importEdges(repo, parsed));
-  const at = new Map(repo.sources.map((file, index) => [file, index]));
-  return repo.sources.map((file) => [file, (parsed.get(file)?.names ?? []).slice(0, GRAPH_LIMITS.names), [...(uses.get(file) ?? [])].map((each) => at.get(each)).filter((each) => each !== undefined)]);
-}
-
 // ---- entry files and test commands -------------------------------------------
 
 const ENTRY_NAMES = [
@@ -610,9 +566,21 @@ export function buildCodemap(input: CodemapInput): CodemapResult {
   }
 
   // Which file imports which, once for every arrangement of areas.
-  const fileEdges = importEdges(repo, input.parsed);
+  const fileEdges: { from: string; to: Target }[] = [];
   const incoming = new Map<string, number>();
-  for (const [, targets] of usesOf(fileEdges)) for (const target of targets) incoming.set(target, (incoming.get(target) ?? 0) + 1);
+  for (const file of repo.sources) {
+    const parsed = input.parsed.get(file);
+    if (!parsed) continue;
+    const grammar = /\.tsx$/.test(file) ? "tsx" : /\.(m|c)?ts$/.test(file) ? "typescript" : /\.(m|c)?jsx?$/.test(file) ? "javascript" : /\.py$/.test(file) ? "python" : /\.go$/.test(file) ? "go" : "";
+    const targets = new Set<string>();
+    for (const spec of parsed.imports) {
+      const target = resolveImport(file, spec, grammar, repo);
+      if (!target) continue;
+      fileEdges.push({ from: file, to: target });
+      if ("file" in target && target.file !== file) targets.add(target.file);
+    }
+    for (const target of targets) incoming.set(target, (incoming.get(target) ?? 0) + 1);
+  }
 
   // The first source file inside each folder, by which an import of a whole folder finds its area.
   const firstIn = new Map<string, string>([["", repo.sources[0] ?? ""]]);
@@ -628,7 +596,7 @@ export function buildCodemap(input: CodemapInput): CodemapResult {
     const usedBy = new Map<string, Set<string>>();
     for (const edge of fileEdges) {
       const from = areaOfFile.get(edge.from);
-      const to = "file" in edge.to ? (areaOfFile.get(edge.to.file) ?? null) : areaOfFolder(edge.to.folder);
+      const to = edge.to === null ? null : "file" in edge.to ? (areaOfFile.get(edge.to.file) ?? null) : areaOfFolder(edge.to.folder);
       if (!from || !to || from === to) continue;
       if (!uses.has(from)) uses.set(from, new Set());
       uses.get(from)!.add(to);

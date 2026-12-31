@@ -415,7 +415,7 @@ export function Settings({
           title="Can make agents"
           icon={<Bot size={15} aria-hidden />}
           hint="Applies on the next start."
-          info="On for each agent that you make. Each agent it makes is for one job and has its own chat, folder and sign-ins. None of them can make agents by itself, and none gets more rights than this agent has. You delete them, start their loops and sign them in."
+          info="Each agent it makes is for one job and has its own chat, folder and sign-ins. None of them can make agents by itself, and none gets more rights than this agent has. You delete them, start their loops and sign them in."
         >
           <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
             <input

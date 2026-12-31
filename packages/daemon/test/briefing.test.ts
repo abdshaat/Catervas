@@ -101,34 +101,6 @@ describe("telling an agent it runs under Catervas", () => {
     expect(await instructions(agent.id)).toBe(own);
   });
 
-  it("gives an agent made before 30 December 2026 the instructions for a reader who is an engineer at its next start", async () => {
-    const agent = await client.createAgent();
-    const old = fs.readFileSync(new URL("./old-default-instructions.md", import.meta.url), "utf8");
-    expect(old).toContain("no formal training");
-    expect(voice).toContain("has formal engineering training");
-    expect(voice).not.toMatch(/no formal training|programmer vocabulary|Plain\s+version/);
-    await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: `Mine.\n\n${old}` });
-    await restart(agent.id);
-    expect(await instructions(agent.id)).toBe(`Mine.\n\n${voice}`);
-    // A later start changes nothing more.
-    await restart(agent.id);
-    expect(await instructions(agent.id)).toBe(`Mine.\n\n${voice}`);
-    // A passage that the person changed is theirs, and the others still change.
-    const analogy = "- A short physical analogy is welcome as a mental shortcut";
-    const own = old.replace(analogy, "- A short analogy about ships is welcome as a mental shortcut");
-    expect(own).not.toBe(old);
-    await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: own });
-    await restart(agent.id);
-    const after = await instructions(agent.id);
-    expect(after).toContain("- A short analogy about ships is welcome");
-    expect(after).toContain("has formal engineering training");
-    // Without the line that opens Catervas's text, the whole file is the person's.
-    const plain = old.replace("<!-- catervas:voice -->\n", "");
-    await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: plain });
-    await restart(agent.id);
-    expect(await instructions(agent.id)).toBe(plain);
-  });
-
   it("gives the note again to a conversation picked up after a restart", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
@@ -175,7 +147,7 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("ask_the_person, one question per call");
     // Its instructions still hold the way of writing, so the note points there rather than repeating it.
     expect(note).toContain('set out in the section "How to\n  write to the person you work for" of your instructions');
-    expect(note).not.toContain("## Technical language");
+    expect(note).not.toContain("## Plain language");
     // And how it finds what the workspace knows, and writes down what it learns at once, asking first only about
     // words from outside.
     expect(note).toContain("## What the workspace knows");
@@ -197,7 +169,7 @@ describe("telling an agent it runs under Catervas", () => {
     const after = await systemPrompt(agent.id);
     expect(after).toContain("set out below");
     expect(after).toContain("### How to write to the person you work for");
-    expect(after).toContain("#### Technical language");
+    expect(after).toContain("#### Plain language");
     expect(after).toContain("#### Short by default");
     expect(after).not.toContain("<!--");
 

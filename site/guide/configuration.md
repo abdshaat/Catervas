@@ -1,8 +1,3 @@
----
-title: "Configuration file and environment variables"
-description: The few Catervas settings that are outside the dashboard, in the configuration file or in environment variables, and what each one does.
----
-
 # Configuration
 
 You set almost everything in the dashboard. A few settings are outside the dashboard.

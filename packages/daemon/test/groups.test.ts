@@ -117,7 +117,7 @@ describe("agents in a group", () => {
     const space = await newGroup("own services");
     const member = await newMember(space.id);
     await start(member.id);
-    expect((await client.connectors(member.id)).map((each) => each.name)).toEqual(["catervas-workspace", "catervas-jobs", "catervas-agents"]);
+    expect((await client.connectors(member.id)).map((each) => each.name)).toEqual(["catervas-workspace", "catervas-jobs"]);
   });
 
   it("act as the group's GitHub account, unless they have one of their own", async () => {

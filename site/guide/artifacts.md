@@ -1,8 +1,3 @@
----
-title: "Artifacts: pages, sheets, whiteboards and design systems"
-description: How to make, find, share, export and restore the pages, sheets, whiteboards and design systems that you and your agents work on in a workspace.
----
-
 # Artifacts
 
 An artifact is something that you or an agent makes in a workspace. Catervas has four kinds of artifact.
@@ -122,7 +117,7 @@ Each sheet holds one table, up to 100 columns, 50,000 rows and 8 MB. Sheets do n
 
 A page is a written document. Ask an agent for a document, report or checklist and it makes a page.
 
-This is the default behaviour. An agent makes the page here, not as a file in its project or in another service, unless you ask for that. Agents write pages in the way that Catervas asks for. That way puts the main point first, uses exact technical terms, and uses whole sentences.
+This is the default behaviour. An agent makes the page here, not as a file in its project or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
 
 ### Making a page
 

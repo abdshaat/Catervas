@@ -33,8 +33,6 @@ The build fails if one page links to another that does not exist. The same build
 
 Write for someone who has never used Catervas and has no training in programming. Use the words the dashboard uses, so a reader can find each button. Leave out the record of what has been tested and how; that is kept in the maintainers' own notes, not in the guide. When a change alters what a user sees or can do, update the matching page here in the same pull request.
 
-Give each page a `description` of its own at its top, one sentence that says what the page helps a reader do. Search engines and AI assistants show it. The build fails when a page has none or repeats the description of another page. A `title` there is only for search engines and the browser tab, for a page whose heading is one short word.
-
 ## How it is hosted
 
 Where the site is hosted, how its hosting is set up and how to connect it again are described in the private operations repository, `Catervas/catervas-ops`.
