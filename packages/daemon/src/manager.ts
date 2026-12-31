@@ -369,6 +369,9 @@ const CURRENT_SOURCE = "current";
  */
 const REFUSED_CALL_MS = 15_000;
 
+/** For how long a move at a usage limit waits for the program to end the reply that was refused. */
+const REFUSED_REPLY_END_MS = 10_000;
+
 function proxySecretKey(agentId: string): string {
   return `agent/${agentId}/proxy-secret`;
 }
@@ -536,10 +539,10 @@ interface ModelInUse {
   /** The agent's program calls its model at an address that names no key, so the key can change while it runs. */
   live?: boolean;
   /**
-   * The key of another kind that the agent thought with before a move with no new start. A reply that was under way
-   * at the move still calls the address of that kind, until its thread is picked up with the key of now.
+   * The keys of other kinds that the agent thought with before moves with no new start, by their kind. A reply that
+   * was under way at a move still calls the address of its kind, until its thread is picked up with the key of now.
    */
-  before?: { sourceId: string; kind: ModelSourceKind };
+  before?: Partial<Record<ModelSourceKind, string>>;
 }
 
 /** A model maker's refusal of a reply. */
@@ -2720,6 +2723,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
   }
 
+  /**
+   * Whether an agent's program gets its key variables with each opening and none at its start. Every kind with a
+   * variable must go through Catervas for that: a real key never travels in the settings of a conversation.
+   */
+  private keysGoAtOpening(adapter: HarnessAdapter | undefined): boolean {
+    return adapter?.keysAtOpening === true && Object.values(adapter.modelKinds ?? {}).every((way) => !("env" in way) || way.proxy !== undefined);
+  }
+
   /** Whether this start of the agent gave its program no key variable, because each conversation gets them when it opens. */
   private startedWithKeysAtOpening(agentId: string): boolean {
     try {
@@ -2737,8 +2748,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private keysForOpening(spec: AgentSpec): Record<string, string> | undefined {
     const adapter = getAdapter(spec.harness.id);
     const inUse = this.modelInUse.get(spec.id);
-    if (!adapter?.keysAtOpening || !inUse?.live || !this.startedWithKeysAtOpening(spec.id)) return undefined;
-    const way = adapter.modelKinds?.[inUse.kind];
+    if (!this.keysGoAtOpening(adapter) || !inUse?.live || !this.startedWithKeysAtOpening(spec.id)) return undefined;
+    const way = adapter?.modelKinds?.[inUse.kind];
     return way && "env" in way && way.proxy ? this.standInKey(spec, inUse.kind, way.env, way.proxy) : undefined;
   }
 
@@ -2766,12 +2777,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A reply that was under way when the agent moved to a key of another kind still calls the address of its kind.
     // It is answered with the key of that kind from before the move.
     const own = inUse?.live === true && inUse.kind === kind;
-    const named = sourceId !== CURRENT_SOURCE ? sourceId : !own && inUse?.before?.kind === kind ? inUse.before.sourceId : inUse?.sourceId;
+    const named = sourceId !== CURRENT_SOURCE ? sourceId : own ? inUse.sourceId : (inUse?.before?.[kind as ModelSourceKind] ?? inUse?.sourceId);
     const source = this.modelCenter.read(agentId).sources.find((each) => each.id === named);
     const key = source?.kind === kind ? this.vault.get(modelSecretKey(agentId, source.id)) : undefined;
     if (key === undefined || source?.signIn) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
     return { upstream: proxy.upstream, auth: proxy.auth, key, sourceId: source!.id };
   }
+
+  /** The key that each agent thought with before a move to another kind that is on its way to the runner. Null for none. */
+  private readonly modelMovingFrom = new Map<string, ModelInUse | null>();
 
   /** The newest call of each agent that its maker refused, with the key that the call left with. */
   private readonly refusedCalls = new Map<string, { sourceId: string; at: number }>();
@@ -2791,11 +2805,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * thread that left with the key before can still be refused, and its refusal must not rest the key that the agent
    * moved to. Null when the person removed that key meanwhile: the refusal then says nothing about any key that is left.
    */
-  private refusedSource(agentId: string): ModelInUse | null {
+  private refusedSource(agentId: string, sessionId: string | null): ModelInUse | null {
     const inUse = this.modelInUse.get(agentId) ?? null;
+    const sources = () => this.modelCenter.read(agentId).sources;
+    // After a move to a key of another kind, a thread that did not take the key yet still thinks with the one that
+    // its conversation was opened with. Its refusal belongs to that key, also when no call through Catervas names it,
+    // as for the agent's own sign-in.
+    const held = this.modelMovingFrom.has(agentId) ? this.modelMovingFrom.get(agentId) : this.heldKey(agentId, sessionId);
+    if (held !== undefined) return held && sources().some((each) => each.id === held.sourceId) ? held : null;
     const refused = this.refusedCalls.get(agentId);
     if (!inUse?.live || !refused || Date.now() - refused.at > REFUSED_CALL_MS || refused.sourceId === inUse.sourceId) return inUse;
-    const source = this.modelCenter.read(agentId).sources.find((each) => each.id === refused.sourceId);
+    const source = sources().find((each) => each.id === refused.sourceId);
     return source ? { centerId: agentId, sourceId: source.id, kind: source.kind, label: source.label } : null;
   }
 
@@ -2910,14 +2930,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     // Another kind of key, the agent's own sign-in, or a first key: each conversation gets the key when it opens, so
     // the threads take it by a rest and a pick-up. Only for a program that was started with no key variable.
-    if (!adapter.keysAtOpening || !this.startedWithKeysAtOpening(agentId) || !(throughCatervas || next.signIn)) return false;
+    if (!this.keysGoAtOpening(adapter) || !this.startedWithKeysAtOpening(agentId) || !(throughCatervas || next.signIn)) return false;
     // A restart that waits, or goes on now, has the change.
     if (this.restartWhenIdle.has(agentId) || this.connectionRestarts.has(agentId)) return false;
-    const before = inUse?.live && (inUse.kind !== next.kind || !throughCatervas) ? { sourceId: inUse.sourceId, kind: inUse.kind } : undefined;
-    this.rememberModelInUse(agentId, { centerId: agentId, sourceId: next.id, kind: next.kind, label: next.label, ...(throughCatervas && { live: true }), ...(before && { before }) });
-    // Written down until the runner has it: Catervas can stop before that, and its next start gives the change.
-    if (!this.store.hostSetting(accountRestartKey(agentId))) this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(["model"]));
-    if (!(await this.giveLive(agentId))) return false;
+    const before = { ...inUse?.before, ...(inUse?.live && { [inUse.kind]: inUse.sourceId }) };
+    // Calls of the kind that the agent thinks with now belong to the key of now.
+    if (throughCatervas) delete before[next.kind];
+    // Until the runner has the change, each conversation still holds the key from before, and so does its refusal.
+    this.modelMovingFrom.set(agentId, inUse ?? null);
+    try {
+      this.rememberModelInUse(agentId, {
+        centerId: agentId,
+        sourceId: next.id,
+        kind: next.kind,
+        label: next.label,
+        ...(throughCatervas && { live: true }),
+        ...(Object.keys(before).length > 0 && { before }),
+      });
+      // Written down until the runner has it: Catervas can stop before that, and its next start gives the change.
+      if (!this.store.hostSetting(accountRestartKey(agentId))) this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(["model"]));
+      if (!(await this.giveLive(agentId, inUse ?? null))) return false;
+    } finally {
+      this.modelMovingFrom.delete(agentId);
+    }
     this.emitModelCenter(agentId);
     this.changed(agentId);
     return true;
@@ -3009,7 +3044,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The agent's own Claude sign-in needs nothing here: Claude Code finds it in the agent's folder, and any key in
       // the environment would go before it. A program that reads its key at each opening gets it there
       // (`keysForOpening`), so that it can change to the sign-in and back while it runs.
-      if (!(adapter.keysAtOpening && way.proxy)) this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
+      if (!this.keysGoAtOpening(adapter)) this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
     }
     const live = "env" in way && way.proxy !== undefined && !chosen.source.signIn;
     this.rememberModelInUse(spec.id, { centerId: spec.id, sourceId: chosen.source.id, kind: chosen.source.kind, label: chosen.source.label, ...(live && { live }) });
@@ -3213,7 +3248,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.emitModelCenter(agentId);
     // A running agent with no key takes this one now, where its program reads the key at each opening. The panel that
     // asked for the key then needs no new start of the agent (owner, 30 December 2026).
-    if (adapter?.keysAtOpening && this.store.getAgent(agentId)?.state === "running" && !this.modelInUse.has(agentId) && this.startedWithKeysAtOpening(agentId)) {
+    if (this.keysGoAtOpening(adapter) && this.store.getAgent(agentId)?.state === "running" && !this.modelInUse.has(agentId) && this.startedWithKeysAtOpening(agentId)) {
       await this.takeBetterModelSource(agentId).catch(() => undefined);
     }
     return this.modelCenterView(agentId);
@@ -3335,6 +3370,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       try {
         // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
         // the general note that the agent was restarted in place of the person's own message, which goes next.
+        // A subscription limit is said while the reply is still open, and the program then ends the reply. Until that
+        // end, the conversation can take no other key and no other message.
+        if (again && !ownTurn) await this.refusedReplyEnded(agentId, sessionId, refusal.seq);
         if (again) this.liveState(agentId).busy.delete(sessionId);
         // The same holds for what a thread between replies still waits on: the cue to continue goes to it once.
         if (again && ownTurn) this.liveState(agentId).waiting.delete(sessionId);
@@ -3353,6 +3391,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       console.error(`The limit of agent ${agentId} could not be handled: ${(error as Error).message}`);
     } finally {
       this.modelMoved(agentId);
+    }
+  }
+
+  /** Wait until the reply that was refused has ended in the program, for a few seconds at most. */
+  private async refusedReplyEnded(agentId: string, sessionId: string, refusedAt: number): Promise<void> {
+    const until = Date.now() + REFUSED_REPLY_END_MS;
+    while (Date.now() < until && !this.detaching && this.store.getAgent(agentId)?.state === "running") {
+      if ((this.store.lastTurnEnd(agentId, sessionId)?.seq ?? 0) > refusedAt) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
 
@@ -5527,6 +5574,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A runner from before this request answers it with nothing.
     if (!Array.isArray(answer?.stale)) return "cannot";
     live.stale = new Set(answer.stale.filter((each): each is string => typeof each === "string"));
+    for (const held of live.keyOf.keys()) if (!live.stale.has(held)) live.keyOf.delete(held);
     return "given";
   }
 
@@ -5535,15 +5583,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * program must start again for it. The caller then starts it again at once, because the message that was refused
    * goes again right after, and must not go with the key before.
    */
-  private giveLive(id: string): Promise<boolean> {
+  private giveLive(id: string, from: ModelInUse | null): Promise<boolean> {
     const before = this.liveChanges.get(id);
     let given = false;
     const work: Promise<void> = (before ?? Promise.resolve())
       .catch(() => undefined)
       .then(async () => {
         if (this.detaching) return;
-        given = (await this.configure(id, true)) !== "cannot";
+        const answer = await this.configure(id, true);
+        given = answer !== "cannot";
         if (!given) return;
+        // Each conversation that was open at the move still holds the key that it was opened with, until it rests.
+        const live = this.live.get(id);
+        if (answer === "given" && live) for (const held of live.stale) if (!live.keyOf.has(held)) live.keyOf.set(held, from);
         if (this.liveChanges.get(id) === work) this.changeGiven(id);
         this.restStale(id);
       })
@@ -5560,15 +5612,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private async keepsOlderKey(agentId: string, sessionId: string): Promise<boolean> {
     await this.goingToRest.get(`${agentId}/${sessionId}`)?.catch(() => undefined);
-    const stale = () => {
-      const live = this.live.get(agentId);
-      const record = this.store.getAgent(agentId);
-      const session = this.store.getSession(agentId, sessionId);
-      return !!live && !!record && !!session && session.epoch === record.epoch && live.stale.has(session.harnessSessionId);
-    };
-    if (!stale()) return false;
+    if (this.heldKey(agentId, sessionId) === undefined) return false;
     await this.restThread(agentId, sessionId, false);
-    return stale();
+    return this.heldKey(agentId, sessionId) !== undefined;
+  }
+
+  /**
+   * The key that a thread's open conversation was opened with, when the agent moved to another one since and the
+   * thread did not take it yet. Null for a conversation that was opened with no key. Undefined when the thread
+   * thinks with the key in use. A thread that is only stale for another change, such as a connector, is not held.
+   */
+  private heldKey(agentId: string, sessionId: string | null): ModelInUse | null | undefined {
+    const live = this.live.get(agentId);
+    const record = this.store.getAgent(agentId);
+    const session = sessionId === null ? null : this.store.getSession(agentId, sessionId);
+    if (!live || !record || !session || session.epoch !== record.epoch || !live.stale.has(session.harnessSessionId)) return undefined;
+    return live.keyOf.get(session.harnessSessionId);
   }
 
   /**
@@ -5636,6 +5695,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // What the program still says in the old one belongs to no thread.
     live.deleted.add(old);
     live.stale.delete(old);
+    live.keyOf.delete(old);
     live.sessions.delete(old);
     live.sessions.set(opened.sessionId, session.id);
     if (opened.stale === true) live.stale.add(opened.sessionId);
@@ -5729,7 +5789,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           launch.env[adapter.chatgptAccount.program] = start;
         }
         // Read at the same moment as the file above: a switch that is pressed while the program starts must differ from it.
-        this.store.setHostSetting(startBoundKey(id), JSON.stringify({ version: detected.version, planId, bound: this.startBoundOf(spec, planId, detected.version), ...(adapter.keysAtOpening && { keys: "opening" }) }));
+        this.store.setHostSetting(startBoundKey(id), JSON.stringify({ version: detected.version, planId, bound: this.startBoundOf(spec, planId, detected.version), ...(this.keysGoAtOpening(adapter) && { keys: "opening" }) }));
         // The new runner numbers its events on from the last one in the history.
         this.store.setSeqOffset(id, 0);
         const config = this.liveConfigOf(spec, note);
@@ -6708,6 +6768,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.noteThreadChoices(record, session.id, loaded.options);
       if (loaded.stale === true) this.liveState(agentId).stale.add(session.harnessSessionId);
       else this.liveState(agentId).stale.delete(session.harnessSessionId);
+      // The pick-up gave the conversation the key of now.
+      this.liveState(agentId).keyOf.delete(session.harnessSessionId);
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
       this.liveState(agentId).sessions.set(session.harnessSessionId, session.id);
       this.liveState(agentId).awake.set(session.id, Date.now());
@@ -6870,6 +6932,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         }
         // Its next message picks it up with the configuration of then.
         if (rested) live.stale.delete(session.harnessSessionId);
+        if (rested) live.keyOf.delete(session.harnessSessionId);
         return rested;
       })
       .finally(() => this.goingToRest.delete(key));
@@ -7875,6 +7938,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       remoteCommands: new RemoteCommands((id) => this.eventsOfCall(agentId, id)),
       lastToolCall: new Map(),
       stale: new Set(),
+      keyOf: new Map(),
     };
     // Replay recent approval requests and answers in order. Permission ids
     // restart with each run of the agent, so order is what tells which are open.
@@ -8020,7 +8084,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (raw.event.type === "turn.end" && raw.event.reason === "done" && this.modelInUse.has(agentId)) this.noteKey(this.modelInUse.get(agentId)!, null);
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
-    const refusedKey = raw.event.type === "error" ? this.refusedSource(agentId) : null;
+    const refusedKey = raw.event.type === "error" ? this.refusedSource(agentId, sessionId) : null;
     if (raw.event.type === "error" && refusedKey) {
       const previousEnd = sessionId ? this.store.lastTurnEnd(agentId, sessionId)?.seq ?? 0 : 0;
       const said = this.store
