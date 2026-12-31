@@ -2815,8 +2815,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const sources = () => this.modelCenter.read(agentId).sources;
     // After a move to a key of another kind, a thread that did not take the key yet still thinks with the one that
     // its conversation was opened with. Its refusal belongs to that key, also when no call through Catervas names it,
-    // as for the agent's own sign-in.
-    const held = this.modelMovingFrom.has(agentId) ? this.modelMovingFrom.get(agentId) : this.heldKey(agentId, sessionId);
+    // as for the agent's own sign-in. While a move is on its way to the runner, each other conversation still holds
+    // the key that the agent leaves.
+    const own = this.heldKey(agentId, sessionId);
+    const held = own !== undefined ? own : this.modelMovingFrom.has(agentId) ? this.modelMovingFrom.get(agentId) : undefined;
     if (held !== undefined) return held && sources().some((each) => each.id === held.sourceId) ? held : null;
     const refused = this.refusedCalls.get(agentId);
     if (!inUse?.live || !refused || Date.now() - refused.at > REFUSED_CALL_MS || refused.sourceId === inUse.sourceId) return inUse;
@@ -3389,7 +3391,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // the general note that the agent was restarted in place of the person's own message, which goes next.
         // A subscription limit is said while the reply is still open, and the program then ends the reply. Until that
         // end, the conversation can take no other key and no other message. A new start ends the reply itself.
-        if (again && !ownTurn && this.liveMove(agentId)) await this.refusedReplyEnded(agentId, sessionId, refusal.seq);
+        if (again && !ownTurn && this.liveMove(agentId)) {
+          await this.refusedReplyEnded(agentId, sessionId, refusal.seq);
+          // The person stopped the agent in that time, or Catervas stops: the move would start the agent again.
+          if (this.detaching || this.store.getAgent(agentId)?.state !== "running") return;
+        }
         if (again) this.liveState(agentId).busy.delete(sessionId);
         // The same holds for what a thread between replies still waits on: the cue to continue goes to it once.
         if (again && ownTurn) this.liveState(agentId).waiting.delete(sessionId);
