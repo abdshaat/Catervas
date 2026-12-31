@@ -29,6 +29,22 @@ const inThread = async (agentId: string, sessionId: string, from = 0) => (await 
 const words = (events: StoredEvent[], role: "user" | "assistant") =>
   events.flatMap((each) => (each.event.type === "message.delta" && each.event.role === role ? [role === "user" ? withoutWorkspaceNote(each.event.text).body : each.event.text] : []));
 const ends = (events: StoredEvent[]) => events.flatMap((each) => (each.event.type === "turn.end" ? [each.event.reason] : []));
+/** The parts of Catervas that no address reaches. */
+type Inside = {
+  live: Map<string, { stale: Set<string> }>;
+  refusedCalls: Map<string, unknown>;
+  refusedSource(agentId: string, sessionId: string | null): { sourceId: string } | null;
+};
+const inside = () => client.daemon.manager as unknown as Inside;
+/** A program that the agent runs now, read in a thread of its own. Null while the agent starts. */
+async function programNow(agentId: string): Promise<string | null> {
+  try {
+    if ((await client.agent(agentId)).state !== "running") return null;
+    return await client.ask(agentId, (await client.newSession(agentId)).id, "pid");
+  } catch {
+    return null;
+  }
+}
 
 /** An agent on the program that takes its key at each opening, with an API key first and a pasted token of another kind after it. */
 async function withKeyAndToken(name: string, tails: [string, string]) {
@@ -190,15 +206,100 @@ describe("a move to a key of another kind at a usage limit", () => {
     const program = await pid();
     expect(await client.ask(agent.id, thread.id, "background 60000")).toMatch(/^started /);
     limited.add("CMD1");
-    const token = await sourceOf(agent.id, "Pasted token");
     const before = (await client.events(agent.id)).length;
     await client.prompt(agent.id, thread.id, "think");
-    await expect.poll(async () => ((await client.agent(agent.id)).state === "running" ? (await center(agent.id)).agent.sourceId : null), { timeout: 40_000 }).toBe(token.id);
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    // A rest would have ended the command, so the thread could not take the key by a pick-up.
+    await expect.poll(async () => (await programNow(agent.id)) ?? program, { timeout: 60_000, interval: 1_000 }).not.toBe(program);
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
     // The message did not go again and again into a conversation that still held the first key.
     expect(words(await inThread(agent.id, thread.id, before), "user").filter((each) => each === "think").length).toBeLessThanOrEqual(2);
-    // A rest would have ended the command, so the thread could not take the key by a pick-up.
-    expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "pid")).not.toBe(program);
     expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "think")).toBe("answered with CMD2");
+  }, 90_000);
+
+  it("sends the message of another thread again with the next key, when the first key refuses its reply after the move", async () => {
+    const { agent, thread } = await withKeyAndToken("Late refusal", ["LAT1", "LAT2"]);
+    const other = await client.newSession(agent.id);
+    const before = (await client.events(agent.id)).length;
+    hold.next = true;
+    await client.prompt(agent.id, other.id, "think");
+    await expect.poll(() => hold.release !== null, { timeout: 10_000 }).toBe(true);
+    limited.add("LAT1");
+    await refusedThenAnswered(agent.id, thread.id);
+    // The call of the other thread left with the first key before the move. Its refusal arrives now.
+    hold.release!();
+    hold.release = null;
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === other.id)).length >= 2, 30_000);
+    const theirs = await inThread(agent.id, other.id, before);
+    expect(words(theirs, "assistant").join("")).toContain("answered with LAT2");
+    expect(words(theirs, "user")).toEqual(["think", "think"]);
+    expect((await sourceOf(agent.id, "Pasted token")).limitedUntil).toBeNull();
+  }, 60_000);
+
+  it("lays a refusal on the key that the thread's conversation was opened with, when no call through Catervas names it", async () => {
+    const { agent, thread } = await withKeyAndToken("Held key", ["HLD1", "HLD2"]);
+    // This thread cannot rest, so it keeps the conversation that was opened with the main key.
+    const keeps = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, keeps.id, "background 60000")).toMatch(/^started /);
+    limited.add("HLD1");
+    await refusedThenAnswered(agent.id, thread.id);
+    // As a refusal of the agent's own sign-in, which no call through Catervas reports.
+    inside().refusedCalls.delete(agent.id);
+    expect(inside().refusedSource(agent.id, keeps.id)?.sourceId).toBe((await sourceOf(agent.id, "Main key")).id);
+    expect(inside().refusedSource(agent.id, thread.id)?.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
+  }, 60_000);
+
+  it("waits for the end of a reply that a subscription limit refused, and then moves with the same program", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Slow end", ["SLW1", "SLW2"]);
+    const program = await pid();
+    const before = (await client.events(agent.id)).length;
+    // The program says the limit while the reply is still open, and the reply takes 1.5 s to end after its cancel.
+    await client.prompt(agent.id, thread.id, "limit-hit 1500");
+    await expect.poll(async () => (await sourceOf(agent.id, "Pasted token")).limitedUntil, { timeout: 40_000 }).not.toBeNull();
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === thread.id)).length >= 2, 30_000);
+    const mine = await inThread(agent.id, thread.id, before);
+    // The message went again one time, to the next key, after the first reply had ended.
+    expect(words(mine, "user")).toEqual(["limit-hit 1500", "limit-hit 1500"]);
+    expect((await sourceOf(agent.id, "Main key")).limitedUntil).not.toBeNull();
+    expect(await programNow(agent.id)).toBe(program);
+  }, 90_000);
+});
+
+describe("a move between two keys of one kind, for a program that reads its key only at its start", () => {
+  /** An agent on the plain stand-in program with two keys of one kind. */
+  async function withTwoKeys(name: string, tails: [string, string]) {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: `${name} ${Date.now()}` });
+    const agent = await client.createAgent({ groupId: group.id, start: false });
+    await addKey(agent.id, `sk-ant-api03-same-kind-main-${tails[0]}`, "Main key");
+    await addKey(agent.id, `sk-ant-api03-same-kind-next-${tails[1]}`, "Fallback key");
+    await client.call<AgentView>("POST", `/api/agents/${agent.id}/start`);
+    return { agent, thread: await client.newSession(agent.id) };
+  }
+
+  it("does not start the program again for a thread that waits for another change, such as a connector, while a command of it runs", async () => {
+    const { agent, thread } = await withTwoKeys("Stale", ["STL1", "STL2"]);
+    const program = await client.ask(agent.id, thread.id, "pid");
+    expect(await client.ask(agent.id, thread.id, "background 60000")).toMatch(/^started /);
+    // A change of the agent's tools leaves this thread with its older conversation, because a rest would end the command.
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+    await expect.poll(() => inside().live.get(agent.id)?.stale.size ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
+    limited.add("STL1");
+    const events = await refusedThenAnswered(agent.id, thread.id);
+    expect(words(events, "assistant").join("")).toContain("answered with STL2");
+    expect(await client.ask(agent.id, thread.id, "pid")).toBe(program);
+  }, 60_000);
+
+  it("waits for the end of a reply that a subscription limit refused, before the message goes again", async () => {
+    const { agent, thread } = await withTwoKeys("Slow end", ["SSE1", "SSE2"]);
+    const program = await client.ask(agent.id, thread.id, "pid");
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, thread.id, "limit-hit 1500");
+    await expect.poll(async () => (await sourceOf(agent.id, "Fallback key")).limitedUntil, { timeout: 40_000 }).not.toBeNull();
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === thread.id)).length >= 2, 30_000);
+    const mine = await inThread(agent.id, thread.id, before);
+    expect(words(mine, "user")).toEqual(["limit-hit 1500", "limit-hit 1500"]);
+    // Each reply ended one time, and the second one began after the first had ended.
+    const order = mine.flatMap((each) => (each.event.type === "turn.start" || each.event.type === "turn.end" ? [each.event.type] : []));
+    expect(order).toEqual(["turn.start", "turn.end", "turn.start", "turn.end"]);
+    expect(await programNow(agent.id)).toBe(program);
   }, 90_000);
 });

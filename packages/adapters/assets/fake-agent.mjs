@@ -1493,6 +1493,8 @@ async function runPrompt(sessionId, text) {
       });
       say(sessionId, "You've hit your 5-hour limit · resets 2am (America/New_York)");
       while (!cancelled.has(sessionId)) await sleep(20);
+      // "limit-hit <ms>": the turn takes that long to end after its cancel, as a real program that still stops its tools.
+      await sleep(Number(rest[0]) || 0);
       return "cancelled";
     }
     // The 5-hour limit is used up, but the account pays for extra usage, so the turn goes on.
