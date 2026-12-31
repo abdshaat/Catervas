@@ -31,7 +31,7 @@ const words = (events: StoredEvent[], role: "user" | "assistant") =>
 const ends = (events: StoredEvent[]) => events.flatMap((each) => (each.event.type === "turn.end" ? [each.event.reason] : []));
 /** The parts of Catervas that no address reaches. */
 type Inside = {
-  live: Map<string, { stale: Set<string> }>;
+  live: Map<string, { stale: Set<string>; canRest: boolean }>;
   applyLive(id: string, what: string[]): Promise<void>;
   refusedCalls: Map<string, unknown>;
   refusedSource(agentId: string, sessionId: string | null): { sourceId: string } | null;
@@ -368,4 +368,27 @@ describe("the key that an agent thinks with is removed from its Model center", (
     expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
     expect(await pid()).toBe(program);
   }, 60_000);
+
+  it("moves at the removal, before the next message, with the same program", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Removed at once", ["RAO1", "RAO2"]);
+    const program = await pid();
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with RAO1");
+    await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${(await sourceOf(agent.id, "Main key")).id}`);
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with RAO2");
+    expect(await pid()).toBe(program);
+  }, 60_000);
+
+  it("starts the program again with the next message, when the program could not take the next key at the removal", async () => {
+    const { agent, thread, pid } = await withKeyAndToken("Removed, no rest", ["RNR1", "RNR2"]);
+    const program = await pid();
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with RNR1");
+    // A program that cannot rest a conversation takes no key as it runs.
+    inside().live.get(agent.id)!.canRest = false;
+    await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${(await sourceOf(agent.id, "Main key")).id}`);
+    // The agent still holds the key that is gone, so its next message starts it again with the next key.
+    expect(await client.ask(agent.id, thread.id, "think")).toBe("answered with RNR2");
+    expect((await center(agent.id)).agent.sourceId).toBe((await sourceOf(agent.id, "Pasted token")).id);
+    expect(await pid()).not.toBe(program);
+  }, 90_000);
 });

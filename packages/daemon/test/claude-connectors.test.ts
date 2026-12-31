@@ -451,6 +451,29 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     await settled(agent);
   });
 
+  it("start an agent again for a connector on another key, when its program cannot take a change as it runs", async () => {
+    const agent = await client.createAgent({ harness: { id: "claudish-opening" }, groupId: group.id });
+    await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-ant-api03-test-0010" });
+    await signedIn(agent);
+    const program = await say(agent, "pid");
+    expect(await env(agent, "ANTHROPIC_API_KEY")).toMatch(/^sk-ant-api03-/);
+    // A program that cannot rest a conversation takes neither the connector nor the plan as it runs.
+    (client.daemon.manager as unknown as { live: Map<string, { canRest: boolean }> }).live.get(agent.id)!.canRest = false;
+    await allow(agent.id, "Gmail", true);
+    await vi.waitFor(async () => {
+      const now = await say(agent, "pid");
+      expect(Number(now)).toBeGreaterThan(0);
+      expect(now).not.toBe(program);
+    }, { timeout: 30_000, interval: 300 });
+    expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("(unset)");
+    expect((await options(agent)).mcpServers).toEqual({ "claude-gmail": { type: "claudeai-proxy", id: "srv_Gmail", url: "https://service.example/Gmail" } });
+    const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
+    expect(center.agent.sourceId).toBe(center.sources.find((each) => each.signIn)!.id);
+    // The next tests switch this connector on for other agents of the workspace.
+    await allow(agent.id, "Gmail", false);
+    await settled(agent);
+  });
+
   it("refuses to switch on a connector that the account does not have, or that is not connected there", async () => {
     const agent = await make();
     await expect(allow(agent.id, "Gmail", true)).rejects.toMatchObject({ status: 409 });
