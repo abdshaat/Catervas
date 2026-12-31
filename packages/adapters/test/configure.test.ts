@@ -27,7 +27,7 @@ function program(serving: ConnectorServing | null = null) {
       } else say({ id, result: {} });
     }
   });
-  const connection = new AcpConnection(from, to, () => undefined, "claude-code", BEFORE.mcpServers, BEFORE.systemPrompt, serving, BEFORE.programSettings, BEFORE.programServers);
+  const connection = new AcpConnection(from, to, () => undefined, "claude-code", BEFORE.mcpServers, BEFORE.systemPrompt, null, BEFORE.programSettings, BEFORE.programServers, serving);
   /** What the last opening was given, in the terms of a configuration. */
   const given = () => {
     const { params } = openings.at(-1)!;
