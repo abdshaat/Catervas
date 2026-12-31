@@ -192,6 +192,23 @@ describe("a move to the next key of the same kind at a usage limit", () => {
     expect(words(await inThread(agent.id, thread.id, before), "user")).toEqual(["think", "think"]);
   }, 60_000);
 
+  it("rests no key for a refused call of a key that the person removed after the move", async () => {
+    const { agent, thread } = await withTwoKeys("Removed key", ["RMV1", "RMV2"]);
+    const other = await client.newSession(agent.id);
+    limited.add("RMV1");
+    await refusedThenAnswered(agent.id, thread.id);
+    const main = await sourceOf(agent.id, "Main key");
+    await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${main.id}`);
+    // A call of the other thread left with the removed key before the move, and the maker refuses it now.
+    client.daemon.manager.modelCallRefused(agent.id, main.id);
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, other.id, "refused 429 Rate limit reached for requests. Try again in 60 minutes.");
+    await client.waitForEvents(agent.id, (all) => ends(all.slice(before).filter((each) => each.sessionId === other.id)).length >= 1, 30_000);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect((await sourceOf(agent.id, "Fallback key")).limitedUntil).toBeNull();
+    expect(words(await inThread(agent.id, other.id, before), "user")).toHaveLength(1);
+  }, 60_000);
+
   it("goes back to the main key for the next message once its rest has ended, with the same program", async () => {
     const { agent, thread, pid } = await withTwoKeys("Back", ["BCK1", "BCK2"]);
     const program = await pid();
