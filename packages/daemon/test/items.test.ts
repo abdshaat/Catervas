@@ -232,12 +232,22 @@ describe("the workspace connector", () => {
     );
   });
 
+  it("retires the automatic reviewer for new agents and explains saved tool calls", async () => {
+    const mcp = await Mcp.of(alice);
+    const { tools } = await mcp.rpc("tools/list");
+    const names = tools.map((tool: { name: string }) => tool.name);
+    for (const name of ["list_code_reviews", "save_code_review"]) {
+      expect(names).not.toContain(name);
+      expect(await mcp.call(name)).toMatchObject({ error: expect.stringMatching(/Catervas Code review/) });
+    }
+    expect(names).toContain("review_request");
+  });
+
   it("marks the tools that only read, and no other, so that Claude Code runs them at the same time", async () => {
     const { tools } = await (await Mcp.of(alice)).rpc("tools/list");
     const marked = (tools as { name: string; annotations?: { readOnlyHint?: boolean } }[]).filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name);
     expect(marked.sort()).toEqual([
       "list_artifacts",
-      "list_code_reviews",
       "list_guides",
       "list_items",
       "list_jobs",

@@ -1,4 +1,3 @@
-import { CodeReview } from "./code-review.js";
 import { isModeOption, isNoFreer, modeIn, modeName } from "./thread-mode.js";
 import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, readSettings, savedPermissions, usesOwnAddress, withoutPermission, type ConnectedService } from "./program-settings.js";
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, openingSettings, startingEffort, startingModel } from "./thread-model.js";
@@ -632,7 +631,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly credentialHelper: string;
   private readonly baseUrl: () => string;
   /** Each agent's keys and subscriptions, and the order it uses them in. See ModelCenter. */
-  readonly codeReview: CodeReview;
   readonly modelCenter: ModelCenter;
   /** What Catervas asks the person beside the questions of an agent's own mode. */
   readonly questions: Questions;
@@ -743,8 +741,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
     });
     this.modelHttp = options.modelHttp ?? nodeHttp;
-    // A full review needs longer than the connection probe. Both review modes set their limit in askReviewer.
-    this.codeReview = new CodeReview(this.store, this.github, this.modelCenter, options.modelHttp);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -4455,7 +4451,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       agentId,
       agentName: spec.name,
       folder: this.projectFolder(spec),
-      codeReview: this.codeReview,
       handOver: this.handOver(agentId, conversation),
       others: this.workspaces.members(groupId).some((member) => member.id !== agentId && !member.jobsOnly),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
@@ -6504,7 +6499,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.uploads.close();
     this.jobs.close();
     this.exports.close();
-    this.codeReview.close();
     this.workspaces.pullRequestComments.close();
     this.historyTrim.close();
     this.threadRest.close();

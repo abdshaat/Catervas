@@ -103,6 +103,8 @@ export class FakeGitHub {
   private readonly code = new Map<string, { branches: Map<string, string>; commits: Map<string, Record<string, string>> }>();
   /** Every call for code, as "<route>", so that a test sees what was asked of GitHub. */
   readonly codeCalls: string[] = [];
+  /** Repository requests, including checks and workflow changes, without any credentials. */
+  readonly repositoryCalls: string[] = [];
 
   /** Put files on a branch of a repository at a commit, as a push to GitHub does. */
   setCode(repo: string, branch: string, commit: string, files: Record<string, string>): void {
@@ -207,6 +209,7 @@ export class FakeGitHub {
   }
 
   private async handle(request: http.IncomingMessage, response: http.ServerResponse) {
+    if (request.url?.startsWith("/repos/")) this.repositoryCalls.push(request.method + " " + request.url);
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const text = Buffer.concat(chunks).toString();
