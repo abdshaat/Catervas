@@ -84,6 +84,7 @@ import {
   type ReorderGroupsInput,
   type GroupSpec,
   type HarnessOption,
+  type LiveConfig,
   type McpServerSpec,
   type PermissionOption,
   type SignInMethod,
@@ -458,6 +459,8 @@ const heardPersonKey = (agentId: string) => `heard-person/${agentId}`;
 const skillsLaterKey = (agentId: string) => `skills-later/${agentId}`;
 /** Where Catervas keeps what an agent's run began without: a RestartNote. */
 const restartWaitingKey = (agentId: string) => `restart-waiting/${agentId}`;
+/** What the agent's program took at its start and cannot take while it runs, as `startBoundOf` gives it. */
+const startBoundKey = (agentId: string) => `start-bound/${agentId}`;
 
 /** What waits for the next start of a run. An older Catervas kept only the number of the run, for any change. */
 interface RestartNote {
@@ -2588,7 +2591,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
       if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
-      void this.restartToConnect(agentId, all).catch(() => undefined);
+      // A new sign-in is read by the program only when it starts. Every other change goes to the agent as it runs.
+      void (why === "new-plan" ? this.restartToConnect(agentId, all) : this.applyLive(agentId, all)).catch(() => undefined);
     }, ACCOUNT_RESTART_WAIT_MS);
     timer.unref?.();
     this.accountRestarts.set(agentId, timer);
@@ -5260,6 +5264,134 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return createHash("sha256").update(JSON.stringify(all)).digest("hex");
   }
 
+  /**
+   * What each conversation of an agent is given when it opens or is picked up again. The start of the agent and a
+   * change while it runs (`applyLive`) both take it from here, so that the two cannot differ. The hash holds no secret.
+   */
+  private liveConfigOf(spec: AgentSpec, note = this.briefingFor(spec, this.runtime(spec).view(spec))): LiveConfig {
+    const claude = this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(spec.id) : null;
+    const config = {
+      mcpServers: this.mcpServers(spec),
+      ...(getAdapter(spec.harness.id)?.briefing === "session" && { systemPrompt: note }),
+      ...(claude && { programSettings: { ...claude.settings, ...this.withoutInstructionsAbove(spec) }, programServers: claude.servers }),
+    };
+    return { ...config, hash: createHash("sha256").update(JSON.stringify(config)).digest("hex") };
+  }
+
+  /**
+   * What the agent's program reads only when it starts, among the things that a change of connectors can alter: the
+   * switches for the connectors and plugins of a ChatGPT account, which Codex gets on its command line.
+   */
+  private startBoundOf(spec: AgentSpec, version: string | null): string {
+    if (!this.offersChatGptConnectors(spec)) return "";
+    const inUse = this.modelInUse.get(spec.id);
+    return JSON.stringify(this.chatgptConnectors.overrides(spec.id, inUse?.kind === "chatgpt" ? inUse.sourceId : null, version));
+  }
+
+  /** Whether a running agent can take the change as it runs: nothing that its program reads only at its start differs. */
+  private takesLive(spec: AgentSpec): boolean {
+    // Connectors of an account work only while the agent thinks with that account, and its program is given the
+    // account when it starts.
+    const needed = this.neededClaudeSource(spec) ?? this.neededChatGptSource(spec);
+    if (needed !== undefined && this.modelInUse.get(spec.id)?.sourceId !== needed) return false;
+    let started: { version?: unknown; bound?: unknown } = {};
+    try {
+      started = JSON.parse(this.store.hostSetting(startBoundKey(spec.id)) || "{}") as typeof started;
+    } catch {
+      // Not written by this Catervas.
+    }
+    // An agent that an older Catervas started has no such note, and only matters where something binds at the start.
+    if (typeof started.bound !== "string") return this.startBoundOf(spec, null) === "";
+    return started.bound === this.startBoundOf(spec, typeof started.version === "string" ? started.version : null);
+  }
+
+  /** Changes that are on their way to an agent's runner. A thread that opens or gets a message waits for them. */
+  private readonly liveChanges = new Map<string, Promise<void>>();
+
+  /**
+   * Give a running agent what changed in the things its conversations open with, such as its connectors, without a
+   * new start of its program (owner, 30 December 2026). The runner takes the new values, and a conversation that opens
+   * from then on gets them. Each open thread that holds older ones goes to rest once nothing goes on in it, and its
+   * next message picks it up with the new ones. No turn is cut, and a command left running goes on. Where the program
+   * reads the change only when it starts, or the runner is from before this request, the agent is restarted once it
+   * is quiet, as before.
+   */
+  private applyLive(id: string, what: string[]): Promise<void> {
+    const before = this.liveChanges.get(id);
+    const work: Promise<void> = (before ?? Promise.resolve()).catch(() => undefined).then(() => this.applyLiveNow(id, what)).finally(() => {
+      if (this.liveChanges.get(id) === work) this.liveChanges.delete(id);
+    });
+    this.liveChanges.set(id, work);
+    return work;
+  }
+
+  private async applyLiveNow(id: string, what: string[]): Promise<void> {
+    const record = this.store.getAgent(id);
+    const live = this.live.get(id);
+    if (!record || record.state !== "running" || !live?.client || this.detaching || !this.takesLive(record.spec)) return this.restartToConnect(id, what);
+    const answer = (await live.client.request("connection.configure", this.liveConfigOf(record.spec)).catch(() => null)) as { stale?: unknown } | null;
+    // The agent was stopped or started again meanwhile: that start has the change.
+    if (this.live.get(id) !== live || this.detaching) return;
+    // A runner from before this request answers it with nothing.
+    if (!Array.isArray(answer?.stale)) return this.restartToConnect(id, what);
+    live.stale = new Set(answer.stale.filter((each): each is string => typeof each === "string"));
+    this.restartDone(id);
+    this.changed(id);
+    this.restStale(id);
+  }
+
+  /** Let each thread rest that holds an older configuration and in which nothing goes on. See `applyLive`. */
+  private restStale(id: string): void {
+    const live = this.live.get(id);
+    const record = this.store.getAgent(id);
+    if (!live || live.stale.size === 0 || !record || record.state !== "running" || this.detaching) return;
+    for (const harnessSessionId of live.stale) {
+      // One that is not found is at rest already, was deleted, or is still on its way into the list of threads.
+      const session = this.store.findSessionByHarnessId(id, record.epoch, harnessSessionId);
+      if (session && !live.busy.has(session.id)) void this.restThread(id, session.id, false);
+    }
+  }
+
+  /**
+   * Before a message: a thread that still holds an older configuration takes the new one first, where nothing is lost
+   * by that. One with a command left running keeps its conversation, and the message goes to it as it is.
+   */
+  private async freshen(agentId: string, sessionId: string): Promise<void> {
+    const live = this.live.get(agentId);
+    if (!live || live.stale.size === 0) return;
+    const record = this.record(agentId);
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session || session.epoch !== record.epoch || !live.stale.has(session.harnessSessionId) || live.busy.has(sessionId)) return;
+    if (this.store.hasUserMessage(agentId, sessionId)) await this.restThread(agentId, sessionId, false, true);
+    else await this.reopenEmpty(record, session, live);
+  }
+
+  /**
+   * A thread in which nobody wrote yet has nothing to pick up: the program keeps no record of such a conversation. It
+   * gets a new conversation in place of the old one, which has the configuration of now.
+   */
+  private async reopenEmpty(record: AgentRecord, session: SessionRecord, live: Live): Promise<void> {
+    const agentId = record.spec.id;
+    const client = this.client(agentId);
+    let opened: { sessionId: string; options?: HarnessOption[] };
+    try {
+      opened = await this.threadRest.open(() => client.request("session.new", { settings: this.sessionSettings(record, session), conversation: session.id }));
+    } catch {
+      // The thread keeps the conversation that it has.
+      return;
+    }
+    if (this.live.get(agentId) !== live) return;
+    const old = session.harnessSessionId;
+    // What the program still says in the old one belongs to no thread.
+    live.deleted.add(old);
+    live.stale.delete(old);
+    live.sessions.delete(old);
+    live.sessions.set(opened.sessionId, session.id);
+    this.store.setSessionHarnessId(agentId, session.id, opened.sessionId);
+    this.noteThreadChoices(record, session.id, opened.options);
+    if (live.canRest) void client.request("session.rest", { sessionId: old }, REST_TIMEOUT_MS).catch(() => undefined);
+  }
+
   private startOnSource(id: string, preferSource?: string): Promise<AgentView> {
     return this.locked(id, async () => {
       const record = this.record(id);
@@ -5346,15 +5478,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         }
         // The new runner numbers its events on from the last one in the history.
         this.store.setSeqOffset(id, 0);
+        const config = this.liveConfigOf(spec, note);
         await runtime.start(spec, launch, {
           harnessId: adapter.id,
           protocol: adapter.protocol,
           startSeq: this.store.maxSeq(id),
-          mcpServers: this.mcpServers(spec),
-          ...(adapter.briefing === "session" && { systemPrompt: note }),
-          ...(claude && { programSettings: { ...claude.settings, ...this.withoutInstructionsAbove(spec) }, programServers: claude.servers }),
+          mcpServers: config.mcpServers,
+          ...(config.systemPrompt !== undefined && { systemPrompt: config.systemPrompt }),
+          ...(config.programSettings !== undefined && { programSettings: config.programSettings, programServers: config.programServers ?? {} }),
+          configHash: config.hash,
           install: adapter.docker?.install(detected.version) ?? [],
         });
+        this.store.setHostSetting(startBoundKey(id), JSON.stringify({ version: detected.version, bound: this.startBoundOf(spec, detected.version) }));
         // This start was given the tool a job's run reports through.
         this.store.setJobsEpoch(id, epoch);
         const client = await this.attach(this.record(id));
@@ -5387,7 +5522,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // A connector changed while it started. Most often this start has the change already, and another start would
         // only cut off a message on its way. The restart comes after this start, because it waits for the same lock.
         const changed = this.restartWhenIdle.get(id);
-        if (changed && this.connectionsOf(this.record(id).spec, planId, detected.version) !== given) void this.restartToConnect(id, changed).catch(() => undefined);
+        if (changed && this.connectionsOf(this.record(id).spec, planId, detected.version) !== given) void this.applyLive(id, changed).catch(() => undefined);
         else this.restartDone(id);
       } catch (error) {
         this.restartWhenIdle.delete(id);
@@ -5681,7 +5816,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const waiting = [...new Set([...(this.restartWhenIdle.get(id) ?? []), ...connectors])];
     if (!this.isQuiet(id)) {
       this.restartWhenIdle.set(id, waiting);
-      this.store.setHostSetting(accountRestartKey(id), JSON.stringify(waiting));
+      // As an object: this change needs a restart. A list is a change that Catervas still has to look at (`applyLive`).
+      this.store.setHostSetting(accountRestartKey(id), JSON.stringify({ restart: waiting }));
       this.changed(id);
       return Promise.resolve();
     }
@@ -5900,7 +6036,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.liveState(spec.id).canResume = status.canResume === true;
           this.liveState(spec.id).canSteer = status.canSteer === true;
           this.liveState(spec.id).canRest = status.canRest === true;
+          // A change that the runner took before Catervas went down, and that some threads have not taken yet.
+          this.liveState(spec.id).stale = new Set(Array.isArray(status.stale) ? status.stale : []);
           this.setState(spec.id, "running");
+          this.restStale(spec.id);
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
           // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
@@ -5913,11 +6052,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // A skill that was to leave after the work, or that came during a start.
           if (this.store.hostSetting(skillsLaterKey(spec.id))) this.skillsChanged(spec.id);
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
-          // A text is from an older Catervas.
-          if (owed) this.restartForAccount(spec.id, owed.startsWith("[") ? (JSON.parse(owed) as string[]) : owed);
+          // A restart that waited for the end of the agent's work goes on waiting. A text is from an older Catervas.
+          if (owed?.startsWith("{")) void this.restartToConnect(spec.id, (JSON.parse(owed) as { restart: string[] }).restart).catch(() => undefined);
+          else if (owed) this.restartForAccount(spec.id, owed.startsWith("[") ? (JSON.parse(owed) as string[]) : owed);
           // A connection that the person changed before it was reached.
           const changed = late ? this.restartWhenIdle.get(spec.id) : undefined;
-          if (changed) void this.restartToConnect(spec.id, changed).catch(() => undefined);
+          if (changed) void this.applyLive(spec.id, changed).catch(() => undefined);
           return;
         } catch {
           // Catervas stops. The runner stays for the next start.
@@ -6104,6 +6244,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * level: a job's run is opened at low effort.
    */
   async newSession(agentId: string, choices: SessionChoices = {}): Promise<SessionView> {
+    // A change of connectors that is on its way to the agent: the thread opens with it.
+    await this.liveChanges.get(agentId)?.catch(() => undefined);
     const record = this.record(agentId);
     const client = this.client(agentId);
     const settings = this.sessionSettings(record);
@@ -6304,6 +6446,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.store.setOptions(agentId, this.keepAgentChoices(record, loaded.options));
       }
       this.noteThreadChoices(record, session.id, loaded.options);
+      this.liveState(agentId).stale.delete(session.harnessSessionId);
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
       this.liveState(agentId).sessions.set(session.harnessSessionId, session.id);
       this.liveState(agentId).awake.set(session.id, Date.now());
@@ -6425,7 +6568,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Close a quiet thread in its agent program. Its next message picks it up again. */
-  private restThread(agentId: string, sessionId: string, gently: boolean): Promise<boolean> {
+  private restThread(agentId: string, sessionId: string, gently: boolean, forMessage = false): Promise<boolean> {
     const key = `${agentId}/${sessionId}`;
     const record = this.store.getAgent(agentId);
     const session = this.store.getSession(agentId, sessionId);
@@ -6435,7 +6578,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return Promise.resolve(false);
     }
     const client = live.client;
-    if (live.busy.has(sessionId) || this.delivering.has(key) || this.goingToRest.has(key)) return Promise.resolve(false);
+    // A message that is on its way keeps a thread awake. `forMessage` is that message itself, which asks for the rest.
+    if (live.busy.has(sessionId) || (this.delivering.has(key) && !forMessage) || this.goingToRest.has(key)) return Promise.resolve(false);
     // The program has no record of a thread without a message, so it could not be picked up again.
     if (!this.store.hasUserMessage(agentId, sessionId)) {
       live.awake.set(sessionId, Date.now());
@@ -6463,6 +6607,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // One in which something goes on is looked at again only after the whole time.
           live.awake.set(sessionId, holding ? lastUsed : Date.now());
         }
+        // Its next message picks it up with the configuration of then.
+        if (rested) live.stale.delete(session.harnessSessionId);
         return rested;
       })
       .finally(() => this.goingToRest.delete(key));
@@ -6498,7 +6644,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // First of all, because the agent can stop, start again or be deleted meanwhile. Everything below is read after it.
     await this.waitForRepository(agentId, sessionId);
     await this.takeBetterModelSource(agentId);
+    await this.liveChanges.get(agentId)?.catch(() => undefined);
     await this.goingToRest.get(`${agentId}/${sessionId}`);
+    await this.freshen(agentId, sessionId);
     const { spec } = this.record(agentId);
     const key = `${agentId}/${sessionId}`;
     // Two messages that waited for the same copy go on at the same moment. The second one changes nothing.
@@ -7464,6 +7612,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       threadOptions: new Map(),
       remoteCommands: new RemoteCommands((id) => this.eventsOfCall(agentId, id)),
       lastToolCall: new Map(),
+      stale: new Set(),
     };
     // Replay recent approval requests and answers in order. Permission ids
     // restart with each run of the agent, so order is what tells which are open.
@@ -7706,6 +7855,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
     this.allowCatervasTool(agentId, stored);
+    // A thread that waited with a change of connectors for the end of its turn, or of a command left running.
+    if (stored.event.type === "turn.end" || stored.event.type === "waiting.update") this.restStale(agentId);
     // A restart that was waiting for the agent's task to end can happen now.
     this.whenQuiet(agentId);
   }

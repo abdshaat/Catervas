@@ -250,6 +250,17 @@ const connection: HarnessConnection = new AcpConnection(
   launch.harnessId === "codex" ? () => codexFirstAlone(launch.env, launch.cwd) : undefined,
 );
 
+// The mark of what the conversations are given, so that Catervas can tell later which of them hold older values.
+if (launch.configHash !== undefined) {
+  connection.configure({
+    hash: launch.configHash,
+    mcpServers: launch.mcpServers ?? [],
+    ...(launch.systemPrompt !== undefined && { systemPrompt: launch.systemPrompt }),
+    ...(launch.programSettings !== undefined && { programSettings: launch.programSettings }),
+    ...(launch.programServers !== undefined && { programServers: launch.programServers }),
+  });
+}
+
 function writePidFile(): void {
   const pids: RunnerPidFile = { runnerPid: process.pid, harnessPid: child.pid ?? null };
   fs.writeFileSync(launch.pidFile, JSON.stringify(pids));
@@ -381,6 +392,8 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       const { sessionId, configId, value } = frame.params;
       return { options: await connection.setOption(sessionId, configId, value) };
     }
+    case "connection.configure":
+      return { stale: connection.configure(frame.params) };
     case "session.cancel":
       connection.cancel(frame.params.sessionId);
       return {};
@@ -399,6 +412,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         canResume: connection.canResume(),
         canSteer: connection.canSteer(),
         canRest: connection.canRest(),
+        stale: connection.staleSessions(),
       };
       return status;
     }

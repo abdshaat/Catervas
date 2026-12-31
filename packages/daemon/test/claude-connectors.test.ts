@@ -285,9 +285,9 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
    * before that gets an empty answer, so each question waits until no restart is left.
    */
   const settled = (agent: AgentView) => {
-    const { accountRestarts, connectionRestarts, restartWhenIdle } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
+    const { accountRestarts, connectionRestarts, restartWhenIdle, liveChanges } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
     return vi.waitFor(() => {
-      if ([accountRestarts, connectionRestarts, restartWhenIdle].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
+      if ([accountRestarts, connectionRestarts, restartWhenIdle, liveChanges].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
     }, { timeout: 30_000, interval: 50 });
   };
   const say = async (agent: AgentView, words: string) => {
@@ -725,9 +725,9 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
   const say = async (agent: AgentView, words: string) => client.ask(agent.id, (await client.newSession(agent.id)).id, words);
   /** A change of the account starts the agent again a moment later. Each check waits until no restart is left. */
   const settled = (agent: AgentView) => {
-    const { accountRestarts, connectionRestarts, restartWhenIdle } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
+    const { accountRestarts, connectionRestarts, restartWhenIdle, liveChanges } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
     return vi.waitFor(async () => {
-      if ([accountRestarts, connectionRestarts, restartWhenIdle].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
+      if ([accountRestarts, connectionRestarts, restartWhenIdle, liveChanges].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
       expect((await client.agent(agent.id)).state).toBe("running");
     }, { timeout: 60_000, interval: 100 });
   };

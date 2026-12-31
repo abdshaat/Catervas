@@ -115,8 +115,7 @@ describe("a change that a running agent takes only when it starts", () => {
     const session = await client.newSession(agent.id);
     await client.prompt(agent.id, session.id, "stream 150 30");
     await client.waitForEvents(agent.id, (all) => reply(all).includes("chunk 2 "));
-    (client.daemon.manager as unknown as { restartForAccount(id: string, what: string): void }).restartForAccount(agent.id, "Gmail");
-    await sleep(2_500);
+    await restartFor(agent.id, "Gmail");
     expect((await client.agent(agent.id)).restartWaiting).toEqual({ itself: true });
 
     await client.daemon.close();

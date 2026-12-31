@@ -351,6 +351,7 @@ export class LocalRuntime implements RuntimeDriver {
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
       ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
       ...(options.programServers !== undefined && { programServers: options.programServers }),
+      ...(options.configHash !== undefined && { configHash: options.configHash }),
     };
     fs.writeFileSync(paths.launch, JSON.stringify(runnerLaunch), { mode: 0o600 });
 

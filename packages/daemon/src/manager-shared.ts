@@ -321,6 +321,11 @@ export interface Live {
   remoteCommands: RemoteCommands;
   /** The number of the latest tool call each conversation began in this run, by conversation. */
   lastToolCall: Map<string, number>;
+  /**
+   * The open conversations that still hold an older configuration than the runner, by the program's ids, as the runner
+   * last said. Each one rests when nothing goes on in it, and its next message picks it up with the new configuration.
+   */
+  stale: Set<string>;
 }
 
 /** Everything an agent can use: its own skills and GitHub account, and what it has from its workspace. */

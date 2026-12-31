@@ -807,6 +807,13 @@ export class AgentData {
   }
 
   /** Mark a conversation as belonging to the agent's current run, once it has been picked up again. */
+  /** Give a thread another conversation of the agent's program. Only for a thread in which nobody wrote yet. */
+  setSessionHarnessId(agentId: string, id: string, harnessSessionId: string): void {
+    this.db
+      .prepare(`UPDATE sessions SET harness_session_id = ? WHERE agent_id = ? AND id = ?`)
+      .run(harnessSessionId, agentId, id);
+  }
+
   setSessionEpoch(agentId: string, id: string, epoch: number): void {
     this.db
       .prepare(`UPDATE sessions SET epoch = ? WHERE agent_id = ? AND id = ?`)
