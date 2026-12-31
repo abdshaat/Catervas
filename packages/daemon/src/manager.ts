@@ -2939,7 +2939,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private async moveModelLive(agentId: string): Promise<boolean> {
     const move = this.liveMove(agentId);
     if (!move) return false;
-    const { next, inUse, throughCatervas } = move;
+    const { next, inUse } = move;
     if (move.by === "address" && inUse) {
       if (next.id !== inUse.sourceId) {
         this.rememberModelInUse(agentId, { ...inUse, sourceId: next.id, label: next.label });
@@ -2948,29 +2948,55 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       return true;
     }
-    const before = { ...inUse?.before, ...(inUse?.live && { [inUse.kind]: inUse.sourceId }) };
-    // Calls of the kind that the agent thinks with now belong to the key of now.
-    if (throughCatervas) delete before[next.kind];
-    // Until the runner has the change, each conversation still holds the key from before, and so does its refusal.
-    this.modelMovingFrom.set(agentId, inUse ?? null);
+    const from = this.noteOpeningMove(agentId, move);
     try {
-      this.rememberModelInUse(agentId, {
-        centerId: agentId,
-        sourceId: next.id,
-        kind: next.kind,
-        label: next.label,
-        ...(throughCatervas && { live: true }),
-        ...(Object.keys(before).length > 0 && { before }),
-      });
       // Written down until the runner has it: Catervas can stop before that, and its next start gives the change.
       if (!this.store.hostSetting(accountRestartKey(agentId))) this.store.setHostSetting(accountRestartKey(agentId), JSON.stringify(["model"]));
-      if (!(await this.giveLive(agentId, inUse ?? null))) return false;
+      if (!(await this.giveLive(agentId, from))) return false;
     } finally {
       this.modelMovingFrom.delete(agentId);
     }
     this.emitModelCenter(agentId);
     this.changed(agentId);
     return true;
+  }
+
+  /**
+   * Note the source that an agent moves to by the keys of each opening, before its runner has the move. Gives back
+   * what the agent thought with before, or null for no key. The caller gives the runner the configuration next, and
+   * then takes `modelMovingFrom` away.
+   */
+  private noteOpeningMove(agentId: string, { next, inUse, throughCatervas }: NonNullable<ReturnType<AgentManager["liveMove"]>>): ModelInUse | null {
+    const before = { ...inUse?.before, ...(inUse?.live && { [inUse.kind]: inUse.sourceId }) };
+    // Calls of the kind that the agent thinks with now belong to the key of now.
+    if (throughCatervas) delete before[next.kind];
+    // Until the runner has the change, each conversation still holds the key from before, and so does its refusal.
+    this.modelMovingFrom.set(agentId, inUse ?? null);
+    this.rememberModelInUse(agentId, {
+      centerId: agentId,
+      sourceId: next.id,
+      kind: next.kind,
+      label: next.label,
+      ...(throughCatervas && { live: true }),
+      ...(Object.keys(before).length > 0 && { before }),
+    });
+    return inUse ?? null;
+  }
+
+  /**
+   * Before a change of connectors goes to a running agent: connectors of the person's own account work only while the
+   * agent thinks with that account. A program that takes its key at each opening moves there with the same change, so
+   * that it needs no new start. Gives back what the agent thought with before, or undefined when nothing moved.
+   */
+  private moveToNeededSource(agentId: string): ModelInUse | null | undefined {
+    const record = this.store.getAgent(agentId);
+    const needed = record && (this.neededClaudeSource(record.spec) ?? this.neededChatGptSource(record.spec));
+    if (needed === undefined || needed === null || this.modelInUse.get(agentId)?.sourceId === needed) return undefined;
+    // A move for a limit, or a new start, decides the source by itself.
+    if (this.modelMoving.has(agentId) || this.modelMoves.has(agentId)) return undefined;
+    const move = this.liveMove(agentId);
+    // A plan at its limit is not the next source, and the connectors pause until its rest ends.
+    return move?.by === "opening" && move.next.id === needed ? this.noteOpeningMove(agentId, move) : undefined;
   }
 
   /** Move an agent onto another source. Where that needs a new start, a message sent in the meantime waits until it runs again. */
@@ -3143,7 +3169,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const use = this.modelInUse.get(agentId);
     if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
     const record = this.store.getAgent(agentId);
-    if (record?.spec.harness.id !== "codex") return;
+    if (record?.spec.harness.id !== "codex") {
+      // The agent thinks with a key that is gone. Where it can take the next key as it runs, it moves now, so that a
+      // reply under way goes on with that key. Otherwise the move waits for the next message, as before.
+      if (record?.state !== "running" || this.modelMoving.has(agentId) || this.modelMoves.has(agentId)) return;
+      this.modelMoving.add(agentId);
+      try {
+        await this.moveModelLive(agentId);
+      } catch (error) {
+        console.error(`Agent ${agentId} could not move from the key that was removed: ${(error as Error).message}`);
+      } finally {
+        this.modelMoved(agentId);
+      }
+      return;
+    }
     if (record.spec.runtime.type === "local") codexPlan(agentPaths(agentId, this.catervasHome).home, null);
     this.forgetModelInUse(agentId);
   }
@@ -5566,10 +5605,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.detaching) return;
     // A restart that waits for the end of the agent's work, or goes on now, has the change too. It stays owed.
     if (this.restartWhenIdle.has(id) || this.connectionRestarts.has(id)) return this.restartToConnect(id, what);
-    const given = await this.configure(id, false);
+    const from = this.moveToNeededSource(id);
+    let given: Awaited<ReturnType<AgentManager["configure"]>>;
+    try {
+      given = await this.configure(id, false);
+    } finally {
+      if (from !== undefined) this.modelMovingFrom.delete(id);
+    }
+    if (from !== undefined && given === "cannot") {
+      // The program keeps the key that it has until its new start, which chooses the source again.
+      if (from) this.rememberModelInUse(id, from);
+      else this.forgetModelInUse(id);
+    }
     if (given === "cannot") return this.restartToConnect(id, what);
     // The agent was stopped or started again meanwhile: that start has the change.
     if (given === "gone") return;
+    if (from !== undefined) {
+      this.holdKeys(id, from);
+      this.emitModelCenter(id);
+    }
     // A restart that was asked for meanwhile is not touched: it waits for the end of the agent's work.
     if (last()) this.changeGiven(id);
     this.changed(id);
@@ -5611,9 +5665,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const answer = await this.configure(id, true);
         given = answer !== "cannot";
         if (!given) return;
-        // Each conversation that was open at the move still holds the key that it was opened with, until it rests.
-        const live = this.live.get(id);
-        if (answer === "given" && live) for (const held of live.stale) if (!live.keyOf.has(held)) live.keyOf.set(held, from);
+        if (answer === "given") this.holdKeys(id, from);
         if (this.liveChanges.get(id) === work) this.changeGiven(id);
         this.restStale(id);
       })
@@ -5622,6 +5674,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       });
     this.liveChanges.set(id, work);
     return work.then(() => given);
+  }
+
+  /** Each conversation that was open at a move still holds the key that it was opened with, until it rests. */
+  private holdKeys(id: string, from: ModelInUse | null): void {
+    const live = this.live.get(id);
+    if (live) for (const held of live.stale) if (!live.keyOf.has(held)) live.keyOf.set(held, from);
   }
 
   /**
