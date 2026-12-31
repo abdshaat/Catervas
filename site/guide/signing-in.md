@@ -100,7 +100,7 @@ The list **Model**, under the message box, holds the models that the agent's pro
 
 ### Which program can use which kind
 
-Codex can use a ChatGPT plan. Claude Code can use your Claude plan and Anthropic keys, but not a ChatGPT plan, because Claude Code talks only to Anthropic. For a fallback after a Claude subscription, add an Anthropic key. A new key that stands before the key in use, and a change of the order, reach a running agent before its next message, at a moment when it writes no reply. A key that stands after the key in use waits for the next limit.
+Codex can use a ChatGPT plan. Claude Code can use your Claude plan and Anthropic keys, but not a ChatGPT plan, because Claude Code talks only to Anthropic. For a fallback after a Claude subscription, add an Anthropic key. A new key that stands before the key in use, and a change of the order, reach a running agent before its next message, at a moment when it writes no reply and no command of it runs in the background. A key that stands after the key in use waits for the next limit.
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
 
@@ -143,7 +143,7 @@ Gemini uses [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp
 
 Choose a Gemini model in each thread. The choices depend on your key. If the program lacks support for API keys over ACP, update Antigravity CLI.
 
-To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Then remove the old key. The agent takes the new key with its next message, and you do not need to restart it.
+To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Then remove the old key at a moment when the agent does no work. The agent takes the new key with its next message, and you do not need to restart it. A reply that the agent writes while you remove its key ends with an error that tells you to restart the agent.
 
 ## A sign-in to Claude
 
