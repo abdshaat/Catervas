@@ -1,4 +1,4 @@
-import { ReviewInput, type CodeReview } from "./code-review.js";
+import { CODE_REVIEW_RETIRED } from "./code-review.js";
 import type { SkillInfo } from "./library.js";
 import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool, type HandedOver } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
@@ -157,32 +157,6 @@ const BASE_TOOLS = [
         skill: { type: "string", description: 'The name of a skill in your home folder\'s skills, or the path of the skill\'s folder inside your project folder, such as "skills/cut-a-film".' },
       },
       required: ["skill"],
-    },
-  },
-  {
-    name: "list_code_reviews",
-    annotations: READS,
-    description: "List this workspace’s connected GitHub repositories, available reviewers and code review rules. Give one repository to see its branches and the GitHub App permissions for local review. Use nextPage for more. Check each repository separately.",
-    inputSchema: { type: "object", properties: {
-      repository: { type: "string", description: "The connected owner/repository whose branches you want." },
-      page: { type: "integer", minimum: 1 },
-    } },
-  },
-  {
-    name: "save_code_review",
-    description: "Assign an agent to review pull requests into one exact branch of one connected repository. Use list_code_reviews first. Call once for each repository and branch the person requested. Confirm the branch in that repository. Local review uses the assigned agent’s Model center API key, even for existing open pull requests. GitHub Actions opens a workflow pull request and publishes the agent name and review instructions in the repository. Never include secrets. Reviews can cost money. Use only at the person’s request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        repository: { type: "string", description: "The connected owner/repository." },
-        branch: { type: "string", description: "Exact pull request target branch for this repository." },
-        agentId: { type: "string", description: "Reviewer id from list_code_reviews." },
-        mode: { type: "string", enum: ["local", "actions"], description: "Defaults to local." },
-        provider: { type: "string", enum: ["openai", "anthropic", "google"] },
-        model: { type: "string", description: "The provider’s model name." },
-        instructions: { type: "string", description: "Optional review rules. No private information." },
-      },
-      required: ["repository", "branch", "agentId", "provider", "model"],
     },
   },
   {
@@ -675,12 +649,12 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(DESIGNS_LEFT_TOOLS.map((old): [string, string] => [old, DESIGNS_LEFT]))
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
+    .concat([["list_code_reviews", CODE_REVIEW_RETIRED], ["save_code_review", CODE_REVIEW_RETIRED]])
     .concat([["read_page_connections", CONNECTIONS_LEFT], ["ask_to_sign_in", CONNECTORS_LEFT]])
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
 export interface WorkspaceCaller {
-  codeReview?: CodeReview;
   groupId: string;
   agentId: string;
   agentName: string;
@@ -936,36 +910,6 @@ async function callTool(
     }),
   });
   switch (name) {
-    case "list_code_reviews":
-    case "save_code_review": {
-      const reviews = caller.codeReview;
-      if (!reviews) throw new CatervasError(409, "This workspace does not offer code review.");
-      if (name === "list_code_reviews") {
-        const choices = reviews.forAgent(groupId);
-        return args.repository === undefined ? choices : { ...choices, ...await reviews.branches(groupId, args.repository, args.page) };
-      }
-      if (caller.inRun) throw new CatervasError(403, "Create a review rule in a conversation, outside a job.");
-      const parsed = ReviewInput.safeParse(args);
-      if (!parsed.success) throw new CatervasError(400, "Choose a repository, target branch, reviewer, provider and model.");
-      const input = parsed.data;
-      const choice = reviews.forAgent(groupId);
-      const reviewer = choice.agents.find(a => a.id === input.agentId);
-      if (!choice.repositories.includes(input.repository) || !reviewer) {
-        throw new CatervasError(400, "Choose a connected repository and an agent in this workspace.");
-      }
-      const account = reviews.accountId(groupId);
-      if (!caller.fullAccess) {
-        const where = input.mode === "actions" ? "open a GitHub Actions workflow pull request that includes the review instructions" :
-          "start local reviews of open and future pull requests";
-        const allowed = await caller.ask(where + " for " + input.repository + " into " + input.branch + " with " + reviewer.name +
-          " (" + input.provider + ", " + input.model + "). The provider receives code and can charge for each review." +
-          (input.instructions ? "\nReview instructions: " + input.instructions : ""), "other", 50_000);
-        if (!allowed) throw new CatervasError(403, "The owner did not approve this rule. No review started.");
-      }
-      if (account !== reviews.accountId(groupId)) throw new CatervasError(409, "The GitHub account changed. Check the repository again.");
-      await reviews.add(groupId, input);
-      return reviews.forAgent(groupId);
-    }
     case "give_file": {
       const asked = text(args, "path")!;
       const note = noteOf(args);
@@ -1403,7 +1347,7 @@ export async function registerWorkspaceMcp(
     tools: (caller) => workspaceTools(caller.others),
     removed: REMOVED_TOOLS,
     authorise,
-    waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job", "save_code_review"]),
+    waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
     call: async (caller, name, args) => {
       // A section, an outline or an older version is not a receipt for the current guide. A lesson waits for no guide: it
       // changes no code and no page, and an agent that is refused at the end of its work often gives the lesson up.

@@ -33,7 +33,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
 
 const ALONE = new Set(["waiting", "library", "discord", "voice"]);
 const AGENT_TABS = new Set<string>(["chat", "claude-connectors", "chatgpt-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
-const SECTIONS = new Set<string>(["appearance", "notices", "questions", "accounts", "usage", "code-review", "loops", "backups", "check"]);
+const SECTIONS = new Set<string>(["appearance", "notices", "questions", "accounts", "usage", "loops", "backups", "check"]);
 
 const part = (value: string) => encodeURIComponent(value);
 
@@ -89,6 +89,7 @@ export function placeAt(pathname: string, search = ""): Place | null {
     if (ALONE.has(first)) return { page: first as "waiting" };
     return null;
   }
+  if (first === "settings" && parts.length === 2 && second === "code-review") return { page: "settings" };
   if (first === "settings" && parts.length === 2 && SECTIONS.has(second!)) return { page: "settings", section: second as GlobalSection };
   if (first === "agents" && parts.length <= 3) {
     if (third !== undefined && !AGENT_TABS.has(third)) return null;
