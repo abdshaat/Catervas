@@ -172,6 +172,13 @@ export interface HarnessAdapter {
    */
   modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
   /**
+   * Set where the program reads the variables of `modelKinds` from the settings of each conversation that opens or is
+   * picked up, as Claude Code does (`settings.env`, measured on 31 December 2026). Catervas then starts the program
+   * with none of them and gives them with each opening, so that an agent can change between its own sign-in and a key
+   * while its program runs on.
+   */
+  keysAtOpening?: true;
+  /**
    * Whether this harness is Claude Code, which can sign in to a person's Claude account and use the connectors of
    * that account (`claude auth`). Its agents then have the tab Claude Connectors.
    */

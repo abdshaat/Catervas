@@ -96,6 +96,8 @@ export const HarnessManifest = z.object({
     .optional(),
   /** See HarnessAdapter.claudeAccount. */
   claudeAccount: z.literal(true).optional(),
+  /** See HarnessAdapter.keysAtOpening. */
+  keysAtOpening: z.literal(true).optional(),
   /** See HarnessAdapter.chatgptAccount. */
   chatgptAccount: z.object({ program: z.string() }).optional(),
   /** The harness's own option that decides whether it asks before acting, and the choice that makes it ask. */
@@ -202,6 +204,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     install: manifest.install,
     ...(manifest.modelKinds && { modelKinds: manifest.modelKinds }),
     ...(manifest.claudeAccount && { claudeAccount: true as const }),
+    ...(manifest.keysAtOpening && { keysAtOpening: true as const }),
     ...(manifest.chatgptAccount && { chatgptAccount: manifest.chatgptAccount }),
     askMode: manifest.askMode,
     effort: manifest.effort,

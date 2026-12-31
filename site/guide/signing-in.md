@@ -73,7 +73,7 @@ The list **Order** says which key the agent uses. Number 1, with the yellow badg
 
 **At a limit** says what happens when a maker refuses a reply because a key reached a limit, such as a rate limit or a used-up credit:
 
-- **Next in order**: the agent moves to the next key that its program can use, and sends your message again in the same conversation. Between two API keys of the same maker, or two pasted Claude tokens, the agent does not start again, and its other conversations go on. For a ChatGPT plan, the agent's own sign-in to Claude or a key of another kind, the agent starts again on that key.
+- **Next in order**: the agent moves to the next key that its program can use, and sends your message again in the same conversation. A Claude Code agent and a Gemini agent usually do not start again for this move, and their other conversations go on. A Codex agent starts again on its next ChatGPT plan.
 - **Stop**: the agent waits. The conversation says which key reached its limit.
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
@@ -109,7 +109,7 @@ No agent holds a real API key from the Model center. An agent gets only a stand-
 - **A sign-in to Claude**: Claude Code keeps it in the agent's own folder on your computer, and Catervas does not read it. A command that the agent runs can read that folder.
 - **A ChatGPT plan**: the agent holds the plan's current pass, which ends after a short time, but never the sign-in that renews it.
 
-An agent starts on one kind, such as an API key or a ChatGPT plan, and it stays on that kind until it starts again. If only keys of other kinds are left, the chat says so. Then the agent changes kind the next time it starts.
+A Claude Code agent changes between its own sign-in to Claude, an API key and a pasted token while it runs. A conversation takes the change with its next message, and a reply that the agent writes at that moment ends with the key that it began with. A conversation with a command in the background keeps its key until the command ends. If a limit refuses a reply in such a conversation, the agent starts again, because that conversation cannot take the next key in another way. The agent also starts again after a new sign-in to Claude, and when Catervas continues a paused conversation after a limit. A Codex agent changes to another ChatGPT plan when it starts again.
 
 ## Connect a new agent to a model
 
