@@ -115,24 +115,9 @@ export class WaitingTracker {
     this.get(sessionId).left.set(id, this.now());
   }
 
-  /**
-   * The program left a command running when its turn ended, and says by itself when the command ends. Codex and
-   * Antigravity CLI do: the tool call stays open, and gets its final status when the command is over.
-   */
-  commandLeft(sessionId: string, id: string): void {
-    const before = this.key(sessionId);
-    this.get(sessionId).items.set(id, { kind: "command", id, until: null });
-    this.changed(sessionId, before);
-  }
-
-  /** The program said that a command it had left running is over. */
-  ended(sessionId: string, id: string): void {
-    const waits = this.sessions.get(sessionId);
-    if (!waits) return;
-    const before = this.key(sessionId);
-    waits.items.delete(id);
-    waits.left.delete(id);
-    this.changed(sessionId, before);
+  /** Whether the program is in a turn that it started by itself. */
+  inOwnTurn(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.ownTurn === true;
   }
 
   /** Whether anything that the conversation started possibly still runs, so that closing it would end that. */
