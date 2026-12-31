@@ -23,6 +23,43 @@ const { ensureBridge, getAdapter } = await import(pathToFileURL(path.join(repo, 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-live-config-"));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const children = new Set();
+
+// The programs that a helper started, and the programs under them, each with the time of its start. Linux tells this
+// in /proc. On another system the list is empty, and the folder goes with the retries of its removal.
+function started(pid) {
+  try {
+    // The name of a program can hold spaces and brackets, so the fields count from the last bracket.
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return { parent: Number(fields[1]), at: fields[19] };
+  } catch {
+    return null;
+  }
+}
+function descendants(roots) {
+  let all;
+  try {
+    all = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name)).map(Number);
+  } catch {
+    return [];
+  }
+  const known = new Map(all.map((pid) => [pid, started(pid)]).filter(([, state]) => state !== null));
+  const found = [];
+  let layer = new Set(roots);
+  while (layer.size > 0) {
+    const next = new Set();
+    for (const [pid, state] of known) {
+      if (layer.has(state.parent) && !found.some((each) => each.pid === pid)) {
+        found.push({ pid, at: state.at });
+        next.add(pid);
+      }
+    }
+    layer = next;
+  }
+  return found;
+}
+// True while the same program still runs under that number, and not another one that got the number later.
+const runs = (each) => started(each.pid)?.at === each.at;
 const servers = new Set();
 
 /** One line for each thing that was proven. The first thing that does not hold ends the check. */
@@ -36,10 +73,15 @@ function proven(holds, words, seen) {
 // of a tool when the message asks for one, and keeps what each call carried.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Each model call that arrived: the key it carried, its tools, its effort, and the words of the person in it. */
+/**
+ * Each model call that arrived: the key it carried, its tools, its effort, the last words of the person in it (`said`),
+ * everything that the conversation held (`history`), and the result of a tool call that came back with it.
+ */
 const calls = [];
 /** The tool call that the stand-in asked for and whose result it waits for. */
 let asked = null;
+/** Every tool call that the stand-in asked for. A program that asks before a call names the call by this id. */
+const askedCalls = new Set();
 
 function anthropic(body, request, response) {
   const tools = (body.tools ?? []).map((tool) => tool.name);
@@ -47,11 +89,13 @@ function anthropic(body, request, response) {
   let from = all.length - 1;
   while (from > 0 && all[from - 1].role !== "assistant") from--;
   const parts = all.slice(Math.max(from, 0)).flatMap((message) => (Array.isArray(message.content) ? message.content : [{ type: "text", text: String(message.content ?? "") }]));
-  const said = parts.filter((part) => part.type === "text").map((part) => part.text).join(" ");
+  // The last message of the person with words in it. A call that carries the result of a tool has none after it.
+  const texts = (message) => (Array.isArray(message.content) ? message.content.filter((part) => part.type === "text").map((part) => part.text) : [String(message.content ?? "")]);
+  const said = texts(all.findLast((message) => message.role === "user" && texts(message).length > 0) ?? {}).join(" ");
   const result = parts.find((part) => part.type === "tool_result" && part.tool_use_id === asked);
   const key = request.headers["x-api-key"] ?? (request.headers.authorization ? `bearer ${String(request.headers.authorization).replace(/^Bearer /, "")}` : "none");
   // Claude Code also sends small calls of its own, such as one for a title. Only a call with tools is a reply.
-  calls.push({ maker: "anthropic", key, tools, reply: tools.length > 0, effort: body.output_config?.effort ?? null, said, result: result ? JSON.stringify(result.content) : null });
+  calls.push({ maker: "anthropic", key, tools, reply: tools.length > 0, effort: body.output_config?.effort ?? null, said, history: JSON.stringify(all), result: result ? JSON.stringify(result.content) : null });
   let block = { type: "text", text: "ok" };
   let stop = "end_turn";
   if (tools.length > 0 && result) asked = null;
@@ -59,6 +103,7 @@ function anthropic(body, request, response) {
     block = { type: "tool_use", id: `toolu_${Date.now()}`, name: "mcp__tiny__ping", input: {} };
     stop = "tool_use";
     asked = block.id;
+    askedCalls.add(block.id);
   }
   const message = { id: "msg_standin", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
   if (!body.stream) {
@@ -89,7 +134,16 @@ function openai(body, request, response) {
   const said = JSON.stringify(input[at] ?? "");
   const after = input.slice(at + 1).filter((item) => /_output$/.test(item.type ?? ""));
   const tools = (body.tools ?? []).map((tool) => tool.name ?? tool.type);
-  calls.push({ maker: "openai", key: String(request.headers.authorization ?? "none"), tools, reply: tools.length > 0, effort: body.reasoning?.effort ?? null, said, result: after.length > 0 ? JSON.stringify(after.at(-1)) : null });
+  calls.push({
+    maker: "openai",
+    key: String(request.headers.authorization ?? "none"),
+    tools,
+    reply: tools.length > 0,
+    effort: body.reasoning?.effort ?? null,
+    said,
+    history: JSON.stringify(input),
+    result: after.length > 0 ? JSON.stringify(after.at(-1)) : null,
+  });
   const id = `resp_${++responses}`;
   // Codex keeps the tools of a connector behind its tool search, so the stand-in searches first and then calls.
   let item = { type: "message", id: `msg_${responses}`, role: "assistant", status: "completed", content: [{ type: "output_text", text: "ok", annotations: [] }] };
@@ -98,6 +152,7 @@ function openai(body, request, response) {
     else if (after.length === 1) {
       const found = (after[0].tools ?? [])[0];
       if (found) item = { type: "function_call", id: `fc_${responses}`, call_id: `fc_${responses}`, status: "completed", namespace: found.type === "namespace" ? found.name : "mcp__tiny", name: "ping", arguments: "{}" };
+      if (found) askedCalls.add(item.call_id);
     }
   }
   response.writeHead(200, { "content-type": "text/event-stream" });
@@ -180,7 +235,13 @@ async function start(id, env) {
   children.add(child);
   let errors = "";
   child.stderr.on("data", (chunk) => (errors += chunk));
+  // A helper that ended takes no more words. The request that waits for it says so.
+  child.stdin.on("error", () => undefined);
   const waiting = new Map();
+  child.on("exit", (code) => {
+    for (const answer of waiting.values()) answer({ error: { message: `The helper ended with code ${code}. Its last words: ${errors.slice(-600)}` } });
+    waiting.clear();
+  });
   let next = 1;
   createInterface({ input: child.stdout }).on("line", (line) => {
     let message;
@@ -193,9 +254,10 @@ async function start(id, env) {
       waiting.get(message.id)?.(message);
       waiting.delete(message.id);
     } else if (message.id !== undefined) {
-      // A question of the program. The tool of the check is harmless, so it is allowed. Anything else is refused.
-      const options = message.method === "session/request_permission" ? (message.params?.options ?? []) : [];
-      const allow = options.find((option) => /^allow/.test(option.kind));
+      // A question of the program. Only the call that the stand-in asked for is allowed: the tool of the check, which
+      // is harmless. Anything else is refused.
+      const forPing = message.method === "session/request_permission" && askedCalls.has(message.params?.toolCall?.toolCallId);
+      const allow = forPing ? (message.params?.options ?? []).find((option) => /^allow/.test(option.kind)) : undefined;
       const answer = allow ? { result: { outcome: { outcome: "selected", optionId: allow.optionId } } } : { error: { code: -32601, message: "The check does not answer this." } };
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, ...answer })}\n`);
     }
@@ -220,8 +282,9 @@ async function start(id, env) {
     async say(sessionId, words) {
       const before = calls.length;
       const answer = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: words }] });
-      // The stand-in notes a call before it answers, so each call of this reply is in the list now.
-      return { stopReason: answer.stopReason, replies: calls.slice(before).filter((each) => each.reply) };
+      // The stand-in notes a call before it answers, so each call of this reply is in the list now. A call of another
+      // conversation, or one that the program makes for itself, does not carry these words.
+      return { stopReason: answer.stopReason, replies: calls.slice(before).filter((each) => each.reply && each.said.includes(words)) };
     },
     /** As Catervas does it for a quiet conversation: close it, then pick it up with what it gets now. */
     async pickUp(sessionId, params) {
@@ -239,10 +302,16 @@ async function start(id, env) {
 
 async function claudeCode() {
   const helper = await start("claude-code", (program, folder) => {
-    const env = { ...process.env, HOME: path.join(folder, "home"), CLAUDE_CONFIG_DIR: path.join(folder, "config"), CLAUDE_CODE_EXECUTABLE: program };
-    // No key and no sign-in at the start of the program, as Catervas starts it.
-    for (const name of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_OAUTH|CLAUDE_CODE_USE_)/.test(name)) delete env[name];
-    Object.assign(env, { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ENABLE_TOOL_SEARCH: "false" });
+    // No key and no sign-in at the start of the program, as Catervas starts it, and nothing else of this computer.
+    const env = {
+      PATH: process.env.PATH,
+      HOME: path.join(folder, "home"),
+      CLAUDE_CONFIG_DIR: path.join(folder, "config"),
+      CLAUDE_CODE_EXECUTABLE: program,
+      DISABLE_AUTOUPDATER: "1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      ENABLE_TOOL_SEARCH: "false",
+    };
     fs.mkdirSync(env.HOME, { recursive: true });
     fs.mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
     return env;
@@ -260,6 +329,7 @@ async function claudeCode() {
   const b = (await helper.call("session/new", { cwd: helper.cwd, ...opening({ ANTHROPIC_API_KEY: "standin-key-other" }) })).sessionId;
   let said = await helper.say(a, "MARK first");
   proven(keyOf(said) === "standin-key-one", "a conversation thinks with the key that its opening gave it", said.replies);
+  proven(said.replies.at(-1).effort !== "low", "a conversation opens with the effort of the program, which is not low", said.replies.at(-1).effort);
   proven(!said.replies.at(-1).tools.includes("mcp__tiny__ping"), "a conversation that was opened with no connector has no tool of one");
 
   await helper.pickUp(a, opening({ ANTHROPIC_API_KEY: "standin-key-two" }, [connector]));
@@ -268,6 +338,7 @@ async function claudeCode() {
   said = await helper.say(a, "MARK second");
   proven(said.replies.at(-1)?.effort === "low", "an effort that is sent after the pick-up holds in the next model call", said.replies.at(-1)?.effort);
   proven(keyOf(said) === "standin-key-two", "after close and resume, the conversation thinks with the key of the pick-up", said.replies);
+  proven(said.replies.at(-1).history.includes("MARK first"), "after close and resume, the conversation still holds what was said before");
   proven(said.replies.at(-1).tools.includes("mcp__tiny__ping"), "after close and resume, the conversation has the tool of a new connector", said.replies.at(-1).tools.filter((tool) => tool.startsWith("mcp__")));
   const before = toolCalls();
   said = await helper.say(a, "CALL ping");
@@ -285,17 +356,18 @@ async function claudeCode() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Codex: an open conversation keeps its connectors. Close and resume give it new ones, and put model and effort back
-// to their defaults, so Catervas sends them again.
+// Codex: close and resume give a conversation new connectors and keep what was said in it. Model, effort and mode
+// can be those of the program again after that, so Catervas sends them again, and they must hold.
 // ---------------------------------------------------------------------------------------------------------------------
 
 async function codex() {
   const helper = await start("codex", (program, folder) => {
     const home = path.join(folder, "home");
     fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+    // The model service is the stand-in. Without apps and plugins, Codex fetches nothing from the internet for them.
     fs.writeFileSync(
       path.join(home, ".codex", "config.toml"),
-      `model = "gpt-5.5"\nmodel_provider = "stand"\ncheck_for_update_on_startup = false\n[model_providers.stand]\nname = "stand"\nbase_url = "${modelAddress}/v1"\nenv_key = "STAND_KEY"\nwire_api = "responses"\nsupports_websockets = false\n`,
+      `model = "gpt-5.5"\nmodel_provider = "stand"\ncheck_for_update_on_startup = false\n[model_providers.stand]\nname = "stand"\nbase_url = "${modelAddress}/v1"\nenv_key = "STAND_KEY"\nwire_api = "responses"\nsupports_websockets = false\n[features]\napps = false\nplugins = false\n`,
     );
     return { PATH: process.env.PATH, HOME: home, CODEX_HOME: path.join(home, ".codex"), CODEX_PATH: program, STAND_KEY: "standin-key-codex" };
   });
@@ -308,7 +380,7 @@ async function codex() {
   // the mode that Codex opens with, a second model call reviews each tool call, and the stand-in is no reviewer.
   const mode = (opened.configOptions ?? []).find((option) => option.category === "mode");
   const asks = (sessionId) => helper.call("session/set_config_option", { sessionId, configId: mode.id, value: "workspace-write" });
-  proven(mode?.options?.some((option) => option.value === "workspace-write") === true, "the program offers a mode that asks before a tool call", mode);
+  proven(mode?.options?.some((option) => option.value === "workspace-write") === true, "the program offers the mode workspace-write", mode);
   const b = (await helper.call("session/new", { cwd: helper.cwd, mcpServers: [] })).sessionId;
   let said = await helper.say(a, "MARK first");
   proven(said.replies.at(-1)?.key === "Bearer standin-key-codex", "a conversation calls the model service of its configuration", said.replies);
@@ -318,6 +390,7 @@ async function codex() {
   await asks(a);
   said = await helper.say(a, "CALL ping");
   proven(toolCalls() === before + 1, "after close and resume, the tool of a new connector answers a call", said.replies.map((each) => each.result));
+  proven(said.replies.at(-1).history.includes("MARK first"), "after close and resume, the conversation still holds what was said before");
 
   // Model, effort and mode are those of the program again after a pick-up, so Catervas sends them again.
   const effort = effortOf(opened);
@@ -331,7 +404,8 @@ async function codex() {
   before = toolCalls();
   said = await helper.say(a, "CALL ping");
   proven(said.replies.at(-1)?.effort === other, "an effort that is sent again after the pick-up holds in the next model call", said.replies.at(-1));
-  proven(toolCalls() === before, "a connector that the pick-up leaves out answers no call");
+  const searches = said.replies.filter((each) => each.result?.includes("tool_search_output"));
+  proven(searches.length > 0 && !searches.some((each) => each.result.includes("mcp__tiny")) && toolCalls() === before, "a connector that the pick-up leaves out is not found by the tool search, and answers no call", said.replies.map((each) => each.result));
 
   said = await helper.say(b, "MARK other");
   proven(said.stopReason === "end_turn" && said.replies.length > 0, "a second conversation still answers", said);
@@ -354,10 +428,28 @@ try {
 } catch (error) {
   failed = error;
 } finally {
+  // A helper ends its program, but the program starts programs of its own that outlive it for a moment and write
+  // into the folder again. So the check notes each program under a helper first, and the folder goes after the last.
+  const under = descendants([...children].map((child) => child.pid));
+  const ended = [...children].map((child) => (child.exitCode !== null || child.signalCode !== null ? null : new Promise((done) => child.once("exit", done))));
   for (const child of children) child.kill();
+  await Promise.race([Promise.all(ended), sleep(10_000)]);
+  for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  for (let waited = 0; waited < 5_000 && under.some(runs); waited += 100) await sleep(100);
+  for (const each of under.filter(runs)) {
+    try {
+      process.kill(each.pid, "SIGKILL");
+    } catch {
+      // It ended between the question and the signal.
+    }
+  }
+  for (let waited = 0; waited < 5_000 && under.some(runs); waited += 100) await sleep(100);
   for (const server of servers) server.close();
-  await sleep(300);
-  fs.rmSync(work, { recursive: true, force: true });
+  try {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) {
+    console.error(`The folder ${work} stays: ${error.message}`);
+  }
 }
 if (failed) {
   console.error(`\n${failed.message}`);
