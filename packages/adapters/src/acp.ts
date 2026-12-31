@@ -517,6 +517,10 @@ export class AcpConnection implements HarnessConnection {
   private needsNoPlayback(sessionId: string): boolean {
     if (!this.resuming) return false;
     if (this.harnessId === "codex") return this.titled.has(sessionId);
+    // Antigravity CLI 1.6.5 keeps the history, the model and the effort of a conversation that it resumes, and answers
+    // in 3 to 5 ms (measured on 31 December 2026). Its mode returns to the default, and is sent again like every choice
+    // of the thread. Catervas reads nothing from its playback. A resume that fails is followed by `session/load`.
+    if (this.harnessId === "gemini") return true;
     return this.harnessId === "claude-code" && this.withoutTasks.has(sessionId);
   }
 
@@ -747,7 +751,7 @@ export class AcpConnection implements HarnessConnection {
       return await send();
     } catch (error) {
       const opened = this.opened.get(sessionId);
-      if (this.harnessId === "gemini" || !this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
+      if (!this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
         const model = this.known.get(sessionId)?.find(option => option.category === "model" || option.id === "model");
         // In the mode it was in, which the program can have changed since it opened. In another one, the message could

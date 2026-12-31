@@ -51,7 +51,9 @@ function forgetful(harnessId: string) {
 
 // The person chose it in the thread, so it holds for as long as the thread lives, whatever the program forgets.
 describe("a choice made in a conversation that its program had forgotten", () => {
-  it.each(["claude-code", "codex"])("is the choice of the next pick-up too (%s)", async (harnessId) => {
+  // Antigravity CLI 1.6.5 answers "Session not found: <id>" (code -32002) for a conversation that it closed (measured
+  // on 31 December 2026), as the other two do.
+  it.each(["claude-code", "codex", "gemini"])("is the choice of the next pick-up too (%s)", async (harnessId) => {
     const { connection, prompts, loads, forget } = forgetful(harnessId);
     await connection.start();
     await connection.newSession("/tmp", {});
@@ -78,5 +80,30 @@ describe("the choices of a thread after a pick-up", () => {
     expect(Object.fromEntries(options.map((option) => [option.id, option.value]))).toEqual({ model: "gemini-pro", effort: "high", mode: "ask" });
     await connection.prompt("s1", "Go on");
     expect(prompts).toEqual([{ model: "gemini-pro", effort: "high", mode: "ask" }]);
+  });
+});
+
+// Antigravity CLI plays a whole conversation back with `session/load`, and keeps its history, model and effort with
+// `session/resume`, which answers in 3 to 5 ms (measured on 31 December 2026). A change of the agent's connectors makes
+// each thread rest and be picked up, so the pick-up must be the cheap one.
+describe("a conversation of Antigravity CLI that is picked up", () => {
+  it("is not played back", async () => {
+    const { connection, loads } = forgetful("gemini");
+    await connection.start();
+    await connection.newSession("/tmp", {});
+    expect(await connection.rest("s1")).toBe("rested");
+    await connection.loadSession("s1", "/tmp", {});
+    expect(loads).toEqual(["session/resume"]);
+  });
+
+  it("gets the message again when the program had forgotten the conversation", async () => {
+    const { connection, prompts, loads, forget } = forgetful("gemini");
+    await connection.start();
+    await connection.newSession("/tmp", { mode: "ask" });
+    forget();
+    await connection.prompt("s1", "Go on");
+    expect(loads).toEqual(["session/resume"]);
+    // In the thread's own mode, which the program does not keep over a pick-up.
+    expect(prompts).toEqual([{ model: "gemini-flash", effort: "low", mode: "ask" }]);
   });
 });

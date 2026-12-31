@@ -71,6 +71,7 @@ type Inside = {
   claudeSource(agentId: string): { id: string } | undefined;
   modelInUse: Map<string, { sourceId: string }>;
   deleteSession(agentId: string, sessionId: string): Promise<void>;
+  restThread(agentId: string, sessionId: string, gently: boolean): Promise<boolean>;
 };
 const inside = () => client.daemon.manager as unknown as Inside;
 /** The conversation in the agent's program that a thread holds. */
@@ -282,6 +283,28 @@ describe("a change of an agent's connectors while the agent runs", () => {
     const fresh = await client.newSession(agent.id);
     expect(await names(agent.id, fresh.id)).not.toContain(AGENTS);
     expect(await pid(agent.id, fresh.id)).not.toBe(program);
+  });
+});
+
+// The owner saw what looked like a restart after a choice in the model menu of a thread (30 December 2026). The menu
+// sends one request to the open conversation. What looked like a restart was the pick-up of a thread at rest.
+describe("a model chosen in the menu of a thread", () => {
+  it("does not start the agent's program again, for an open thread and for one at rest", async () => {
+    const { agent, thread } = await make();
+    const program = await pid(agent.id, thread.id);
+    const started = starts(agent.id);
+    const choose = (value: string) => client.call("PUT", `/api/agents/${agent.id}/sessions/${thread.id}/options/model`, { value });
+
+    await choose("large");
+    expect(await client.ask(agent.id, thread.id, "model")).toBe("large");
+    expect(await pid(agent.id, thread.id)).toBe(program);
+
+    expect(await inside().restThread(agent.id, thread.id, false)).toBe(true);
+    await choose("small");
+    expect(await client.ask(agent.id, thread.id, "model")).toBe("small");
+    expect(await pid(agent.id, thread.id)).toBe(program);
+    expect(starts(agent.id)).toBe(started);
+    expect(errors(await inThread(agent.id, thread.id))).toEqual([]);
   });
 });
 
