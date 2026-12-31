@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
 import { waitingWords } from "./restartWords";
 import { store, useCatervas } from "./store";
@@ -12,45 +11,9 @@ export function RestartNotice({ agent }: { agent: AgentView }) {
   return (
     <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-wait-soft px-4 py-2 text-[13px] md:px-5">
       <span className="min-w-0 flex-1 basis-52 text-pretty">{words}</span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        <Button dense onClick={() => store.askRestart(agent.id)}>
-          Restart now
-        </Button>
-        {agent.restartWaiting?.itself === false && <CloseNotice agents={[agent]} />}
-      </span>
-    </div>
-  );
-}
-
-/** Take the notice away without a restart. The changes stay and wait for the next start. */
-function CloseNotice({ agents }: { agents: AgentView[] }) {
-  return (
-    <Button
-      dense
-      iconOnly
-      variant="quiet"
-      aria-label="Close"
-      title="Close. The changes take effect at the next restart."
-      icon={<X size={15} aria-hidden />}
-      onClick={() => void store.closeRestartNotice(...agents.map((agent) => agent.id))}
-    />
-  );
-}
-
-/** On the pages of a workspace: its agents with changes that wait until the person restarts them. */
-export function RestartNoticeOfAll({ agents }: { agents: AgentView[] }) {
-  if (agents.length === 0) return null;
-  return (
-    <div role="status" className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
-      <span className="min-w-0 flex-1">
-        Changes are waiting. They take effect when {agents.length === 1 ? `${agents[0]!.name} restarts` : `these ${agents.length} agents restart`}.
-      </span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        <Button variant="primary" onClick={() => store.askRestart(...agents.map((agent) => agent.id))}>
-          Restart now
-        </Button>
-        <CloseNotice agents={agents} />
-      </span>
+      <Button dense onClick={() => store.askRestart(agent.id)}>
+        Restart now
+      </Button>
     </div>
   );
 }

@@ -251,18 +251,6 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByRole("button", { name: "Stop the reply" }).click();
   await seen("Stopped.").waitFor();
 
-  // The agent makes a document. Its card in the thread opens it, and Back leads to the thread again.
-  await box.fill(`workspace-tool create_artifact ${JSON.stringify({ kind: "document", name: "Bread for the opening", emoji: "🥖", markdown: "Bake forty loaves before eight." })}`);
-  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
-  const card = phone.getByRole("button", { name: "Open Bread for the opening, New page" });
-  await card.waitFor();
-  await shot(phone, "phone-artifact-card");
-  await card.click();
-  await seen("Bake forty loaves before eight.").waitFor();
-  await shot(phone, "phone-artifact-opened");
-  await phone.getByRole("button", { name: "Back" }).last().click();
-  await card.waitFor();
-
   // The agent asks a question, which waits on the first screen too.
   const ask = JSON.stringify({ questions: [{ question: "Which colour does the shop want?", kind: "choice", choices: ["Blue", "Red"] }] });
   await box.fill(`workspace-tool ask_in_chat ${ask}`);

@@ -101,8 +101,8 @@ export interface WorkspaceHost {
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
   writeGitIdentity(spec: AgentSpec): void;
-  /** The skills that an agent can use changed. A running one gets them now. */
-  skillsChanged(agentId: string): void;
+  /** A change that a running agent takes only at its next start. */
+  waitForRestart(agentId: string): void;
   attachSkillTo(holder: Holder, name: string): void;
   detachSkillFrom(holder: Holder, name: string): void;
   /** What web calls are sent. */
@@ -559,7 +559,7 @@ export class WorkspaceManager {
       skillsDir: this.groupSkillsDir(spec.id),
       save: (patch) => {
         this.store.saveGroup({ ...this.groupSpec(spec.id), ...patch });
-        if (patch.skills) for (const member of this.members(spec.id)) this.host.skillsChanged(member.id);
+        if (patch.skills) for (const member of this.members(spec.id)) this.host.waitForRestart(member.id);
         this.groupChanged(spec.id);
       },
     };

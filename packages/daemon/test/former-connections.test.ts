@@ -118,7 +118,7 @@ describe("an update from a Catervas with connectors of its own", () => {
     expect(told).toContain("- files: `npx files-mcp /data`");
     expect(told).not.toContain("value of");
     // Its program is given Catervas's own tools only, and its conversation goes on.
-    expect((await client.connectors(had.id)).map((each) => each.name)).toEqual(["catervas-workspace", "catervas-jobs", "catervas-agents"]);
+    expect((await client.connectors(had.id)).map((each) => each.name)).toEqual(["catervas-workspace", "catervas-jobs"]);
     expect(await client.ask(had.id, talk.id, "recall")).toBe("the blue door");
     // The agent that had none starts again too, because it was told of a page for connectors that is gone.
     await vi.waitFor(() => expect(starts(never.id)).toBe(other + 1), { timeout: 10_000, interval: 50 });

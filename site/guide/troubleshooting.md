@@ -1,8 +1,3 @@
----
-title: "Troubleshooting: the setup check and common problems"
-description: How to run the setup check, and how to correct common problems with starting Catervas, signing in, Docker and agents.
----
-
 # Troubleshooting
 
 Start with:

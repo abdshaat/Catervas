@@ -1,8 +1,3 @@
----
-title: "Give agents a Claude plan, a ChatGPT plan or an API key"
-description: How to add your own Claude plan, ChatGPT plan or API key to one agent, how the Model center keeps it apart, and what happens at a limit.
----
-
 # Giving agents an AI model
 
 Each agent needs an AI model to think with, such as Claude or GPT. Catervas provides no AI model and no account for one. You bring your own keys and plans, and you pay their makers directly.

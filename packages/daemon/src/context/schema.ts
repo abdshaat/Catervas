@@ -150,23 +150,3 @@ function contextTables(): string {
 /** The step of the daemon's database layout that makes the tables. */
 export const CONTEXT_TABLES_STEP_SQL = `-- The Context center's tables (epic kcard_00f632befa).
    ${contextTables()}`;
-
-/**
- * What a build of the code map keeps beside its files: which code file uses which (map.ts codeGraph), as JSON, and, for
- * each guide, the names between backticks that a build found in the repository, with those that a later one did not.
- */
-export const CONTEXT_CODE_STEP_SQL = `CREATE TABLE IF NOT EXISTS context_code (
-     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
-     repository TEXT NOT NULL,
-     describes_commit TEXT NOT NULL,
-     graph TEXT NOT NULL,
-     PRIMARY KEY (group_id, repository)
-   );
-   CREATE TABLE IF NOT EXISTS context_guide_names (
-     page_id TEXT NOT NULL REFERENCES workspace_items(id) ON DELETE CASCADE,
-     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
-     repository TEXT NOT NULL,
-     found TEXT NOT NULL,
-     gone TEXT NOT NULL,
-     PRIMARY KEY (page_id, repository)
-   );`;

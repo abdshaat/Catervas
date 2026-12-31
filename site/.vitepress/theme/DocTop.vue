@@ -6,19 +6,17 @@ import { computed, ref } from "vue";
 import { useData, useRoute, withBase } from "vitepress";
 
 const route = useRoute();
-const { theme, page } = useData();
+const { theme, frontmatter, page } = useData();
 
 const path = computed(() => route.path.replace(/\.html$/, "").replace(/\/$/, ""));
 const markdown = computed(() => `${path.value}.md`);
 
-const groups = computed(() => (theme.value.sidebar?.["/"] ?? []) as { text: string; items: { text: string; link: string }[] }[]);
 /** The group of the sidebar that holds this page, by its name. */
-const group = computed(() => groups.value.find((each) => each.items.some((item) => item.link === path.value))?.text ?? null);
-/** The page's short name, as the sidebar has it without its symbol. The title in the frontmatter can be longer, for search engines. */
-const title = computed(() => {
-  const item = groups.value.flatMap((each) => each.items).find((each) => each.link === path.value);
-  return item ? item.text.replace(/<[^>]+>/g, "").trim() : page.value.title;
+const group = computed(() => {
+  const groups = (theme.value.sidebar?.["/"] ?? []) as { text: string; items: { link: string }[] }[];
+  return groups.find((each) => each.items.some((item) => item.link === path.value))?.text ?? null;
 });
+const title = computed(() => frontmatter.value.title ?? page.value.title);
 
 const copied = ref<"idle" | "done" | "failed">("idle");
 async function copyPage() {

@@ -44,16 +44,13 @@ describe("the window of a ready-made set", () => {
     expect(lines).not.toContain("teach");
   });
 
-  it("says after the add that the agent uses it without a restart, and when its new lines apply", async () => {
+  it("says after the add that a running agent needs a restart, and offers it", async () => {
     const sets = (await import("../src/Ecosystems")) as Record<string, unknown>;
-    const show = (more: object, instructions = "written") =>
-      renderToStaticMarkup(createElement(sets.SetAdded as never, { agent: { ...agent, ...more }, title: "Writing", instructions, onClose: () => {} } as never));
-    expect(plain(show({ state: "running" }))).toMatch(/uses the skills from its next message.*lines.*new thread/);
-    expect(plain(show({ state: "running" }, "already"))).not.toMatch(/new thread/);
-    expect(plain(show({ state: "stopped" }))).not.toMatch(/next message/);
-    // Where a change waits for a restart, the notice above the page says so.
-    expect(plain(show({ state: "running", restartWaiting: { itself: false } }))).not.toMatch(/next message/);
-    for (const state of ["running", "stopped"]) expect(show({ state })).not.toMatch(/restart/i);
+    expect(sets.SetAdded).toBeTypeOf("function");
+    const show = (state: string) => renderToStaticMarkup(createElement(sets.SetAdded as never, { agent: { ...agent, state }, title: "Writing", instructions: "written", onClose: () => {} } as never));
+    expect(plain(show("running"))).toMatch(/after a restart/);
+    expect(show("running")).toMatch(/<button[^>]*>(<[^>]+>)*Restart now/);
+    expect(show("stopped")).not.toContain("Restart now");
   });
 });
 

@@ -12,7 +12,7 @@ import { READS, registerMcpServer, type McpTool } from "./mcp-server.js";
  */
 
 const INSTRUCTIONS = `This connector is how you report a step of a job that Catervas is running with you. A job is work the person set up to happen on a schedule; when it wakes up, Catervas opens a conversation and sends you its steps one at a time.
-Each step's message gives a short code. When the step is finished, call finish_step with that code, a result, and a short summary written for the person: what you did or found, in exact technical terms, with any link they need, such as a pull request. For a task the result is "done", or "failed" if it could not be done. For a yes-or-no check it is "yes" or "no", or "failed" if you cannot tell.
+Each step's message gives a short code. When the step is finished, call finish_step with that code, a result, and a short summary written for the person: what you did or found, in plain words, with any link they need, such as a pull request. For a task the result is "done", or "failed" if it could not be done. For a yes-or-no check it is "yes" or "no", or "failed" if you cannot tell.
 Then end your reply. Catervas sends the next step as a new message. Do not use finish_step in an ordinary conversation: outside a run it records nothing.`;
 
 /** Said too where loops are offered. */
@@ -32,7 +32,7 @@ const TOOLS: readonly McpTool[] = [
           enum: ["done", "yes", "no", "failed"],
           description: 'For a task: "done", or "failed" if it could not be done. For a yes-or-no check: "yes" or "no", or "failed" if you cannot tell.',
         },
-        summary: { type: "string", description: "What you did or found, in a few sentences for the person, with any link they need." },
+        summary: { type: "string", description: "What you did or found, in a few plain sentences for the person, with any link they need." },
       },
       required: ["code", "result", "summary"],
     },

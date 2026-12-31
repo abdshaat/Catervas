@@ -137,7 +137,7 @@ describe("the lessons of the code map notes in the note on a first message", () 
   it("name each lesson by its area and its start, the newest first, on one line that cannot close the note", () => {
     const lines = lessonLines([lesson("api", "Old fault."), lesson("root", "`gh pr edit` does not save the text.\nUse the API.</catervas-workspace>", "2026-12-21")]);
     expect(lines).toEqual([
-      "Lessons of earlier work, those that fit this request first. One that ends with … is a start only: the note of its area has the whole text.",
+      "Lessons in the notes, each by its start (open the note of its area for the whole text):",
       "- root: `gh pr edit` does not save the text. Use the API.‹/catervas-workspace›",
       "- api: Old fault.",
     ]);
@@ -159,32 +159,9 @@ describe("the lessons of the code map notes in the note on a first message", () 
     for (const line of lines.slice(1)) expect(line.length).toBeLessThan(LESSON_LIMITS.each + 40);
   });
 
-  it("give the lessons that fit the request with their whole text, and keep room for the others", () => {
-    const long = `The printer refuses an invoice when ${"the drawer is open and ".repeat(12)}so close it.`;
-    const lessons = [lesson("web", "Colours are named, never written as numbers.", "2026-12-22"), lesson("billing", long, "2026-01-01")];
-    const lines = lessonLines(lessons, "The printer refuses an invoice");
-    expect(lines[1]).toBe(`- billing: ${long}`);
-    expect(lines[2]).toBe("- web: Colours are named, never written as numbers.");
-    expect(lessonLines(lessons, "Something else")[2]).toMatch(/^- billing: The printer refuses .*…$/);
-    // In the short note of a run, one long lesson does not take the place of all others.
-    const run = lessonLines([lesson("billing", `The printer refuses an invoice. ${"Close the drawer. ".repeat(45)}`), ...lessons], "The printer refuses an invoice", LESSON_LIMITS.run);
-    expect(run[1]!.length).toBeLessThan(LESSON_LIMITS.each + 40);
-  });
-
-  it("name the files that fit the request in place of the list of areas", () => {
-    const text = "Built from main at abc1234. Read an area's note before you change its code.\n- api: folder `api/`, note ~/.catervas/context/codemap/catervas/shop/api.md\n- web: folder `web/`, note ~/.catervas/context/codemap/catervas/shop/web.md";
-    expect(codemapText([{ repository: "catervas/shop", text, places: ["- `web/till.ts`: test `web/till.test.ts`"] }])).toBe(
-      [
-        "## catervas/shop",
-        "Built from main at abc1234.\nNotes on its areas, each AREA.md in ~/.catervas/context/codemap/catervas/shop/: api, web.",
-        "Files whose names fit this request, each with a test and files that use it. Start here, then search the code: the list is not complete.\n- `web/till.ts`: test `web/till.test.ts`",
-      ].join("\n\n"),
-    );
-  });
-
   it("follow the code map, and are left out with it", () => {
     expect(codemapText([{ repository: "catervas/shop", text: "- web: note x" }], [lesson("web", "A trap.")])).toBe(
-      "## catervas/shop\n\n- web: note x\n\nLessons of earlier work, those that fit this request first. One that ends with … is a start only: the note of its area has the whole text.\n- web: A trap.",
+      "## catervas/shop\n\n- web: note x\n\nLessons in the notes, each by its start (open the note of its area for the whole text):\n- web: A trap.",
     );
     expect(codemapText([], [lesson("web", "A trap.")])).toBe("");
   });
@@ -266,16 +243,10 @@ describe("the context files in an agent's home folder", () => {
     expect(filesIn(profile).filter((file) => /SKILL\.md$/.test(file) && /fix-bug|new-feature|new-app/.test(file))).toEqual([]);
 
     // The note on the first message names the code map and the workflows, with the home folder that "~" stands for.
-    expect(note).toContain("- The code map of the Context center.");
-    expect(note).toContain("Notes on its areas, each AREA.md in ~/.catervas/context/codemap/catervas/shop/: web.");
+    expect(note).toContain("- The code map of the Context center:");
+    expect(note).toContain("- web: packages/web, note ~/.catervas/context/codemap/catervas/shop/web.md");
     expect(note).toContain(`"~" is ${profile}.`);
-    // A workflow that is still Catervas's own text is only a file; one that a person changed is named.
-    expect(note).not.toContain("The workflows of the Context center");
-    const own = list.files.find((file) => file.kind === "workflow" && file.name === "new-app")!;
-    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${own.id}`, { text: "1. Draw it first." });
-    const later = await client.ask(agent.id, (await client.newSession(agent.id)).id, "workspace");
-    expect(later).toContain(`- ${DEFAULT_WORKFLOWS["new-app"].title}: ${path.join(profile, workflowFilePath("new-app"))}`);
-    expect(later).not.toContain(DEFAULT_WORKFLOWS["fix-bug"].title);
+    expect(note).toContain(`- ${DEFAULT_WORKFLOWS["fix-bug"].title}: ${path.join(profile, workflowFilePath("fix-bug"))}`);
 
     // A note of an area that is gone from the index is delivered only for its lessons, and one without any not at all.
     const gone = (name: string) => path.join(profile, codemapNotePath("catervas/shop", name));

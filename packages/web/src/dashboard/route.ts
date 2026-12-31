@@ -11,7 +11,7 @@ export type Route =
   | { at: "waiting" }
   | { at: "settled" }
   | { at: "artifacts" }
-  | { at: "artifact"; id: string; /** Its workspace, where a thread or a list names it. Another one can be on the screen. */ group?: string }
+  | { at: "artifact"; id: string }
   | { at: "schedule" }
   | { at: "devices" }
   | { at: "agent"; agent: string }
@@ -24,7 +24,6 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 export function readRoute(hash: string): Route {
   const [at, first = "", second = "", ...rest] = hash.replace(/^#?\/?/, "").split("/");
   if (rest.length > 0) return { at: "home" };
-  if (at === "artifact" && ID.test(first) && ID.test(second)) return { at: "artifact", id: first, group: second };
   if (at === "thread" && ID.test(first) && ID.test(second)) return { at: "thread", agent: first, session: second };
   if (second === "" && ID.test(first)) {
     if (at === "agent") return { at: "agent", agent: first };
@@ -43,7 +42,7 @@ export function addressOf(route: Route): string {
     case "agent":
       return `#/agent/${route.agent}`;
     case "artifact":
-      return `#/artifact/${route.id}${route.group ? `/${route.group}` : ""}`;
+      return `#/artifact/${route.id}`;
     default:
       return `#/${route.at}`;
   }

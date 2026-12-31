@@ -10,10 +10,10 @@ import { parseLoopSave, type LoopBook, type LoopSave } from "./loop-book.js";
  * What an agent does with the connection catervas-agents: it makes other agents of its workspace, each for one job, and
  * changes the ones made this way. An agent made here is an ordinary agent, with its own folder, chat and sign-ins.
  *
- * What holds it in: an agent whose switch "Can make agents" is off cannot call it, and the switch is off for each agent
- * made here; it never makes one that may do more than itself; the person is asked first unless they gave the maker full
- * access, and always for an agent with full access; an agent that the person made is never touched; and nothing is made
- * in a run of a job or a loop, or in a thread that another agent handed over, where nobody reads along.
+ * What holds it in: only an agent the person allowed can call it, and no agent it makes is ever allowed; it never makes
+ * one that may do more than itself; the person is asked first unless they gave the maker full access, and always for an
+ * agent with full access; an agent that the person made is never touched; and nothing is made in a run of a job or a
+ * loop, or in a thread that another agent handed over, where nobody reads along.
  */
 
 /** The most agents made by agents that one workspace holds at a time. */

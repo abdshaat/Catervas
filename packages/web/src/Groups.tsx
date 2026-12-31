@@ -18,7 +18,6 @@ import { Panel, PanelEmpty, SharedAccess, StateBar, usePeek } from "./Dashboard"
 import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageMark";
-import { RestartNoticeOfAll } from "./RestartNotice";
 import { ArtifactsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, type RecentEntry } from "./overview";
 import { NewAgent, WorkspaceMenu } from "./Rail";
@@ -83,7 +82,8 @@ export function Groups({
   alwaysBack?: boolean;
 }) {
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0];
-  // Running agents with a change that waits until the person restarts them.
+  // Running agents with a change that waits until the person restarts them, such as a
+  // skill that was just added to their group.
   const waiting = agents.filter((agent) => agent.state === "running" && agent.restartWaiting?.itself === false);
   if (group && !alwaysBack) {
     return (
@@ -121,7 +121,20 @@ export function Groups({
           alwaysBack={alwaysBack}
         />
         <div className="space-y-4 px-4 pb-10 md:px-6">
-          <RestartNoticeOfAll agents={waiting} />
+          {waiting.length > 0 && (
+            <div role="status" className="notice flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
+              <span className="min-w-0 flex-1">
+                Changes are waiting. They take effect when{" "}
+                {waiting.length === 1 ? `${waiting[0]!.name} restarts` : `these ${waiting.length} agents restart`}.
+              </span>
+              <Button
+                variant="primary"
+                onClick={() => store.askRestart(...waiting.map((agent) => agent.id))}
+              >
+                Restart now
+              </Button>
+            </div>
+          )}
           {alwaysBack && groups.length > 1 && (
             <ul aria-label="Workspaces" className="flex flex-wrap gap-1">
               {groups.map((each) => (
@@ -281,7 +294,20 @@ function Workspace({
         </div>
       </header>
       <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className={`space-y-4 px-4 pt-4 pb-10 md:px-6 ${SETTINGS_TABS.includes(tab) ? `mx-auto w-full md:pt-6 ${tab === "context" ? "max-w-[72rem]" : "max-w-[52rem]"}` : ""}`}>
-        <RestartNoticeOfAll agents={waiting} />
+        {waiting.length > 0 && (
+          <div role="status" className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
+            <span className="min-w-0 flex-1">
+              Changes are waiting. They take effect when{" "}
+              {waiting.length === 1 ? `${waiting[0]!.name} restarts` : `these ${waiting.length} agents restart`}.
+            </span>
+            <Button
+              variant="primary"
+              onClick={() => store.askRestart(...waiting.map((agent) => agent.id))}
+            >
+              Restart now
+            </Button>
+          </div>
+        )}
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
         {tab === "settled" && <SettledView group={group} />}
         {tab === "activity" && <ActivityView group={group} />}
@@ -446,7 +472,7 @@ function Workspace({
             <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
               <GitHubSection agent={group} github={github} />
             </Section>
-            <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes reach the agents at once.">
+            <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes apply on the next start.">
               <Skills agent={group} library={skills} catalog={skillCatalog} />
             </Section>
             <Section title="Export" icon={<Archive size={15} aria-hidden />} hint="A full copy, on a schedule, into your company's own storage.">
@@ -637,7 +663,7 @@ function Group({
       <Section
         title="Skills"
         icon={<SkillsSymbol size={17} />}
-        hint="Changes reach the agents at once."
+        hint="Changes apply on the next start."
       >
         <Skills agent={group} library={skills} catalog={skillCatalog} />
       </Section>

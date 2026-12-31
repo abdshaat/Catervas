@@ -1,8 +1,3 @@
----
-title: "Signing in to GitHub, and using an app of your own"
-description: What passes through catervas.com when you sign in to GitHub, how often a code is needed, and how to use a GitHub app of your own.
----
-
 # Signing in to GitHub
 
 GitHub asks each program that signs a person in to register first, as an "app". Catervas on your own computer has no app of its own.

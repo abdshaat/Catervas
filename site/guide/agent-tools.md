@@ -25,7 +25,7 @@ Claude Code keeps most tools out of sight until its model looks for them. Caterv
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A reviewer for pull requests | `list_code_reviews` and `save_code_review` for each repository and target branch |
-| A new agent for one job | `save_agent`, in an agent with **Can make agents** switched on |
+| A new agent for one job | `save_agent`, in an agent that the person lets make agents |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
 
 ## catervas-workspace
@@ -176,7 +176,7 @@ The board, its cards, epics and the software factory left Catervas. Their tools 
 
 ## catervas-agents
 
-Only an agent with [Can make agents](/guide/first-agent#let-an-agent-make-other-agents) switched on gets this connection. It is on for each agent that a person makes, and off for each agent that another agent made. It adds about 230 tokens to each request of Claude Code, and less to those of Codex and Gemini.
+Only an agent with [Can make agents](/guide/first-agent#let-an-agent-make-other-agents) switched on gets this connection. It is off for each new agent, so it adds no text to the requests of the others.
 
 | Tool | What it does |
 | --- | --- |

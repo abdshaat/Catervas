@@ -21,9 +21,6 @@ describe("changes that wait for a restart", () => {
     const html = renderToStaticMarkup(createElement(RestartNotice, { agent: agent({ restartWaiting: { itself: false } }) }));
     expect(html).toContain("They take effect when Baker restarts.");
     expect(html).toContain("Restart now");
-    expect(html).toContain('aria-label="Close"');
-    // This one goes away by itself, when Catervas has done the restart.
-    expect(renderToStaticMarkup(createElement(RestartNotice, { agent: agent({ restartWaiting: { itself: true }, activity: "busy" }) }))).not.toContain('aria-label="Close"');
     expect(renderToStaticMarkup(createElement(RestartNotice, { agent: agent() }))).toBe("");
     // Above all tabs, so that no tab needs one of its own.
     const page = source("App.tsx");
@@ -59,10 +56,8 @@ describe("a restart that the person asks for", () => {
   it("goes through that question from every button that restarts an agent", () => {
     for (const file of ["Menu.tsx", "CommandBar.tsx", "Groups.tsx", "RestartNotice.tsx"]) {
       expect(source(file), file).not.toMatch(/lifecycle\([^)]*"restart"\)/);
-      // The page of a workspace has the button in the notice that it shares with the page of an agent.
-      expect(source(file), file).toContain(file === "Groups.tsx" ? "<RestartNoticeOfAll agents={waiting} />" : "store.askRestart(");
+      expect(source(file), file).toContain("store.askRestart(");
     }
-    expect(source("RestartNotice.tsx").match(/store\.askRestart\(/g)).toHaveLength(2);
   });
 });
 

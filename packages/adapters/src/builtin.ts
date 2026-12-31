@@ -42,9 +42,6 @@ const MANIFESTS: HarnessManifestInput[] = [
       CLAUDE_CODE_EXECUTABLE: "{{bin}}",
     },
     skillsDir: "{{profile}}/.claude/skills",
-    // "Claude Code picks up the change within the current session" (code.claude.com/docs/en/skills). It watches only a
-    // folder that is there when a thread opens, and Catervas makes it at each start. Measured with 2.1.354, 2026-12-30.
-    readsNewSkills: true,
     // Claude Code reads every Markdown file here at the start of a conversation, as it reads CLAUDE.md
     // (code.claude.com/docs/en/memory, "Organize rules with .claude/rules/", checked 2026-11-22).
     extraFilesDir: "{{profile}}/.claude/rules",
@@ -184,9 +181,6 @@ const MANIFESTS: HarnessManifestInput[] = [
     },
     directories: ["{{profile}}/.codex"],
     skillsDir: "{{profile}}/.agents/skills",
-    // Measured with 0.177.4 on 2026-12-30: an open thread has a new skill at once, or after some 10 seconds when
-    // another one came just before it.
-    readsNewSkills: true,
     // Codex's own skill for making skills writes them here.
     moreSkillsDirs: ["{{profile}}/.codex/skills"],
     files: [
@@ -233,9 +227,6 @@ const MANIFESTS: HarnessManifestInput[] = [
     launch: { kind: "binary", args: ["acp"] },
     env: { HOME: "{{profile}}" },
     skillsDir: "{{profile}}/.gemini/antigravity-cli/skills",
-    // Measured with 1.6.5 on 2026-12-30: the model is told of a new skill with the next message. The list of commands of
-    // an open thread stays as it was.
-    readsNewSkills: true,
     files: [
       { path: "{{profile}}/.gemini/GEMINI.md", label: "Instructions", description: "Instructions for every Gemini thread." },
       {

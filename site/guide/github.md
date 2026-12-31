@@ -1,11 +1,4 @@
----
-title: "Use a separate GitHub account for each workspace or agent"
-description: How to connect a different GitHub account to each workspace or agent, choose its repositories, and read and merge its pull requests.
----
-
 # GitHub
-
-Catervas connects a GitHub account to a workspace, so each client or project can use a different account on one computer. The agents of the workspace push and open pull requests as that account. You can also give one agent an account of its own.
 
 ## Connect a workspace
 

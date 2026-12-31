@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { openingSettings, startingEffort, startingModel, matchesReply, MODEL_CHECK, modelPause, READY, UNKNOWN } from "../src/thread-model.js";
+import { startingEffort, startingModel, matchesReply, MODEL_CHECK, modelPause, READY, UNKNOWN } from "../src/thread-model.js";
 
 it("asks nothing in a thread from before the check, and nothing after a deliberate choice", () => {
   expect(modelPause({ model: "opus" }, undefined)).toBeUndefined();
@@ -66,44 +66,4 @@ it("keeps an explicit job effort on Astra", () => {
   const levels = [{ value: "low" }, { value: "persistent" }];
   expect(startingEffort("codex", "gpt-6.3-astra", levels, "low")).toBe("low");
   expect(startingEffort("codex", "gpt-6.3-astra", levels, "high")).toBeUndefined();
-});
-
-const CLAUDE_LIST = {
-  id: "model",
-  choices: [
-    { value: "default", name: "Default (recommended)", description: "Fable 5.2" },
-    { value: "opus", name: "Opus 5.6", description: null },
-    { value: "fable", name: "Fable 5.2", description: null },
-    { value: "sonnet", name: "Sonnet 5.6", description: null },
-  ],
-};
-
-it("opens a new Claude Code thread on its start model, whatever the program recommends that day", () => {
-  // Nobody chose a model, so Catervas starts the thread on Opus 5.6. The opening already says so.
-  expect(openingSettings("claude-code", { mode: "default" }, CLAUDE_LIST)).toEqual({ mode: "default", model: "opus" });
-  // A model that the agent's own settings name comes first.
-  expect(openingSettings("claude-code", {}, CLAUDE_LIST, "sonnet")).toEqual({ model: "sonnet" });
-});
-
-it("leaves the opening as it is when a model is chosen already, or when none is known", () => {
-  const chosen = { model: "fable" };
-  expect(openingSettings("claude-code", chosen, CLAUDE_LIST)).toBe(chosen);
-  expect(openingSettings("claude-code", { model: "default" }, CLAUDE_LIST)).toEqual({ model: "default" });
-  // The first thread of an agent: the program did not list its models yet.
-  expect(openingSettings("claude-code", {}, undefined)).toEqual({});
-  // The list has no Opus 5.6, and a model that the settings name is not in it: the program decides.
-  expect(openingSettings("claude-code", {}, { id: "model", choices: CLAUDE_LIST.choices.slice(2) })).toEqual({});
-  expect(openingSettings("claude-code", {}, CLAUDE_LIST, "claude-custom-1")).toEqual({});
-});
-
-it("leaves the opening as it is for a thread that asks for a model of its own", () => {
-  // A job can ask for a model that this agent does not offer. Its run then stays on the program's own model.
-  expect(openingSettings("claude-code", {}, CLAUDE_LIST, undefined, "gpt-6.3-astra")).toEqual({});
-  expect(openingSettings("claude-code", {}, CLAUDE_LIST, "sonnet", "gpt-6.3-astra")).toEqual({});
-});
-
-it("adds no model to the opening of another program, which takes it with a command", () => {
-  const astra = { id: "model", choices: [{ value: "gpt-6.3-astra", name: "GPT-6.3-Astra", description: null }] };
-  expect(openingSettings("codex", {}, astra)).toEqual({});
-  expect(openingSettings("gemini", {}, astra)).toEqual({});
 });

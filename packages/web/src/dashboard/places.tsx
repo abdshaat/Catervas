@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { PhoneJob } from "@catervas/remote";
-import { byDay, settledAt, threadsOfAgent } from "../phonePlaces";
+import type { PhoneJob, PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
+import { phoneConnections, artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
 import { LEFT, queueOf } from "../phoneQueue";
 import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, waitingWords, whenWords, type PhoneThread, type Waiting } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
@@ -8,7 +8,7 @@ import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { useDesk } from "./desk";
 import { fits, MessageBox } from "./composer";
-import { Away, Bar, Connection, Older, PlaceOf, Problem } from "./frame";
+import { Away, Bar, Connection, PlaceOf, Problem } from "./frame";
 import { useNewThread } from "./home";
 import { useMenu } from "./menu";
 import { AgentCato, Button, Calm, Count, Done, Dot, Heading, Icon, IconButton, Row, Spinner, StateMark, Switch, Tile } from "./parts";
@@ -16,6 +16,8 @@ import { push } from "./route";
 import { momentWords } from "./say";
 import { Leaving } from "./thread";
 import { Search, ThreadRow } from "./rows";
+import { pageText } from "../markdownLogic";
+import { Text } from "./text";
 
 /** All threads of one agent, newest first, and a box whose first message starts a new one. */
 export function AgentPage({ agent: id }: { agent: string }) {
@@ -190,6 +192,11 @@ function WaitingHere() {
   );
 }
 
+function Older() {
+  const { computer } = useShared();
+  return <Calm title="Update Catervas first" words={`This place needs a newer Catervas on ${computer}. Update it there, then come back.`} />;
+}
+
 /** From this many rows on, a field finds one by its name. */
 const SEARCH_FROM = 9;
 const holds = (text: string, words: string) => text.toLowerCase().includes(words.trim().toLowerCase());
@@ -223,6 +230,194 @@ export function Settled() {
       {!older && settled.length > 0 && days.length === 0 && <p className="d-quiet">No settled thread has this name.</p>}
       {threads && !older && settled.length === 0 && !away && <Calm title="No thread is settled yet" words="When an agent finishes every request of a thread, the thread shows here." />}
     </PlaceOf>
+  );
+}
+
+/** Everything that people and agents made in the workspace, each under the one it sits inside. */
+export function Artifacts() {
+  const desk = useDeskOf();
+  const away = useAway();
+  const online = useDesk(desk, (state) => state.link === "online");
+  const older = useDesk(desk, (state) => state.older);
+  const { space } = useSpaces();
+  const group = space?.id ?? "";
+  const artifacts = useDesk(desk, (state) => state.artifacts[group]);
+  const [words, setWords] = useState("");
+  useEffect(() => {
+    if (group && online) void desk.readArtifacts(group);
+  }, [desk, group, online]);
+  const rows = useMemo(() => artifactTree(artifacts ?? [], words), [artifacts, words]);
+  return (
+    <PlaceOf title="Artifacts" below={space?.name}>
+      {away ? <Away /> : older ? <Older /> : !artifacts && <Spinner />}
+      {!away && artifacts && artifacts.length >= SEARCH_FROM && <Search label="Search the artifacts" words={words} onWords={setWords} />}
+      {!away &&
+        rows.map(({ artifact, depth }) => (
+          <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 16 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
+            <span className="d-artifact-mark">{artifact.emoji ?? <Icon name={artifact.kind === "whiteboard" ? "whiteboard" : artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}</span>
+            <span className="d-artifact-name">{artifact.name}</span>
+            <small>{ago(artifact.updatedAt, Date.now())}</small>
+          </button>
+        ))}
+      {!away && artifacts?.length === 0 && <Calm title="No artifacts yet" words="Ask an agent for a document, a plan or a sheet. It then shows here." />}
+      {!away && artifacts && artifacts.length > 0 && rows.length === 0 && <p className="d-quiet">Nothing has this name.</p>}
+    </PlaceOf>
+  );
+}
+
+/** One artifact, to read. Agents and the computer change it. */
+export function Artifact({ id }: { id: string }) {
+  const { desk, computer } = useShared();
+  const away = useAway();
+  const { space } = useSpaces();
+  const lists = useDesk(desk, (state) => state.artifacts);
+  const group = Object.keys(lists).find((each) => lists[each]!.some((one) => one.id === id)) ?? space?.id;
+  const known = lists[group ?? ""]?.find((each) => each.id === id);
+  const online = useDesk(desk, (state) => state.link === "online");
+  const older = useDesk(desk, (state) => state.older);
+  const [page, setPage] = useState<PhonePage | null>(null);
+  const [sheet, setSheet] = useState<PhoneSheet | null>(null);
+  const [board, setBoard] = useState<PhoneWhiteboard | null>(null);
+  const [missing, setMissing] = useState(false);
+  // The list says what kind it is and when it changed. A page that is opened by its address has no list yet.
+  const listed = group ? lists[group] !== undefined : false;
+  useEffect(() => {
+    if (online && group && !listed) void desk.readArtifacts(group);
+  }, [desk, online, group, listed]);
+  const changed = known?.updatedAt;
+  const design = known?.kind === "design_system";
+  useEffect(() => {
+    if (!online || !group || !listed || design) return;
+    let here = true;
+    void desk.artifact(group, id).then((got) => {
+      if (!here || got === undefined) return;
+      setMissing(got === null);
+      if (got === null) return;
+      if ("page" in got) setPage(got.page);
+      else if ("whiteboard" in got) setBoard(got.whiteboard);
+      else setSheet(got.sheet);
+    });
+    return () => void (here = false);
+  }, [desk, id, group, listed, design, changed, online]);
+  const text = useMemo(() => (page ? pageText(page.content) : ""), [page]);
+  const name = page?.name ?? sheet?.name ?? board?.name ?? known?.name ?? "";
+  const shows = page !== null || sheet !== null || board !== null;
+  return (
+    <>
+      <Bar title={name || "Artifact"} below={online ? undefined : <Connection />} />
+      <div className="d-scroll">
+        <div className="d-column d-reading">
+          <Problem />
+          {away && !shows ? (
+            <Away />
+          ) : older ? (
+            <Older />
+          ) : design ? (
+            <Calm drawing={<Icon name="palette" size={44} />} title={name} words={`A design system. Open it in Catervas on ${computer} to see its colours and screens.`} />
+          ) : missing && !shows ? (
+            <Calm title="This does not open here" words={`It is gone, or too large for this page. Look at it on ${computer}.`} />
+          ) : (
+            !shows && <Spinner />
+          )}
+          {board && <Diagram board={board} />}
+          {page && (
+            <article className="d-article">
+              {page.emoji && <span className="d-emoji">{page.emoji}</span>}
+              <h2>{page.name}</h2>
+              {text.trim() === "" ? <p className="d-quiet">This page is empty.</p> : <Text text={text} />}
+            </article>
+          )}
+          {sheet && (
+            <>
+              <article className="d-article">
+                <h2>{sheet.name}</h2>
+              </article>
+              <Grid sheet={sheet} />
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Diagram({ board }: { board: PhoneWhiteboard }) {
+  const [at, setAt] = useState<string>();
+  const { links, label } = phoneConnections(board, at);
+  const picture = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(board.picture), [board.picture]);
+  if (!board.picture) return <p className="d-quiet">This whiteboard is empty.</p>;
+  return (
+    <article className="d-article d-whiteboard">
+      <img src={picture} alt={board.name} />
+      {links.length > 0 && <h3>{label ?? "Connections"}</h3>}
+      {label && <button onClick={() => setAt(undefined)}>All connections</button>}
+      {links.map((link) => (
+        <button key={link.id} onClick={() => setAt(link.next)}>
+          {link.name}
+        </button>
+      ))}
+      {!links.length && board.parts.map((n) => <p key={n.id}>{n.label}</p>)}
+    </article>
+  );
+}
+
+/** From this many letters on, a cell can be longer than the three lines that show of it. */
+const LONG_CELL = 48;
+
+/** One row of a sheet. A press on a long cell shows all of the row, and another one makes it small again. */
+function GridRow({ row, columns }: { row: PhoneSheet["rows"][number]; columns: PhoneSheet["columns"] }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <tr data-whole={whole || undefined}>
+      {columns.map((column) => {
+        const value = row.cells[column.id];
+        const words = value === null || value === undefined ? "" : String(value);
+        return (
+          <td key={column.id} data-type={column.type}>
+            {column.type === "checkbox" ? (
+              value === true && (
+                <span role="img" aria-label="Yes">
+                  <Icon name="tick" size={18} />
+                </span>
+              )
+            ) : words.length >= LONG_CELL || words.includes("\n") ? (
+              <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+                <span>{words}</span>
+              </button>
+            ) : (
+              <span>{words}</span>
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
+function Grid({ sheet }: { sheet: PhoneSheet }) {
+  if (sheet.columns.length === 0) return <p className="d-quiet">This sheet is empty.</p>;
+  return (
+    <>
+      <div className="d-grid" data-sideways tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              {sheet.columns.map((column) => (
+                <th key={column.id} data-type={column.type}>
+                  {column.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sheet.rows.map((row) => (
+              <GridRow key={row.id} row={row} columns={sheet.columns} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="d-quiet">{sheet.rows.length < sheet.total ? `The first ${sheet.rows.length} of ${sheet.total} rows. The others are on your computer.` : `${sheet.total} ${sheet.total === 1 ? "row" : "rows"}`}</p>
+    </>
   );
 }
 

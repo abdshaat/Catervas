@@ -43,7 +43,6 @@ import {
   TRENDING,
   categoryCounts,
   directoryItems,
-  givenWords,
   holderState,
   mostUsed,
   pick,
@@ -685,14 +684,18 @@ export function ItemDialog({
 
   async function add(recipient: Recipient) {
     setBusy(recipient.id);
+    const after = recipient.group
+      ? `Every agent in ${recipient.name} has it from its next start.`
+      : recipient.agent?.state !== "running"
+        ? `${recipient.name} uses it from its next start.`
+        : `${recipient.name} uses it after a restart. Its page offers Restart now.`;
     try {
       if (item.readyMade) await store.giveCatalogSkill(recipient.id, item.name);
       else await store.attachSkill(recipient.id, item.name);
     } finally {
       setBusy(null);
     }
-    const agent = recipient.agent && (store.snapshot().agents.find((each) => each.id === recipient.id) ?? recipient.agent);
-    setSaid((before) => ({ ...before, [recipient.id]: givenWords(recipient, agent) }));
+    setSaid((before) => ({ ...before, [recipient.id]: after }));
   }
 
   const giving = (

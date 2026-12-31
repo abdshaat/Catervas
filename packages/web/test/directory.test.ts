@@ -7,7 +7,6 @@ import {
   TRENDING,
   directoryCategory,
   directoryItems,
-  givenWords,
   holderState,
   mostUsed,
   pick,
@@ -74,12 +73,5 @@ describe("the directory of skills on Home", () => {
     expect(holderState({ name: "bluf" }, agent)).toBe("has");
     expect(holderState({ name: "eli5" }, agent)).toBe("workspace");
     expect(holderState({ name: "copywriting" }, agent)).toBe("none");
-  });
-
-  it("says when a skill that was just given is of use", () => {
-    expect(givenWords({ name: "Baker" }, { state: "running" })).toBe("Baker uses it from its next message.");
-    expect(givenWords({ name: "Baker" }, { state: "running", restartWaiting: { itself: false } })).toBe("Baker has it. Its page says what waits for a restart.");
-    expect(givenWords({ name: "Baker" }, { state: "stopped" })).toBe("Baker uses it from its next start.");
-    expect(givenWords({ name: "Harbour" })).toBe("Every agent in Harbour has it.");
   });
 });

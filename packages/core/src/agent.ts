@@ -329,7 +329,7 @@ export const AgentSpec = z.object({
   jobsOnly: z.boolean().default(false),
   /** The levels of access to those connectors, kept only for an earlier release. */
   access: z.record(z.string(), z.unknown()).default({}),
-  /** Whether it can make and set up other agents of its workspace. On for each agent that a person makes, until the person switches it off. */
+  /** Whether it can make and set up other agents of its workspace. Only the person switches this on, for one agent at a time. */
   makesAgents: z.boolean().default(false),
   /** Set for an agent that another agent made. */
   made: MadeAgent.nullable().default(null),

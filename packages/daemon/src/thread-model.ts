@@ -46,23 +46,3 @@ export function startingEffort(
   const wanted = explicit ?? (astra ? "persistent" : undefined);
   return levels.find(level => level.value === wanted)?.value;
 }
-
-/**
- * The settings that a new thread of Claude Code opens with. The model that the thread starts on is among them, so that
- * the program opens the conversation on it. Without it the conversation begins on the start model of the program and
- * gets this one with a command a moment later. A model that somebody chose is in the settings already. The list is
- * the one that the agent last showed: the program gets a model at the opening only when its present list has it too.
- * A thread that asks for a model of its own (`asked`) gets no start model: when the agent does not offer that model,
- * as for a job that came from another agent, the thread stays on the program's own model, as before.
- */
-export function openingSettings(
-  program: string,
-  settings: Record<string, string>,
-  listed: Pick<HarnessOption, "id" | "choices"> | undefined,
-  named?: string,
-  asked?: string,
-): Record<string, string> {
-  if (program !== "claude-code" || !listed || asked !== undefined || settings[listed.id] !== undefined) return settings;
-  const start = startingModel(program, listed.choices, undefined, named);
-  return start === undefined ? settings : { ...settings, [listed.id]: start };
-}

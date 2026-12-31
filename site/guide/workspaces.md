@@ -1,11 +1,6 @@
----
-title: "Workspaces, jobs and goals"
-description: How a workspace keeps the GitHub account, skills, files and history of one project apart, and how to add agents, jobs and a goal to it.
----
-
 # Workspaces
 
-A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its skills, its agents, its files and its history. Catervas does not share these between workspaces. An agent that runs outside Docker can still read other files of your user account. The agents of a workspace use everything that the workspace holds. You sign in to GitHub once, on the workspace, and then its agents are signed in. Each agent keeps its own connections to other services, such as Notion.
+A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its skills, its agents, its files and its history. Nothing crosses from one workspace to another. The agents of a workspace use everything that the workspace holds. You sign in to GitHub once, on the workspace, and then its agents are signed in. Each agent keeps its own connections to other services, such as Notion.
 
 ## Several agents in one workspace
 
@@ -464,8 +459,7 @@ A workspace can also hold artifacts that you and its agents share: pages, sheets
 
 - When you change the GitHub account of a workspace, the change works at once for every agent in the workspace. This includes the agents that run now.
 - When an agent connects a service itself, the new tools are there in its next thread.
-- When you add a skill, each agent in the workspace gets it at once. This includes the agents that run now.
-- When you remove a skill, it leaves at once too. If an agent works at that moment, the skill leaves that agent when the work ends.
+- When you add or remove a skill, the change takes effect the next time each agent starts. The page offers **Restart now** for the agents that run.
 
 ## What the workspace's agents did
 

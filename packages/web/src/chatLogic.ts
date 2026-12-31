@@ -22,7 +22,7 @@ export type ChatItem =
       /** A message that reached the agent in the middle of its work, which it read without stopping. */
       steered?: true;
     }
-  | { kind: "assistant"; key: number; text: string }
+  | { kind: "assistant"; key: number; text: string; replyModel?: string }
   | { kind: "thought"; key: number; text: string }
   | {
       kind: "tool";
@@ -116,6 +116,11 @@ export interface Transcript {
   since: number | null;
 }
 
+/** Which model wrote a reply, or that nobody knows. */
+export function answeredBy(model: string | undefined): string {
+  return model ? `Answered by ${model}` : "The agent program did not say which model answered";
+}
+
 /** Whether an error says the harness is not signed in. */
 export function isSignInError(message: string): boolean {
   return /authentication|not (signed|logged) in|log ?in/i.test(message);
@@ -187,9 +192,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const refused = new Set<string>();
   const saved = new Set<string>();
   let endedWell = false;
-  // For the lines about what a reply claims: its steps, and what the thread shows of artifacts and of work given to
-  // other agents.
+  // For the lines about what a reply claims: its steps, whether an earlier one did something, and what the thread shows
+  // of artifacts and of work given to other agents.
   let taken: TakenStep[] = [];
+  let worked = false;
   let artifact = false;
   const gaveWork: string[] = [];
   const claims = new Set<ChatItem>();
@@ -226,7 +232,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           for (const error of unresolved) error.resolved = true;
           unresolved = [];
           // All that is held of a reply in a thread that was let go (withoutAway).
-          if (event.text === "") break;
+          if (event.text === "" && !event.replyModel) break;
         }
         if (event.role === "user") gaveWork.push(/^From Catervas: (.+) finished the work you handed over/m.exec(event.text)?.[1] ?? "", QUOTED.exec(event.text)?.[1] ?? "");
         // A message from the person begins after the files the agent gave before it.
@@ -247,8 +253,11 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           newBubble = true;
           break;
         }
-        if (latest && latest.kind === event.role && !newBubble) latest.text += event.text;
-        else items.push({ kind: event.role, key: seq, text: event.text });
+        if (latest && latest.kind === event.role && !newBubble) {
+          latest.text += event.text;
+          if (latest.kind === "assistant" && event.replyModel) latest.replyModel = event.replyModel;
+        }
+        else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
         newBubble = false;
         break;
       case "thought.delta":
@@ -281,7 +290,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.task !== undefined) background.set(event.task, tool.name);
         if (event.status !== "running") {
           const first = firstNames.get(event.id)!;
-          taken.push({ name: tool.name, first, ok: event.status === "ok" });
+          taken.push({ name: tool.name, first, kind: tool.toolKind, ok: event.status === "ok" });
           if (startsSubagent(first) && event.status === "ok") stoppedAgents.delete(notFinished(tool.name));
           else if (startsSubagent(first) && !refused.has(event.id)) stoppedAgents.add(notFinished(tool.name));
           const own = event.status === "ok" ? savedBy(tool.name) : null;
@@ -385,8 +394,16 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "model.report":
-        // The service compares the model of each reply with the choice of the thread, and holds the next message
-        // when they differ. A reply shows nothing of it (owner, 30 December 2026).
+        // A routing notice alone cannot verify who answered. Usage belongs to this turn only.
+        if (event.source === "usage" && busy) {
+          for (let index = items.length - 1; index >= turnStart; index--) {
+            const reply = items[index]!;
+            if (reply.kind === "assistant") {
+              reply.replyModel ??= event.model;
+              break;
+            }
+          }
+        }
         break;
       case "turn.start":
         turnStart = items.length;
@@ -442,14 +459,15 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           const said = reply.flatMap((item) => (item.kind === "assistant" ? [item.text] : [])).join("\n\n");
           if (asked?.kind === "user" && !asked.automatic && said !== "") {
             const known = others.map((each) => ({ name: each.name, handed: each.handed || gaveWork.some((answer) => answer.includes(each.name)) }));
-            const from = JSON.stringify([asked.text.length, said.length, taken.length, artifact, known]);
+            const from = JSON.stringify([asked.text.length, said.length, taken.length, worked, artifact, known]);
             let read = claimsOf.get(event);
-            if (read?.from !== from) claimsOf.set(event, (read = { from, lines: unprovenClaims({ asked: asked.text, said, steps: taken, artifact, others: known }) }));
+            if (read?.from !== from) claimsOf.set(event, (read = { from, lines: unprovenClaims({ asked: asked.text, said, steps: taken, worked, artifact, others: known }) }));
             const before = items.length;
             warn(read.lines, seq, lines);
             for (const line of items.slice(before)) claims.add(line);
           }
         }
+        worked ||= taken.some((step) => step.ok && step.kind !== "read" && step.kind !== "search");
         stoppedAgents.clear();
         since = null;
         break;
