@@ -14,7 +14,6 @@ const places: [Place, string][] = [
   [{ page: "settings" }, "/settings"],
   [{ page: "settings", section: "backups" }, "/settings/backups"],
   [{ page: "settings", section: "usage" }, "/settings/usage"],
-  [{ page: "settings", section: "code-review" }, "/settings/code-review"],
   [{ page: "agent-list" }, "/agents"],
   [{ page: "agents", agentId: "ag_1", sessionId: null }, "/agents/ag_1"],
   [{ page: "agents", agentId: "ag_1", sessionId: "ses_2" }, "/agents/ag_1?conversation=ses_2"],
@@ -43,6 +42,10 @@ describe("each place has an address, and the address names the place again", () 
       expect(placeAt(path!, query ? `?${query}` : "")).toEqual(place.page === "home" ? null : place);
     });
   }
+
+  it("opens Settings for bookmarks of the retired Code review page", () => {
+    expect(placeAt("/settings/code-review")).toEqual({ page: "settings" });
+  });
 
   it("keeps working with a slash at the end, and with ids that need escaping", () => {
     expect(placeAt("/workspaces/grp_1/")).toEqual({ page: "groups", groupId: "grp_1", tab: "overview" });

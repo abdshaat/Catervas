@@ -1,3 +1,8 @@
+---
+title: "Set up your first project and agent"
+description: How to name your first project, choose Claude Code, Codex or Gemini, choose where the agent runs and connect an AI model.
+---
+
 # Your first agent
 
 ## The first question, and your checklist
@@ -99,15 +104,18 @@ Warning: Open a saved agent file only if you trust it. A saved agent can include
 
 An agent can make other agents for you, each for one job, such as a sales researcher or a tester. The new agent is not a subagent. It appears in the sidebar and has its own chat, folder and sign-ins.
 
-1. Open the agent that must make the others.
-2. Press **Customize**, then **Safety**.
-3. Select the box under **Can make agents**.
-4. Restart the agent.
-5. Tell the agent which job the new agent must do.
+Each agent that you make can do this. In its chat, tell it which job the new agent must do.
 
 The agent can choose the program (Claude Code, Codex or Gemini), the role, a ready-made set, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
 
 Catervas then asks you, and the question shows the full role and each connector with its address or command. Nothing is made before you press **Yes**. An agent with **Allow everything** does not ask, except when the new agent also gets **Allow everything**.
+
+To switch this off for an agent:
+
+1. Open the agent.
+2. Press **Customize**, then **Safety**.
+3. Clear the box under **Can make agents**.
+4. Restart the agent.
 
 These limits always apply:
 

@@ -2,6 +2,7 @@ import path from "node:path";
 import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, itemsText, namedBaseBranch, repositoryBranches, type ContextItem, type WorkflowName } from "@catervas/core";
 import { listAgentFolder, readAgentTextIfSafe, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
 import { fitScores } from "../relevance.js";
+import { placeLines } from "./codemap/places.js";
 import type { ContextCenter } from "./context-center.js";
 
 /*
@@ -82,8 +83,11 @@ export function workflowFileText(workflow: WorkflowName, text: string, project: 
   return [`# ${title}`, "", description.replace(/\s*\n\s*/g, " "), "", baseBranchWords(project), "", text.trim(), ""].join("\n");
 }
 
-/** The most characters of the lessons under the code maps, of those in the note of a run, and of one lesson there. */
-export const LESSON_LIMITS = { characters: 2000, run: 900, each: 120 } as const;
+/**
+ * The most characters of the lessons under the code maps, of those in the note of a run, of the start of one lesson
+ * there, and how many lessons that fit the request come with their whole text, from which score (relevance.ts).
+ */
+export const LESSON_LIMITS = { characters: 3000, run: 900, each: 120, whole: 5, wholeFrom: 3 } as const;
 
 /** A lesson that sits in a code map note: its area, and the item. */
 export interface NoteLesson {
@@ -92,18 +96,22 @@ export interface NoteLesson {
   item: Pick<ContextItem, "text" | "date">;
 }
 
+/** A lesson on one line, with no mark that could close the note. */
+const lessonLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/</g, "‹").replace(/>/g, "›").replace(/\s+/g, " ").trim();
+
 /** A lesson's start on one line, cut at a word. */
 function lessonStart(text: string): string {
-  const line = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/</g, "‹").replace(/>/g, "›").replace(/\s+/g, " ").trim();
+  const line = lessonLine(text);
   if (line.length <= LESSON_LIMITS.each) return line;
   const cut = line.slice(0, LESSON_LIMITS.each - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), LESSON_LIMITS.each - 30)).trimEnd()}…`;
 }
 
 /**
- * The lessons that sit in the code map notes, one line for each, those that fit the request first and then the
- * newest. A lesson in a note helps only an agent that opens the note, and nothing else says that it is there: on 21
- * December 2026 four conversations repeated a fault whose lesson was in a note that none of them opened.
+ * The lessons that sit in the code map notes: those that fit the request first, with their whole text, then the start
+ * of the newest. A lesson in a note helps only an agent that opens the note, and nothing else says that it is there: on
+ * 21 December 2026 four conversations repeated a fault whose lesson was in a note that none of them opened, and in 108
+ * test runs of 30 December 2026 no agent opened a note, although the first message asked for it.
  */
 export function lessonLines(lessons: readonly NoteLesson[], request = "", limit: number = LESSON_LIMITS.characters): string[] {
   if (lessons.length === 0) return [];
@@ -114,11 +122,21 @@ export function lessonLines(lessons: readonly NoteLesson[], request = "", limit:
   // One repository needs no name, and the name without its owner is enough when no other has the same.
   const named = (repository: string) =>
     repositories.length === 1 ? "" : `${repositories.some((other) => other !== repository && short(other) === short(repository)) ? repository : short(repository)}/`;
-  const lines = ["Lessons in the notes, each by its start (open the note of its area for the whole text):"];
+  const lines = ["Lessons of earlier work, those that fit this request first. One that ends with … is a start only: the note of its area has the whole text."];
   let used = lines[0]!.length;
+  let whole = 0;
   let left = 0;
-  for (const { lesson } of ordered) {
-    const line = `- ${named(lesson.repository)}${lesson.area}: ${lessonStart(lesson.item.text)}`;
+  for (const { lesson, score } of ordered) {
+    const start = `- ${named(lesson.repository)}${lesson.area}: `;
+    let line = `${start}${lessonStart(lesson.item.text)}`;
+    if (score >= LESSON_LIMITS.wholeFrom && whole < LESSON_LIMITS.whole) {
+      const full = `${start}${lessonLine(lesson.item.text)}`;
+      // The others keep a third of the room, so that one long lesson does not hide them.
+      if (used + full.length + 1 <= limit * 0.7) {
+        line = full;
+        whole += 1;
+      }
+    }
     if (used + line.length + 1 > limit) left += 1;
     else {
       lines.push(line);
@@ -129,12 +147,37 @@ export function lessonLines(lessons: readonly NoteLesson[], request = "", limit:
   return lines;
 }
 
-/** The code map as the note gives it: the index of each repository under its name, then the lessons of its notes, or "" when no index has text. */
-export function codemapText(indexes: { repository: string | null; text: string }[], lessons: readonly NoteLesson[] = [], request = ""): string {
+/** One repository's code map, as the note tells it: its index, and the lines of the files that fit the request. */
+export interface NoteMap {
+  repository: string | null;
+  text: string;
+  places?: readonly string[];
+}
+
+/** The commit and the areas of an index, in two short lines: agents do not open the notes, so their paths do not each need a line. */
+function mapHead(map: NoteMap): string {
+  const first = map.text.trim().split("\n")[0]!;
+  const built = first.startsWith("Built from") ? `${first.replace(/ Read an area's note before you change its code\.$/, "")}\n` : "";
+  const areas = [...map.text.matchAll(/^- ([^\s:]+): .*note ~\//gm)].map((match) => match[1]!);
+  if (areas.length === 0) return map.text.trim();
+  const folder = codemapNotePath(map.repository ?? "", "x").slice(0, -"x.md".length);
+  return `${built}Notes on its areas, each AREA.md in ~/${folder}: ${areas.join(", ")}.`;
+}
+
+/** The code map as the note gives it: each repository with the files that fit the request, then the lessons of its notes, or "" when no index has text. */
+export function codemapText(indexes: readonly NoteMap[], lessons: readonly NoteLesson[] = [], request = ""): string {
   const maps = indexes
     .filter((index) => index.text.trim() !== "")
     .sort((a, b) => (a.repository ?? "").localeCompare(b.repository ?? ""))
-    .map((index) => `## ${index.repository ?? "Code map"}\n\n${index.text.trim()}`);
+    .map((index) =>
+      [
+        `## ${index.repository ?? "Code map"}`,
+        mapHead(index),
+        ...(index.places && index.places.length > 0
+          ? [["Files whose names fit this request, each with a test and files that use it. Start here, then search the code: the list is not complete.", ...index.places].join("\n")]
+          : []),
+      ].join("\n\n"),
+    );
   if (maps.length === 0) return "";
   return [...maps, lessonLines(lessons, request).join("\n")].filter(Boolean).join("\n\n");
 }
@@ -153,7 +196,9 @@ export function noteLessons(context: ContextCenter, groupId: string): NoteLesson
 
 /** The code map of a workspace as the note gives it, with the lessons of its notes. */
 export function codemapForNote(context: ContextCenter, groupId: string, request = ""): string {
-  return codemapText(filesOf(context, groupId, "codemap-index"), noteLessons(context, groupId), request);
+  const places = placeLines(context.codeGraphs(groupId), request);
+  const indexes = filesOf(context, groupId, "codemap-index").map((index) => ({ repository: index.repository, text: index.text, places: places.get(index.repository ?? "") ?? [] }));
+  return codemapText(indexes, noteLessons(context, groupId), request);
 }
 
 /**
@@ -189,9 +234,17 @@ export function contextFolderFiles(context: ContextCenter, groupId: string): Con
   return { write, remove, owned: CONTEXT_FOLDER.root };
 }
 
-/** The workflows that have text, for the note: each with its title, when to use it, and its file. */
+/**
+ * The workflows that a person wrote or changed, for the note: each with its title, when to use it, and its file. One
+ * that is still Catervas's own text is only a file in the folder: in 108 test runs of 30 December 2026 no agent opened
+ * one, and the note already says what such a text asks for.
+ */
 export function workflowsForNote(context: ContextCenter, groupId: string): { title: string; description: string; file: string }[] {
-  return WORKFLOW_NAMES.filter((workflow) => (context.byName(groupId, "workflow", workflow)?.text ?? "").trim() !== "").map((workflow) => ({
+  const own = (workflow: WorkflowName) => {
+    const text = (context.byName(groupId, "workflow", workflow)?.text ?? "").trim();
+    return text !== "" && text !== DEFAULT_WORKFLOWS[workflow].text.trim();
+  };
+  return WORKFLOW_NAMES.filter(own).map((workflow) => ({
     title: DEFAULT_WORKFLOWS[workflow].title,
     description: DEFAULT_WORKFLOWS[workflow].description.replace(/\s*\n\s*/g, " "),
     file: workflowFilePath(workflow),

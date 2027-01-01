@@ -14,6 +14,7 @@ export const fakeAdapter: HarnessAdapter = {
   protocol: "acp",
   hidden: true,
   skillsDir: (paths) => path.join(paths.home, ".fake", "skills"),
+  readsNewSkills: true,
   extraFilesDir: (paths) => path.join(paths.home, ".fake", "rules"),
   files: (paths) => [
     {

@@ -56,6 +56,21 @@ export interface RunnerLaunch {
   programSettings?: Record<string, unknown>;
   /** Connections that the program makes with the person's own account with its maker, in the program's own form. */
   programServers?: Record<string, unknown>;
+  /** The mark of the four values above, as LiveConfig has it. Missing in a file that an older Catervas wrote. */
+  configHash?: string;
+}
+
+/**
+ * What a conversation is given when it opens or is picked up again, apart from its own settings. Catervas gives it to
+ * a runner at its start, and again when it changes while the agent runs (connection.configure), so that a change of
+ * connectors needs no new start of the agent's program. `hash` is a mark that differs when any other value differs.
+ */
+export interface LiveConfig {
+  hash: string;
+  mcpServers: McpServerSpec[];
+  systemPrompt?: string;
+  programSettings?: Record<string, unknown>;
+  programServers?: Record<string, unknown>;
 }
 
 export type RunnerRequest =
@@ -88,6 +103,13 @@ export type RunnerRequest =
    * `gently`, a conversation whose connectors hold something, such as an open browser, stays open too ("holding").
    */
   | { method: "session.rest"; params: { sessionId: string; gently?: boolean } }
+  /**
+   * Replace what conversations are given when they open, while the agent's program runs. A conversation that opens or
+   * is picked up from now on gets the new values. The answer's `stale` names the conversations that are open with
+   * other values, by the program's ids: each one takes the new values when it was closed (session.rest) and is picked
+   * up again. A runner from before this request answers it with nothing.
+   */
+  | { method: "connection.configure"; params: LiveConfig }
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }
@@ -111,6 +133,8 @@ export interface RunnerStatus {
   canSteer?: boolean;
   /** Whether a conversation can be closed and picked up again later (session.rest). Missing from older runners. */
   canRest?: boolean;
+  /** The open conversations that hold an older configuration than the runner (connection.configure). Missing from older runners. */
+  stale?: string[];
 }
 
 /** What became of a request to close a conversation for now (session.rest). */

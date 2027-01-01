@@ -14,6 +14,8 @@ export interface StartOptions {
   programSettings?: Record<string, unknown>;
   /** See RunnerLaunch.programServers. */
   programServers?: Record<string, unknown>;
+  /** See RunnerLaunch.configHash. */
+  configHash?: string;
   /** For a container: the commands that install the harness into the agent's image. */
   install?: string[];
 }

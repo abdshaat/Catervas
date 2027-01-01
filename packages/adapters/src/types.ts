@@ -1,4 +1,4 @@
-import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, LiveConfig, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary } from "./context.js";
 
 /**
@@ -149,6 +149,11 @@ export interface HarnessAdapter {
   profileEnv?(paths: AgentPaths, detected: DetectedHarness): Record<string, string>;
   /** The folder inside the agent's profile where this harness looks for skills, if it has one. */
   skillsDir?(paths: AgentPaths): string;
+  /**
+   * Whether it reads that folder again while it runs, so that a skill put there reaches also a thread that is open. Where
+   * it is not set, a changed skill waits for the agent's next start.
+   */
+  readsNewSkills?: true;
   /** Other folders there where it looks for skills, and where Catervas never puts any; the agent may make its own there. */
   moreSkillsDirs?(paths: AgentPaths): string[];
   /** The harness's own instructions and settings files for an agent, for editing in the dashboard. */
@@ -166,6 +171,13 @@ export interface HarnessAdapter {
    * whose harness has none of these, or that has a key or sign-in of its own, does not use the Model center.
    */
   modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
+  /**
+   * Set where the program reads the variables of `modelKinds` from the settings of each conversation that opens or is
+   * picked up, as Claude Code does (`settings.env`, measured on 31 December 2026). Catervas then starts the program
+   * with none of them and gives them with each opening, so that an agent can change between its own sign-in and a key
+   * while its program runs on.
+   */
+  keysAtOpening?: true;
   /**
    * Whether this harness is Claude Code, which can sign in to a person's Claude account and use the connectors of
    * that account (`claude auth`). Its agents then have the tab Claude Connectors.
@@ -275,6 +287,13 @@ export interface HarnessConnection {
    * up again as after a restart. "busy" means something still goes on in it, and nothing was closed.
    */
   rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
+  /**
+   * Replace what conversations are given when they open, while the program runs. The answer names the conversations
+   * that are open with other values. Each of them takes the new ones when it was closed and is picked up again.
+   */
+  configure(config: LiveConfig): string[];
+  /** The open conversations that hold an older configuration than the one given last. */
+  staleSessions(): string[];
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
   /** The ways the harness offers to sign in to the account behind it. */

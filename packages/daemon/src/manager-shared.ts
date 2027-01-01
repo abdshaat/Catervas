@@ -1,5 +1,5 @@
 import { OUTSIDE, withMarksShown, type ChatQuestion, type WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
+import type { WaitingItem, AgentSpec, GroupSpec, ModelSourceKind, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
@@ -122,7 +122,7 @@ export interface AgentView {
   autostart: boolean;
   /** Whether it only runs jobs, with no chat of its own but the conversation of a run that is going. */
   jobsOnly: boolean;
-  /** Set where the person let it make and set up other agents of its workspace. */
+  /** Set where the person lets it make and set up other agents of its workspace. */
   makesAgents?: true;
   /** Set for an agent that another agent made: which one, when and what for. */
   made?: { by: string; at: number; purpose: string };
@@ -321,6 +321,17 @@ export interface Live {
   remoteCommands: RemoteCommands;
   /** The number of the latest tool call each conversation began in this run, by conversation. */
   lastToolCall: Map<string, number>;
+  /**
+   * The open conversations that still hold an older configuration than the runner, by the program's ids, as the runner
+   * last said. Each one rests when nothing goes on in it, and its next message picks it up with the new configuration.
+   */
+  stale: Set<string>;
+  /**
+   * The model key that a conversation in `stale` was opened with, by the program's id of the conversation, after the
+   * agent moved to a key of another kind with no new start. Null for one that was opened with no key. A conversation
+   * that is only stale for another change is not in here.
+   */
+  keyOf: Map<string, { centerId: string; sourceId: string; kind: ModelSourceKind; label: string } | null>;
 }
 
 /** Everything an agent can use: its own skills and GitHub account, and what it has from its workspace. */

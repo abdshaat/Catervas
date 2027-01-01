@@ -1,3 +1,7 @@
+---
+description: The settings for the whole of Catervas, such as appearance, notices, questions, accounts, usage, loops, backups and the setup check.
+---
+
 # Settings for all of Catervas
 
 **Settings** is at the foot of the sidebar. It opens the workspace's Settings, and the sidebar then lists their parts. Under the heading **Catervas** are the parts for the whole of Catervas, not for one workspace or one agent. Each agent has its own settings in a different place: the **⋯** menu beside its name.
@@ -101,87 +105,11 @@ Catervas measures Claude Code only. It does not count Codex or Gemini tokens. Th
 
 ## Code review
 
-A rule assigns an agent to pull requests into one branch. For example, a rule for `development` covers a pull request from `feature` into `development`. It leaves a pull request from `development` into `main` alone.
+Catervas retired its built-in reviewer. The **Code review** section no longer appears in Settings. Catervas keeps your old rules, but it no longer runs them or posts new checks. GitHub reviews, past comments and other checks stay in place.
 
-Each repository has its own rules. For example, select `development` for `catervas/website` and `dev/docs` for `catervas/docs`. Each rule can use a different agent. The form keeps the branch and instructions separate for each repository.
+If a branch requires a local `Catervas review` check, ask the repository owner to review the branch rules. GitHub can block a merge if a required check never arrives.
 
-Warning: Check what you share and the model costs before you add a rule. Both locations send the repository name, target branch, code, pull request text and selected issue text to your model provider. Drafts, contributions from forks and edits to the title or description can also incur charges.
-
-1. In **Settings**, select **Code review**.
-2. Choose the workspace and a connected repository.
-3. Enter the exact target branch, such as `development`.
-4. Select a workspace agent.
-5. Check the model provider and model name.
-6. If the project has special review rules, enter them in **Review instructions**.
-7. Choose **This computer** or **GitHub Actions**.
-
-The agent uses a separate review profile. It reads code as text and cannot run commands from the pull request. Reviews do not use the agent’s chat history, connected services or personal subscriptions.
-
-### Give the reviewer the purpose of the change
-
-Explain the expected result in the title or description of the pull request. For example, “An order of exactly 40 units qualifies for the discount.” A test for that case also helps. Put rules that apply to every pull request for this branch in **Review instructions**.
-
-To include requirements from an issue, write `Fixes #42` in the description or use the GitHub issue link. Catervas reads up to three issues in the same repository. It does not follow links inside an issue. If GitHub denies access, the summary tells you that some issues were unavailable. No additional setup is necessary for a review without issues.
-
-Catervas uses the first 6,000 characters of the description and up to 2,000 characters from each issue description. A change to the title or the part of the description that Catervas reads starts a new review. An edit to an issue alone does not start a review.
-
-You can also ask an agent in a conversation. Name each repository and target branch, the reviewer, the provider and the model. For example, “Assign Willow to review pull requests into `development` in `catervas/website` and `dev/docs` in `catervas/docs`. Use OpenAI and `gpt-5-mini` on this computer.” Unless you gave the agent full access, Catervas asks for approval for each rule.
-
-### This computer
-
-Catervas selects this option first. It uses the first available API key for the selected provider in the agent’s Model center. No GitHub Actions runner is necessary.
-
-1. Add an API key to the agent’s Model center.
-2. Check that the GitHub App has **Read and write** for **Checks** and **Pull requests** and **Read** for **Contents**.
-3. Select **Add rule**.
-
-Only the app owner can request new permissions. A repository owner can then approve the new permissions for the installation.
-
-Each GitHub account or organization has a separate installation. Approval for one account does not change the others. An agent can check each installation before it adds a rule.
-
-Catervas checks open pull requests each minute. If the computer stops, reviews wait until Catervas restarts. Catervas checks the latest revision of each open pull request. It can miss a pull request that closes while the computer is offline.
-
-### GitHub Actions
-
-GitHub runs reviews even while your computer is offline. GitHub can charge for runner time. The workflow needs its own provider key.
-
-Warning: Keep private information out of the review instructions. Anyone who can read the workflow can read the agent name, model and instructions.
-
-1. Select **Open setup pull request**.
-2. In the repository on GitHub, open **Settings**, then **Secrets and variables**, then **Actions**.
-3. Add the provider key as a repository secret under the name that Catervas shows.
-4. Inspect the workflow in the setup pull request.
-5. Merge the setup pull request into the default branch.
-
-The workflow starts on the next pull request event for the target branch. It reads changes through GitHub and never checks out the proposed code. The workflow runs independently of the workspace. A change to the local agent does not change the workflow.
-
-Each workflow contains the review code from the day you added the rule. To use new review code, remove the GitHub Actions rule and merge the removal pull request. Then add the rule again.
-
-### Results and removal
-
-The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
-
-The reviewer skips minor suggestions and style preferences. If the reviewer reports no issues but gives an example with a different result than expected, Catervas asks the model to explain the difference. This extra request can increase model costs.
-
-The reviewer then checks each claim against the changed line and looks for evidence that disproves it. This step can reject a report, but it cannot add a new one. Catervas checks that the evidence matches the code. Each review shows at most three distinct issues, with the most serious first. The check shows any additional confirmed issues.
-
-After a new commit, Catervas checks the 100 most recent line comments. If the same reviewer already wrote the same comment on that line, Catervas keeps the original comment. The check still reports the issue.
-
-A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The summary tells you which extra sources the reviewer used. It does not run tests.
-
-The reviewer reads the changes and can also use the following sources.
-
-- The first 4,000 characters of `AGENTS.md` at the root of the target branch.
-- Code near the edits in up to 12 files, with a total limit of 32,000 characters. Catervas gives source files priority over tests and documentation.
-- Excerpts from up to four tests and three unchanged files that the JavaScript or TypeScript code imports. In long files, Catervas looks for names from the change.
-- Original code near suspected defects in up to four files, from the last common commit of the two branches.
-
-If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.
-
-- For an incomplete local review, correct the problem and select **Retry**.
-- For a failed workflow, correct the problem and rerun the job on GitHub.
-- To stop local reviews, select **Remove** and confirm.
-- To stop GitHub Actions reviews, select **Remove** and merge the removal pull request. If the setup pull request is still open, close it instead.
+Warning: Check your repository for existing **Catervas code review** workflows. GitHub Actions runs these workflows independently. They can still send code to the model provider and incur charges. The file names start with `catervas-review_` in `.github/workflows/`.
 
 ## Loops
 

@@ -1,3 +1,8 @@
+---
+title: "Connectors and skills for your agents"
+description: How to ask an agent to connect a service such as Notion or Vercel with its own account, and how to give an agent skills from the library.
+---
+
 # Connectors and skills
 
 A **connector** gives an agent an outside service to use, such as Notion, Vercel or a database. The agent program, for example Claude Code or Codex, makes the connection and keeps its sign-in. Catervas has no connectors of its own.
@@ -82,7 +87,7 @@ If your browser is on another computer than Catervas, press **Get a code from Cl
 
 ### Choose what the agent can use
 
-Every connector of your Claude account is off at first. Switch on the ones that this agent needs. After you switch a connector on or off, the agent starts again and its task carries on.
+Every connector of your Claude account is off at first. Switch on the ones that this agent needs. After you switch a connector on or off, the agent does not start again. Each conversation takes the change with its next message. A reply that the agent writes at that moment ends first with the connectors that it began with. A conversation with a command in the background takes the change when that command has ended. A conversation in which Claude Code set itself a repeated task, for example a check each hour, keeps the connectors that it began with while that task lasts. To give such a conversation the change, restart the agent. If the agent thinks with another key at that moment, it moves to your Claude plan with the same change. There is one exception. While your Claude plan rests at its limit, a switch that leaves a connector on starts the agent again when its work has ended.
 
 - **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
 - **Claude Code asks you before it uses a connector**, unless the agent's mode or approvals let it act alone.
@@ -205,7 +210,7 @@ Choose an agent from the current workspace. You see every skill in the set as a 
 
 The agent then gets its own copy of each skill that you ticked. What it has already, as its own or from its workspace, stays as it was.
 
-A few lines go at the end of the agent's instructions. They say what the agent is for, and which skill to open for which kind of work. They name only skills that the agent has. The window shows the lines before you press **Add**. If the agent runs at that moment, press **Restart now** after it, because the agent sees new skills only after a restart. You can change these lines in the agent's settings. If you add the same ready-made set again, Catervas does not write the lines twice.
+A few lines go at the end of the agent's instructions. They say what the agent is for, and which skill to open for which kind of work. They name only skills that the agent has. The window shows the lines before you press **Add**. An agent that runs uses the new skills from its next message. The new lines apply in each new thread. You can change these lines in the agent's settings. If you add the same ready-made set again, Catervas does not write the lines twice.
 
 The **Accounting** ready-made set is made for firms that sell their people's time, such as agencies and consultancies. Its agent does these tasks:
 
@@ -275,7 +280,13 @@ To delete an agent's own skill, open its card and press **Delete**. A shared cop
 
 ### When a change to a skill takes effect
 
-A skill change reaches the agent the next time it starts. While the agent runs, a line above each page of the agent says that the change waits, and offers **Restart now**.
+A new skill reaches the agent at once, also while it runs. You do not have to restart the agent. The agent uses the skill from its next message, in open threads too. If you added another skill a moment before, it can take about 10 seconds more.
+
+When you take a skill away while the agent works, the skill leaves when that work ends. The work possibly still needs its files.
+
+With Gemini, the `/` menu of an open thread does not show a new skill. The agent knows the skill all the same, and a new thread shows it in the menu.
+
+If Catervas cannot bring a skill to a running agent, a line above each page of the agent says that the change waits, and offers **Restart now**.
 
 ### The four skills every agent starts with
 

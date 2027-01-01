@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { askReviewer, runReview, type ReviewProfile } from "../src/review-engine.js";
+import { askReviewer, runReview, type ReviewProfile } from "../retired/code-review/review-engine.js";
 import { hostedReviewProgram } from "./hosted-review.js";
 
 const profile: ReviewProfile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
@@ -116,7 +116,7 @@ it("never reports success for malformed output or a missing patch", async () => 
 });
 
 it.each([false, true])("runs the hosted reviewer without a checkout and keeps untrusted text out of the shell (defect: %s)", async defect => {
-  const { reviewWorkflow } = await import("../src/review-workflow.js");
+  const { reviewWorkflow } = await import("../retired/code-review/review-workflow.js");
   const { runInNewContext } = await import("node:vm");
   const f = fixture();
   const instructions = "CATERVAS_REVIEW\n" + "$" + "{{ github.token }}\nexample";
@@ -166,7 +166,7 @@ it("recovers an accepted review beyond the first page without trusting another a
 });
 
 it("keeps hosted reviews on the selected repository and its exact development branch", async () => {
-  const { reviewWorkflow } = await import("../src/review-workflow.js");
+  const { reviewWorkflow } = await import("../retired/code-review/review-workflow.js");
   const { runInNewContext } = await import("node:vm");
   for (const [repository, branch] of [["catervas/site", "development"], ["catervas/docs", "dev/docs"]] as const) {
     const workflow = reviewWorkflow({ ...profile, repository, branch });

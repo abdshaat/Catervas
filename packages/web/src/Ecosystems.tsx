@@ -109,15 +109,14 @@ export function AddEcosystem({
   );
 }
 
-/** What the person reads once the set is added. A program lists its skills when it starts, so a running agent needs a restart. */
+/** What the person reads once the set is added. Where something waits for a restart, the notice above the page says so. */
 export function SetAdded({ agent, title, instructions, onClose }: { agent: AgentView; title: string; instructions: EcosystemAdded["instructions"]; onClose: () => void }) {
-  const [restarted, setRestarted] = useState(false);
-  const running = agent.state === "running" && !restarted;
+  const now = agent.state === "running" && agent.restartWaiting?.itself !== false;
   return (
     <div className="space-y-2 text-[12px]">
       <p role="status">
-        {agent.name} now has the {title} ready-made set.{running && ` ${agent.name} is running and sees it only after a restart.`}
-        {restarted && ` ${agent.name} starts again now.`}
+        {agent.name} now has the {title} ready-made set.{now && ` ${agent.name} uses the skills from its next message.`}
+        {now && instructions === "written" && " The new lines in its instructions apply in each new thread."}
       </p>
       {instructions === "no-room" && (
         <p>
@@ -126,23 +125,9 @@ export function SetAdded({ agent, title, instructions, onClose }: { agent: Agent
         </p>
       )}
       {instructions === "no-file" && <p>This agent's program has no instructions file, so no lines were added.</p>}
-      <div className="flex gap-2">
-        {running && (
-          <Button
-            dense
-            variant="primary"
-            onClick={() => {
-              setRestarted(true);
-              void store.lifecycle(agent.id, "restart");
-            }}
-          >
-            Restart now
-          </Button>
-        )}
-        <Button dense onClick={onClose}>
-          Close
-        </Button>
-      </div>
+      <Button dense onClick={onClose}>
+        Close
+      </Button>
     </div>
   );
 }

@@ -1,3 +1,8 @@
+---
+title: "Loops: repeat a task until it is done"
+description: How to make an agent repeat one piece of work in rounds, when a loop stops to ask you, and which limits hold it.
+---
+
 # Loops
 
 A loop is one piece of work that an agent does again and again. After each time, the agent checks whether to go on. A good example is "fix one failing test, as long as a test still fails". Each time through is called a round.

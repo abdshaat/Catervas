@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
-import { CONNECT_WORDS as WORDS, closePanel, connectableKinds, isPanelClosed, needsModel, pastedKeyKind } from "./connectModelLogic";
+import { CONNECT_WORDS as WORDS, afterFirstKey, closePanel, connectableKinds, isPanelClosed, needsModel, pastedKeyKind } from "./connectModelLogic";
 import { withFirstMessage } from "./firstMessage";
 import { PlanSignIn } from "./PlanSignIn";
 import { PlanWarning } from "./PlanWarning";
@@ -106,13 +106,15 @@ export function ConnectModel({
     setProblem(null);
     setBusy("key");
     onBusy(true);
-    // The key joins the agent's Model center, and takes effect at its next start, so it starts again here.
+    // The key joins the agent's Model center. A running agent that takes it at once is left alone. Any other agent
+    // reads the key at its next start, so it starts here.
     await withFirstMessage(agent.id, async () => {
       const refused = await store.addModelKey(agent.id, key.trim());
       if (refused) setProblem(refused);
       else {
         setKey("");
-        await store.lifecycle(agent.id, running ? "restart" : "start");
+        const next = afterFirstKey(running, store.snapshot().modelCenters[agent.id]);
+        if (next) await store.lifecycle(agent.id, next);
       }
     });
     setBusy(null);

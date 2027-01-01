@@ -42,6 +42,9 @@ const MANIFESTS: HarnessManifestInput[] = [
       CLAUDE_CODE_EXECUTABLE: "{{bin}}",
     },
     skillsDir: "{{profile}}/.claude/skills",
+    // "Claude Code picks up the change within the current session" (code.claude.com/docs/en/skills). It watches only a
+    // folder that is there when a thread opens, and Catervas makes it at each start. Measured with 2.1.354, 2026-12-30.
+    readsNewSkills: true,
     // Claude Code reads every Markdown file here at the start of a conversation, as it reads CLAUDE.md
     // (code.claude.com/docs/en/memory, "Organize rules with .claude/rules/", checked 2026-11-22).
     extraFilesDir: "{{profile}}/.claude/rules",
@@ -139,6 +142,10 @@ const MANIFESTS: HarnessManifestInput[] = [
       anthropic: { env: "ANTHROPIC_API_KEY", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "x-api-key", keyStart: "sk-ant-api03-" } },
       claude: { env: "CLAUDE_CODE_OAUTH_TOKEN", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "bearer", keyStart: "sk-ant-oat01-" } },
     },
+    // Claude Code reads both variables from `settings.env` of each conversation that opens (bridge 0.116.0, measured on
+    // 31 December 2026 with a program that was started with neither). A conversation without them uses the agent's
+    // own sign-in to Claude.
+    keysAtOpening: true,
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.
     // Its modes, as claude-agent-acp 0.116.0 reports them: Manual ("default"),
     // Accept edits, Plan, Auto (Claude decides what to ask) and Bypass permissions,
@@ -181,6 +188,9 @@ const MANIFESTS: HarnessManifestInput[] = [
     },
     directories: ["{{profile}}/.codex"],
     skillsDir: "{{profile}}/.agents/skills",
+    // Measured with 0.177.4 on 2026-12-30: an open thread has a new skill at once, or after some 10 seconds when
+    // another one came just before it.
+    readsNewSkills: true,
     // Codex's own skill for making skills writes them here.
     moreSkillsDirs: ["{{profile}}/.codex/skills"],
     files: [
@@ -227,6 +237,9 @@ const MANIFESTS: HarnessManifestInput[] = [
     launch: { kind: "binary", args: ["acp"] },
     env: { HOME: "{{profile}}" },
     skillsDir: "{{profile}}/.gemini/antigravity-cli/skills",
+    // Measured with 1.6.5 on 2026-12-30: the model is told of a new skill with the next message. The list of commands of
+    // an open thread stays as it was.
+    readsNewSkills: true,
     files: [
       { path: "{{profile}}/.gemini/GEMINI.md", label: "Instructions", description: "Instructions for every Gemini thread." },
       {

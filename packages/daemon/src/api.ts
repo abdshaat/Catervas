@@ -1,4 +1,4 @@
-import { ReviewInput } from "./code-review.js";
+import { CODE_REVIEW_RETIRED } from "./code-review.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -675,14 +675,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       ),
   );
 
-  routes.get<{ Params: Params }>("/api/groups/:id/code-review", async request =>
-    manager.codeReview.settings(request.params.id));
-  routes.post<{ Params: Params }>("/api/groups/:id/code-review", async request =>
-    manager.codeReview.add(request.params.id, ReviewInput.parse(request.body)));
-  routes.put<{ Params: Params }>("/api/groups/:id/code-review", async request => {
-    const input = z.object({ id: z.string(), action: z.enum(["remove", "retry"]) }).parse(request.body);
-    return manager.codeReview.change(request.params.id, input.id, input.action);
-  });
+  // Retain the access checks for clients that were open before the update.
+  const retiredReview = () => { throw new CatervasError(410, CODE_REVIEW_RETIRED); };
+  routes.get("/api/groups/:id/code-review", retiredReview);
+  routes.post("/api/groups/:id/code-review", retiredReview);
+  routes.put("/api/groups/:id/code-review", retiredReview);
 
   // The repositories a workspace's agents work on, each checked with GitHub when asked for.
   routes.get<{ Params: Params }>("/api/groups/:id/repositories", async (request) =>
@@ -1302,6 +1299,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.post<{ Params: Params }>("/api/agents/:id/restart", async (request) =>
     manager.restart(request.params.id),
+  );
+  // The person closes the notice that changes wait for a restart. The changes stay.
+  routes.post<{ Params: Params }>("/api/agents/:id/restart-waiting/close", async (request) =>
+    manager.closeRestartNotice(request.params.id),
   );
 
   // The harness's own instructions and settings for this agent, as text.

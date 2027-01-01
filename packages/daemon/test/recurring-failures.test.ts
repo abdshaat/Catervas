@@ -75,32 +75,38 @@ describe("a required guide that the thread has read (184 refusals)", () => {
     expect(await write()).toContain(made("A receipt"));
   });
 
-  it("shows only the changed lines when it changed while Catervas was off for the thread", async () => {
+  it("reaches the thread as it is now when it changed while Catervas was off for the thread", async () => {
     const [reader, writer] = [await thread(agent), await thread(agent)];
     for (const id of [reader, writer]) await tool(id, "read_artifact", { artifact: "Paint rules" });
     await tool(writer, "edit_artifact", { artifact: "Paint rules", find: "- Use blue.", replace: "- Use red." });
     await client.call("POST", `/api/agents/${agent.id}/restart`);
-    const refused = await tool(reader, "create_page", { name: "A second receipt" });
-    expect(refused).toContain("New or changed lines:\n- Use red.");
+    const told = await client.ask(agent.id, reader, "workspace");
+    expect(told).toContain("Use red.");
+    expect(told).not.toContain("- Use blue.");
     expect(await tool(reader, "create_page", { name: "A second receipt" })).toContain(made("A second receipt"));
   });
 
-  it("is forgotten with /compact, which takes its text out of the conversation, also after a restart", async () => {
+  it("comes again after /compact, which takes its text out of the conversation, also after a restart", async () => {
     const id = await thread(agent);
     await tool(id, "read_artifact", { artifact: "Paint rules" });
     await client.ask(agent.id, id, "/compact");
     await client.call("POST", `/api/agents/${agent.id}/restart`);
-    expect(await tool(id, "create_page", { name: "A third receipt" })).toContain("Read the required guide");
+    expect(await client.ask(agent.id, id, "workspace")).toMatch(/<guide id="page_\w+" name="Paint rules" required="true">/);
+    expect(await tool(id, "create_page", { name: "A third receipt" })).toContain(made("A third receipt"));
   });
 
   it("is asked for together with every other one that is unread, in one refusal", async () => {
-    const writer = await thread(agent);
-    await tool(writer, "read_artifact", { artifact: "Paint rules" });
-    const other = /page_[a-z0-9]+/.exec(await tool(writer, "create_guide", rules("Brush rules", "Wash it.")))![0];
-    const paint = /page_[a-z0-9]+/.exec(await tool(writer, "read_artifact", { artifact: "Paint rules" }))![0];
-    const refused = await tool(await thread(agent), "create_page", { name: "A fourth receipt" });
-    expect(refused).toContain(paint);
-    expect(refused).toContain(other);
+    const [reader, writer] = [await thread(agent), await thread(agent)];
+    await client.ask(agent.id, reader, "workspace");
+    // Two guides that are new since the reader's first message, which held the text of the others.
+    const made: string[] = [];
+    for (const name of ["Brush rules", "Roller rules"]) {
+      await tool(writer, "create_guide", rules(name, "Wash it."));
+      made.push(/page_[a-z0-9]+/.exec(await tool(writer, "read_artifact", { artifact: name }))![0]);
+    }
+    const refused = await tool(reader, "create_page", { name: "A fourth receipt" });
+    expect(refused).toContain("Read the required guides");
+    for (const id of made) expect(refused).toContain(id);
   });
 });
 

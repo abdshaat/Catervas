@@ -1,3 +1,7 @@
+---
+description: How to talk to an agent, send messages while it works, give it files, approve or refuse its steps, and preview what it builds.
+---
+
 # Chat, approvals and previews
 
 ## Talking to an agent
@@ -356,13 +360,13 @@ To make the panel wider or narrower, drag its left edge. You can also press Tab 
 
 ### When a reply does not agree with its steps
 
-An agent can write that work is done when it is not. Catervas knows which steps the agent took. When the reply claims more than its steps show, an amber line stands below the reply. For example:
+An agent can write that work is done when it is not. Catervas knows which steps the agent took. In these cases, an amber line stands below the reply:
 
-- The agent used no tool in the reply, but it says that it made a file, or it answers a command that you asked it to run.
-- The agent only read files, but it says that it changed one.
 - The agent says that something is in **Artifacts**, but the reply made or changed no artifact.
 - The agent says that another agent of the workspace checked the work, but that agent got no work from the thread.
 - A subagent did not finish its work.
+
+No line tells you that a reply ran no command or changed no file. To see what the agent did, look at the steps above the reply.
 
 Catervas reads the words of the reply for this, so it does not find each false claim. A line can also stand below a reply that is correct. The line itself says only what Catervas knows of the steps.
 
@@ -534,7 +538,7 @@ Agents do not need Catervas to stay up. A task in progress continues while Cater
 
 A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. Catervas can first ask you and name the threads whose work stops, if you switch that on under **Settings**, [**Questions**](/guide/settings#questions). When the agent is back, Catervas tells it to continue.
 
-Some changes wait until the agent starts again, for example a new skill or a changed approvals setting. A line above every page of the agent says so, with the button **Restart now**. The line stays until the agent starts again, also after a reload of the page. The phone shows it too, without the button.
+Some changes wait until the agent starts again, for example a changed approvals setting. A new skill does not wait: it reaches an agent that runs at once. A connector of your Claude account and a model key usually do not wait either: each conversation takes them with its next message. The pages [Connectors and skills](/guide/connectors-and-skills) and [Model center](/guide/signing-in) name the exceptions. A line above every page of the agent says so, with the button **Restart now**. The line stays until the agent starts again, also after a reload of the page. It also goes away when you set each choice back to what it was. To keep the change but hide the line, press **×**. The change then waits for the next start, and the line comes back only when something else changes. The phone shows it too, without the button.
 
 Catervas restarts an agent by itself after some changes, such as a new sign-in to Claude. It then waits until the agent finished its work, and until you answered its questions.
 
@@ -572,7 +576,7 @@ The list shows only servers inside the agent's own block. Development tools also
 
 Every agent program has a file of standing instructions, which the agent reads at the start of every conversation. Each agent has its own copy, and you can change it in its Settings under **Instructions**. In this way, two agents on the same program can get different instructions. For example, one agent acts as a reviewer and one as a writer.
 
-A new agent's instructions already ask it to write to you plainly. The agent puts the main point first, shows every step of its reasoning, and explains technical terms. In the instructions, this text is folded below the box, under **Catervas also tells it how to write to you**. The box holds only your own words. To change or remove the text of Catervas too, open it and press **Change this text**.
+A new agent's instructions already ask it to write to you as one engineer to another. The agent puts the main point first, shows the reasoning behind a conclusion, and uses exact technical terms without a definition. If you want simpler words, ask for them in the box, and the agent explains the technical terms. In the instructions, this text is folded below the box, under **Catervas also tells it how to write to you**. The box holds only your own words. To change or remove the text of Catervas too, open it and press **Change this text**.
 
 Each time an agent starts, Catervas also tells it that it works inside Catervas. The note tells the agent these items:
 
@@ -582,7 +586,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. When you ask such an agent for a document, it makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same style. When you ask such an agent for a document, it makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex finds the note at the top of its instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 
@@ -590,9 +594,9 @@ Claude Code gets this note together with its own built-in instructions, so the n
 
 That same note also gives every agent a soul. The soul tells how the agent behaves with you, and the rules that it obeys when it writes to you. It asks the agent to be direct and honest. Each reply must be as long as the request needs, without filler and repetition.
 
-The agent still explains what you need to follow it. It says plainly when it is not sure. It reports what failed or what it did not check, and it agrees with you only when you are correct.
+The agent assumes that you have engineering training and can read code. It writes "API gateway", not an everyday word in its place, and it defines only terms that are rare or specific to your project. In a text for a reader who is not an engineer, such as a customer, it explains the technical terms. It says plainly when it is not sure. It reports what failed or what it did not check, and it agrees with you only when you are correct.
 
-The writing rules follow ASD-STE100 Simplified Technical English. Aircraft makers wrote this standard so that people of any first language can read their manuals. The agent uses simple words, each with one meaning, and one name for each thing. It writes short sentences: no more than 20 words for a step that you must do, and 25 words for other sentences. It writes in the active voice, without contractions or semicolons. No paragraph is longer than six sentences.
+The writing rules follow ASD-STE100 Simplified Technical English. Aircraft makers wrote this standard so that people of any first language can read their manuals. The agent uses exact technical terms, simple words for everything else, and one name for each thing. It writes short sentences: no more than 20 words for a step that you must do, and 25 words for other sentences. It writes in the active voice, without contractions or semicolons. No paragraph is longer than six sentences.
 
 Steps for you are a numbered list of commands, and a risk starts with "Warning:" or "Caution:". Code, commands, file names and quoted error text stay exact. When you ask, website text, advertisements and emails in your own voice can use another style.
 
@@ -610,7 +614,9 @@ New Astra threads use **Persistent** effort when Codex offers it. You can change
 
 **Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
-Under the reply, **Answered by** shows the name of the model if the program supplies one. If not, the line says **The agent program did not say which model answered**. If the reply names a different model, a card above the message box says so, and your next message waits until you choose. The previous reply can still count towards your usage.
+Catervas gives your model to Claude Code when it opens the thread, so the thread starts on that model. The model menu under the message box shows the model of the thread. A reply shows nothing about its model.
+
+Catervas still compares each reply with your choice, where the program reports the model of the reply. If a reply came from a different model, a card above the message box says so, and your next message waits until you choose. The previous reply can still count towards your usage.
 
 The card has a **Use** button for the model that you chose, and one for the reported model when the program offers it. **Let the program choose** gives the choice to the program. You can also select another model from the menu. If a message waits, it goes after your choice. **Take the message back** puts it in the message box again.
 

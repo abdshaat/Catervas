@@ -7,8 +7,8 @@ import type { RouteTable } from "./routes.js";
 
 /**
  * The connection with which an agent makes other agents of its workspace, each for one job, and changes the ones made
- * this way. Only an agent for which the person switched on "Can make agents" is given it, so that its text costs no
- * other agent a token. agent-maker.ts does the work.
+ * this way. An agent for which the person switched off "Can make agents", and one that an agent made, is not given it, so
+ * that its text costs it no token. agent-maker.ts does the work.
  */
 
 export const AGENTS_CONNECTOR = "catervas-agents";

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AgentMaker, MADE_MOST, type AgentMakerHost } from "../src/agent-maker.js";
 import type { AgentSave } from "../src/agents-mcp.js";
 import type { AgentView, GroupView } from "../src/index.js";
+import type { Store } from "../src/store.js";
 import { boot, Client, tempHome } from "./helpers.js";
 
 /**
@@ -274,19 +275,45 @@ describe("the connection with which an agent makes agents", () => {
   });
   const names = async (agent: AgentView) => (await client.connectors(agent.id)).map((each) => each.name);
 
-  it("is given only to an agent that the person allowed, and its copy is not allowed", async () => {
+  it("is given to every new agent until the person switches it off, and a copy keeps that choice", async () => {
     const agent = await client.createAgent({ name: "ada", groupId: group.id });
-    expect(await names(agent)).toEqual(["catervas-workspace", "catervas-jobs"]);
-    expect((await client.call<AgentView>("PATCH", `/api/agents/${agent.id}`, { makesAgents: true })).makesAgents).toBe(true);
-    await client.call("POST", `/api/agents/${agent.id}/stop`);
-    await client.call("POST", `/api/agents/${agent.id}/start`);
+    expect(agent.makesAgents).toBe(true);
     expect(await names(agent)).toEqual(["catervas-workspace", "catervas-jobs", "catervas-agents"]);
-    const copy = await client.call<AgentView>("POST", `/api/agents/${agent.id}/duplicate`);
-    expect(copy.makesAgents).toBeUndefined();
+    const off = await client.call<AgentView>("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
+    expect(off.makesAgents).toBeUndefined();
+    expect(off.restartWaiting).toEqual({ itself: false });
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    expect(await names(agent)).toEqual(["catervas-workspace", "catervas-jobs"]);
+    expect((await client.call<AgentView>("POST", `/api/agents/${agent.id}/duplicate`)).makesAgents).toBeUndefined();
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: true });
+    expect((await client.call<AgentView>("POST", `/api/agents/${agent.id}/duplicate`)).makesAgents).toBe(true);
+  });
+
+  it("is switched on once for the agents from before, but not for one that an agent made", async () => {
+    const person = await client.createAgent({ name: "cleo", groupId: group.id });
+    const made = await client.createAgent({ name: "dora", groupId: group.id });
+    const stored = () => (client.daemon.manager as unknown as { store: Store }).store;
+    const spec = (id: string) => stored().getAgent(id)!.spec;
+    stored().updateSpec({ ...spec(person.id), makesAgents: false });
+    stored().updateSpec({ ...spec(made.id), makesAgents: false, made: { byId: person.id, by: "cleo", at: 1, purpose: "Tests.", role: "You test.", connectors: [], without: [], loopId: null } });
+    stored().setHostSetting("agents-make-agents", "");
+    await client.daemon.close();
+    client = await boot(home);
+    const now = await client.waitForAgent(person.id, (view) => view.state === "running");
+    expect(now.makesAgents).toBe(true);
+    // It goes on without the tools until its next start, and nobody is asked for a restart.
+    expect(now.restartWaiting).toBeUndefined();
+    expect((await client.agent(made.id)).makesAgents).toBeUndefined();
+    // The person's choice after that stays.
+    expect((await client.call<AgentView>("PATCH", `/api/agents/${person.id}`, { makesAgents: false })).restartWaiting).toBeUndefined();
+    await client.daemon.close();
+    client = await boot(home);
+    expect((await client.agent(person.id)).makesAgents).toBeUndefined();
   });
 
   it("answers no agent without the right, although it knows the address", async () => {
     const agent = await client.createAgent({ name: "bob", groupId: group.id });
+    await client.call("PATCH", `/api/agents/${agent.id}`, { makesAgents: false });
     const secret = await client.secretOf(agent.id);
     const call = (key: string) =>
       fetch(`${client.daemon.url}/agent/${agent.id}/agents`, {

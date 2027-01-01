@@ -2,8 +2,8 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
-import { runReview, type ReviewProfile } from "../src/review-engine.js";
-import { reviewWorkflow } from "../src/review-workflow.js";
+import { runReview, type ReviewProfile } from "../retired/code-review/review-engine.js";
+import { reviewWorkflow } from "../retired/code-review/review-workflow.js";
 import { hostedReviewProgram } from "./hosted-review.js";
 
 const profile: ReviewProfile = {
@@ -317,6 +317,9 @@ it.each([
   { scenario: "evidence from another deletion", result: "action_required", change: strictRule, line: 0, replies: [
     deleted, { decisions: [{ ...verdict, evidence: "save(cart);" }] },
   ] },
+  { scenario: "a new return value cited for a removed line", result: "action_required", change: strictRule, line: 0, replies: [
+    deleted, { decisions: [verdict] },
+  ] },
 ])("replays $scenario with the same inputs and GitHub results in both modes", async ({ result, replies, change, line }) => {
   function replay() {
     const f = trial();
@@ -339,6 +342,7 @@ it.each([
   expect(local.prompts[0]).toContain(local.pull.body);
   expect(local.prompts[0]).toContain("Final orders need an item.");
   if (replies.length > 1) expect(local.prompts.at(-1)).toContain("if (alreadyEmpty)");
+  expect(local.prompts.some(p => p.includes("For a negative line, copy the deleted code from sourceLine"))).toBe(replies[0] === deleted);
   expect(hosted.prompts).toEqual(local.prompts);
   expect(hosted.requests).toEqual(local.requests);
   expect(hosted.posts).toEqual(local.posts);
@@ -371,4 +375,402 @@ it("keeps the runner command within GitHub's 21,000 character limit even with lo
     env: { PATH: process.env.PATH, CATERVAS_PROGRAM: 'console.log("$MODEL_KEY")', MODEL_KEY: "private" }, encoding: "utf8",
   });
   expect(output.trim()).toBe("$MODEL_KEY");
+});
+
+function distant(file: string, edit: string, definitions: string) {
+  const f = trial();
+  const gap = "// details from another part of the file\n".replace("//", file.endsWith(".py") ? "#" : "//").repeat(320);
+  const text = definitions + "\n" + gap + edit;
+  const line = text.split("\n").length;
+  f.files[0] = { filename: file, status: "modified", additions: 1, deletions: 1,
+    patch: "@@ -" + line + " +" + line + " @@\n-return 0;\n+" + edit };
+  f.content.set(file + "?ref=" + head, text);
+  return f;
+}
+
+it("follows an instance call through a second method without another read in either mode", async () => {
+  const make = () => distant(source, "return this.load(draft);", [
+    "  private async load(item: Order) {",
+    "    return this.recount(item);",
+    "  }",
+    "  private recount(item: Order) {",
+    "    const rows = this.lines(item);",
+    "    return rows.length + this.pending;",
+    "  }",
+    "  lines(item: Order) { return this.unrelatedStore.get(item); }",
+  ].join("\n"));
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(local.prompts).toHaveLength(1);
+  expect(local.prompts[0]).toContain("return this.recount(item);");
+  expect(local.prompts[0]).toContain("return rows.length + this.pending;");
+  expect(local.prompts[0]).not.toContain("unrelatedStore");
+  expect(local.requests.filter(p => p.endsWith("?ref=" + head))).toHaveLength(1);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+});
+
+it.each([
+  ["src/totals.py", "return compute(items)", "def compute(xs):\n    return sum(xs)\ndef spare():\n    return hiddenExample", "return sum(xs)"],
+  ["src/totals.js", "return compute(items);", "const compute = xs => xs.length + 5;\nconst spare = hiddenExample;", "xs.length + 5"],
+  ["src/totals.cpp", "return compute(items);", "static int compute(int x) { return x + 7; }\nint spare = hiddenExample;", "return x + 7;"],
+])("includes a bounded definition from %s only once", async (file, edit, code, visible) => {
+  const f = distant(file, edit, code);
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]!.split(visible)).toHaveLength(2);
+  expect(f.prompts[0]).not.toContain("hiddenExample");
+});
+
+it("ignores unrelated receivers, comments, strings and ambiguous definitions", async () => {
+  const f = distant(source, 'return other.find("lookup()") || count() || total(); // load()', [
+    "function find() { return unseen1; }",
+    "function lookup() { return unseen2; }",
+    "function load() { return unseen3; }",
+    "class A {",
+    "  count() { return unseen4; }",
+    "}",
+    "class B {",
+    "  count() { return unseen5; }",
+    "}",
+    "function total() { return 11; }",
+  ].join("\n"));
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain("return 11;");
+  expect(f.prompts[0]).not.toMatch(/unseen[1-5]/);
+});
+
+it("bounds the combined size of distant calls and terminates on recursion", async () => {
+  const names = Array.from({ length: 18 }, (_, i) => "helper" + i);
+  const edit = "return " + names.map(n => n + "()").join(" + ") + ";";
+  const code = names.map(n => "function " + n + "() {\n" + "  addEntry(1);\n".repeat(48) + "  return " + n + "();\n}").join("\n");
+  const f = distant(source, edit, code);
+  const plain = distant(source, edit, "// no helpers");
+  await runReview(profile, 8, head, f.api, f.ask);
+  await runReview(profile, 8, head, plain.api, plain.ask);
+  expect(f.prompts[0]!.split("function helper0(")).toHaveLength(2);
+  expect(f.prompts[0]!.match(/function helper\d+\(/g)!.length).toBeLessThanOrEqual(6);
+  expect(f.prompts[0]!.length - plain.prompts[0]!.length).toBeLessThan(6100);
+});
+
+it("follows a local helper inside an imported file without a second download", async () => {
+  const f = trial();
+  f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 1,
+    patch: "@@ -2 +2 @@\n-return count;\n+return minimum(count);" };
+  f.content.set(source + "?ref=" + head, "import { minimum } from './limits.js';\nreturn minimum(count);");
+  f.content.set("src/limits.ts?ref=" + base,
+    "export function minimum(x: number) { return rounded(x); }\n" + "// another policy\n".repeat(400) +
+    "function rounded(x: number) { return Math.ceil(x / 12); }");
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain("Math.ceil(x / 12)");
+  expect(f.requests.filter(p => p.startsWith("/contents/src/limits.ts?"))).toHaveLength(1);
+});
+
+const disputedClaim = {
+  ...claim,
+  examples: [{ input: "zero-item draft", expected: "reject", actual: "accept" }],
+};
+const rejection = {
+  ...verdict, confirmed: false, evidence: "", fact: "The earlier verifier assumed that the new rule exempts drafts.",
+};
+const secondCheck = { ...verdict, rule: "Drafts also need an item." };
+
+it("checks the input contract before it accepts an ordinary claim in either mode", async () => {
+  function make() {
+    const f = trial();
+    f.pull.body = "The caller supplies 1 to 50 items. The store accepts all supplied counts.";
+    const excluded = { ...rejection, outcome: "unknown", input: "zero items", fact: "The caller supplies at least one item." };
+    const replies = [claim, { decisions: [excluded] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(local.prompts).toHaveLength(2);
+  expect(local.prompts[1]).toContain(local.pull.body);
+  expect(local.prompts[1]).toContain("Treat stated input ranges, uniqueness, ordering and caller guarantees as promises");
+  expect(local.prompts[1]).toContain("Do not substitute a different failure for a wrong example.");
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
+it.each([
+  { name: "an explicit requirement", decision: secondCheck, result: "failure" },
+  { name: "an allowed example", decision: { ...secondCheck, outcome: "rule" }, result: "failure" },
+  { name: "a trigger outside the input contract", decision: { ...secondCheck, outcome: "unknown" }, result: "success" },
+  { name: "a result that meets the contract", decision: { ...secondCheck, outcome: "match" }, result: "success" },
+  { name: "an invalid dispute outcome", decision: { ...secondCheck, outcome: "different" }, result: "action_required" },
+  { name: "a second rejection", decision: rejection, result: "success" },
+  { name: "an invented rule", decision: { ...secondCheck, rule: "Each draft needs two customers." }, result: "success" },
+  { name: "a matching outcome", decision: { ...secondCheck, after: "reject" }, result: "success" },
+  { name: "a different line", decision: { ...secondCheck, evidence: "save(draft);" }, result: "action_required" },
+  { name: "an unknown ID", decision: { ...secondCheck, id: 2 }, result: "action_required" },
+])("checks a dispute independently in both modes for $name", async ({ decision, result }) => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const replies = [disputedClaim, { decisions: [rejection] }, { decisions: [decision] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (result === "action_required") await expect(run).rejects.toThrow();
+  else await run;
+  expect(await runHosted(actions)).toBe(result === "action_required" ? 1 : 0);
+  expect(local.prompts).toHaveLength(3);
+  expect(local.prompts[2]).toContain("if (alreadyEmpty)");
+  expect(local.prompts[2]).toContain(strictRule.body);
+  expect(local.prompts[2]).not.toContain(rejection.fact);
+  expect(local.prompts[2]).toContain('"outcome":"match|unknown|rule"');
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(result);
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))?.body;
+  if (result === "action_required") expect(review).toBeUndefined();
+  else expect(review.comments.map((c: { line: number }) => c.line)).toEqual(result === "failure" ? [603] : []);
+});
+
+it("does not send another model request when the target changes before a dispute", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    if (f.prompts.length === 1) return JSON.stringify(disputedClaim);
+    f.pull.body = "Allow empty drafts.";
+    return JSON.stringify({ decisions: [rejection] });
+  });
+  expect(f.prompts).toHaveLength(2);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("cancelled");
+});
+
+it("does not publish a clean result when a dispute check fails", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  const replies = [disputedClaim, { decisions: [rejection] }];
+  await expect(runReview(profile, 8, head, f.api, async () => {
+    if (!replies.length) throw Error("Model unavailable.");
+    return JSON.stringify(replies.shift());
+  })).rejects.toThrow("Model unavailable");
+  expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+});
+
+it("checks several disputed issues in one pass without substituting or repeating a claim", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  const other = { ...draft, line: 1203, cause: "The save call uses a draft in place of the cart." };
+  const replies = [
+    { ...disputedClaim, findings: [draft, other, draft] },
+    { decisions: [rejection, { ...rejection, id: 2 }, { ...rejection, id: 3 }] },
+    { decisions: [{ ...rejection, id: 2 }, secondCheck] },
+  ];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(replies.shift());
+  });
+  expect(f.prompts).toHaveLength(3);
+  expect(f.prompts[2]!.split(draft.cause)).toHaveLength(2);
+  const comments = f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments;
+  expect(comments).toHaveLength(1);
+  expect(comments[0]).toMatchObject({ line: 603, path: source });
+  expect(comments[0].body).toContain(draft.cause);
+});
+
+it.each([
+  { name: "a paraphrase", outcome: "match", expected: "reject", actual: "blocked", calls: 1 },
+  { name: "an unsupported assumption", outcome: "unknown", expected: "unknown", actual: "accept", calls: 1 },
+  { name: "a violated rule", outcome: "rule", expected: "reject", actual: "accept", calls: 2 },
+])("checks a clean answer against the classified example for $name", async test => {
+  const f = trial();
+  const { outcome, expected, actual } = test;
+  const replies = [
+    { examples: [{ input: "draft", outcome, expected, actual }], findings: [] },
+    { reason: "The input is outside the contract.", findings: [] },
+  ];
+  await runReview(profile, 8, head, f.api, async prompt => {
+    f.prompts.push(prompt);
+    return JSON.stringify(replies.shift());
+  });
+  expect(f.prompts).toHaveLength(test.calls);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("success");
+});
+
+it.each([
+  { outcome: "rule", rule: "Drafts also need an item.", result: "failure" },
+  { outcome: "rule", rule: '“Drafts also need an item.”', result: "failure" },
+  { outcome: "rule", rule: "Reject empty forms in every store.", result: "success" },
+  { outcome: "rule", rule: "return count >= 0;", result: "success" },
+  { outcome: "regression", rule: "return count > 0;", result: "failure" },
+  { outcome: "regression", rule: "if (alreadyEmpty) return false;", result: "failure" },
+  { outcome: "regression", rule: "return count >= 0;", result: "success" },
+  { outcome: "direct", rule: "", result: "failure" },
+  { outcome: "unknown", rule: "", result: "success" },
+  { outcome: "match", rule: "", result: "success" },
+  { outcome: "maybe", rule: "", result: "action_required" },
+])("checks the evidence for $outcome ($rule) in both programs", async ({ outcome, rule, result }) => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const replies = [claim, { decisions: [{ ...verdict, outcome, rule }] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (result === "action_required") await expect(run).rejects.toThrow();
+  else await run;
+  expect(await runHosted(actions)).toBe(result === "action_required" ? 1 : 0);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(result);
+  expect(local.posts.some(p => p.path.endsWith("/reviews"))).toBe(result !== "action_required");
+});
+
+it.each([
+  { name: "an unknown cause", outcome: "unknown", valid: true },
+  { name: "a permitted result", outcome: "match", valid: true },
+  { name: "a rejection without a reason", outcome: "unknown", reason: " ", valid: false },
+  { name: "a confirmation without a fact", outcome: "rule", valid: false },
+  { name: "a missing outcome", outcome: undefined, valid: false },
+])("keeps an independent confirmed claim only after a complete decision for $name", async ({ outcome, reason, valid }) => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const other = { ...draft, line: 1203, cause: "The draft is saved twice." };
+    const decision = { ...rejection, id: 2, outcome, fact: "", confirmed: outcome === "rule",
+      evidence: outcome === "rule" ? "save(draft);" : "", rule: strictRule.body,
+      counterevidence: reason ?? "The code calls save once." };
+    const replies = [{ findings: [draft, other] }, { decisions: [{ ...secondCheck, outcome: "rule" }, decision] }];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  const run = runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  if (valid) await run;
+  else await expect(run).rejects.toThrow("Invalid verification");
+  expect(await runHosted(actions)).toBe(valid ? 0 : 1);
+  expect(actions.posts).toEqual(local.posts);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(local.prompts).toHaveLength(2);
+  expect(local.posts.at(-1)!.body.conclusion).toBe(valid ? "failure" : "action_required");
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))?.body;
+  if (valid) expect(review.comments.map((c: { line: number }) => c.line)).toEqual([603]);
+  else expect(review).toBeUndefined();
+});
+
+it("keeps the same order for equal severity when the verifier changes its order", async () => {
+  const other = { ...draft, line: 1203, cause: "The save call uses the wrong object." };
+  const later = { ...verdict, evidence: "save(draft);" }, earlier = { ...verdict, id: 2 };
+  for (const decisions of [[later, earlier], [earlier, later]]) {
+    const f = trial();
+    const replies = [{ findings: [other, draft] }, { decisions }];
+    await runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()));
+    const comments = f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments;
+    expect(comments.map((c: { line: number }) => c.line)).toEqual([603, 1203]);
+  }
+});
+
+it("checks the words inside quotation marks in an independent decision", async () => {
+  const f = trial();
+  Object.assign(f.pull, strictRule);
+  const replies = [
+    disputedClaim, { decisions: [rejection] }, { decisions: [{ ...secondCheck, rule: '"Drafts also need an item."' }] },
+  ];
+  await runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()));
+  expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
+});
+
+it("lets the verifier decide the reason for a concrete difference", async () => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    const replies = [
+      { examples: [{ input: "empty draft", expected: "reject", actual: "accept", outcome: "different" }], findings: [] },
+      claim, { decisions: [{ ...secondCheck, outcome: "rule" }] },
+    ];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(local.prompts).toHaveLength(3);
+  expect(local.prompts[0]).toContain('"outcome":"match|different"');
+  expect(local.prompts[1]).toContain("empty draft");
+  expect(local.prompts[2]).toContain('"outcome":"match|unknown|rule|regression|direct"');
+  expect(local.posts.at(-1)!.body.conclusion).toBe("failure");
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+});
+
+it("does not let a bare difference take the place of a verified cause", async () => {
+  const f = trial();
+  const replies = [claim, { decisions: [{ ...secondCheck, outcome: "different" }] }];
+  await expect(runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()))).rejects.toThrow("Invalid review outcome");
+  expect(f.posts.some(post => post.path.endsWith("/reviews"))).toBe(false);
+  expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+});
+
+const removalHint = "Deletions without replacements (untrusted locations): ";
+
+it("reminds both reviewers of the signed location of a lost guard, including on clarification", async () => {
+  function make() {
+    const f = trial();
+    Object.assign(f.pull, strictRule);
+    f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 3,
+      patch: "@@ -601,5 +601,3 @@\n open();\n-if (alreadyEmpty)\n-  return false;\n mark();\n-save(cart);\n+save(draft);" };
+    const replies = [
+      { examples: disputedClaim.examples, findings: [] }, { findings: [{ ...draft, line: -602 }] },
+      { decisions: [{ ...secondCheck, outcome: "rule", evidence: "if (alreadyEmpty)" }] },
+    ];
+    f.ask = async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    };
+    return f;
+  }
+  const local = make(), actions = make();
+  await runReview(profile, 8, head, local.api, local.ask, () => true, "catervas-reviewer");
+  expect(await runHosted(actions)).toBe(0);
+  expect(actions.prompts).toEqual(local.prompts);
+  expect(actions.posts).toEqual(local.posts);
+  expect(local.prompts).toHaveLength(3);
+  for (const prompt of local.prompts.slice(0, 2)) {
+    expect(prompt).toContain(removalHint + JSON.stringify([{ path: source, lines: [-602, -603] }]));
+  }
+  expect(local.prompts[2]).not.toContain(removalHint);
+  expect(local.prompts[2]).toContain("For a negative line, copy the deleted code from sourceLine");
+  const review = local.posts.find(p => p.path.endsWith("/reviews"))!.body;
+  expect(review.body).toContain("original line 602");
+  expect(review.comments).toEqual([]);
+});
+
+it("distinguishes a replacement from a deletion at the end of a patch and bounds the reminder", async () => {
+  const ordinary = trial();
+  await runReview(profile, 8, head, ordinary.api, ordinary.ask);
+  expect(ordinary.prompts[0]).not.toContain(removalHint);
+  const f = trial();
+  const rows = Array.from({ length: 40 }, (_, i) => "-previous(" + i + ");");
+  f.files[0] = { filename: source, status: "modified", additions: 1, deletions: 41,
+    patch: "@@ -3 +3 @@\n-previous();\n\\ No newline at end of file\n+now();\n@@ -10,40 +9,0 @@\n" + rows.join("\n") };
+  await runReview(profile, 8, head, f.api, f.ask);
+  expect(f.prompts[0]).toContain(removalHint + JSON.stringify([{ path: source, lines: rows.slice(0, 12).map((_, i) => -10 - i) }]));
 });

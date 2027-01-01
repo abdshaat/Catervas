@@ -186,6 +186,19 @@ const efforts = new Map();
 const modes = new Map();
 let signedInWith = null;
 
+/** The model each conversation had right after it was opened or picked up, before any command. */
+const openedOn = new Map();
+
+/**
+ * As Claude Code's bridge does (claude-agent-acp 0.116.0, measured on 30 December 2026): a model in the settings of a
+ * conversation is the one that it opens on, and a name that is not listed is taken without a word.
+ */
+function openOnGivenModel(sessionId, params) {
+  const given = params._meta?.claudeCode?.options?.settings?.model;
+  if (typeof given === "string") models.set(sessionId, given);
+  openedOn.set(sessionId, models.get(sessionId) ?? startModel());
+}
+
 /** The model a new conversation starts on: the "default" entry. */
 function startModel() {
   return process.env.FAKE_NAMED_ONLY ? "small" : "default";
@@ -206,7 +219,22 @@ const SERVICE_KEYS = {
   openrouter: "FAKE_OPENROUTER_KEY",
   claude: "FAKE_LONG_SIGN_IN",
 };
-const service = Object.keys(SERVICE_KEYS).find((kind) => process.env[SERVICE_KEYS[kind]]);
+/**
+ * A variable as one conversation reads it. As Claude Code's bridge does (claude-agent-acp 0.116.0, measured on
+ * 31 December 2026): the variables in the settings of an opening hold for that conversation alone, before the
+ * program's own, and an opening without them leaves the conversation with the program's own again.
+ */
+function envOf(sessionId, name) {
+  const given = sessionMetas.get(sessionId)?.claudeCode?.options?.settings?.env;
+  return typeof given?.[name] === "string" ? given[name] : process.env[name];
+}
+/** The kind of the key that a conversation thinks with: one of its opening first, then one of the program's start. */
+function serviceOf(sessionId) {
+  const given = sessionMetas.get(sessionId)?.claudeCode?.options?.settings?.env ?? {};
+  return Object.keys(SERVICE_KEYS).find((kind) => typeof given[SERVICE_KEYS[kind]] === "string") ?? Object.keys(SERVICE_KEYS).find((kind) => process.env[SERVICE_KEYS[kind]]);
+}
+/** Where it calls the model of each kind: the address that Catervas gave it at its start. */
+const SERVICE_HOSTS = { anthropic: "FAKE_ANTHROPIC_HOST", openai: "FAKE_OPENAI_HOST", google: "FAKE_GOOGLE_HOST", claude: "FAKE_CLAUDE_HOST" };
 
 function configOptions(sessionId) {
   return [
@@ -956,12 +984,36 @@ async function runPrompt(sessionId, text) {
       return "end_turn";
     }
     case "env":
+      say(sessionId, envOf(sessionId, rest[0]) ?? "(unset)");
+      return "end_turn";
+    // "process-env NAME": the variable as the program itself was started with it, whatever this conversation was given.
+    case "process-env":
       say(sessionId, process.env[rest[0]] ?? "(unset)");
       return "end_turn";
     // "service": the kind of the key that it runs on.
     case "service":
-      say(sessionId, service ?? "(none)");
+      say(sessionId, serviceOf(sessionId) ?? "(none)");
       return "end_turn";
+    // "think [times]": calls its model, as a real program does for each step of a reply, at the address and with the
+    // key that this conversation has. The maker's answers are the reply. A 429 of the maker refuses the reply as a
+    // usage limit.
+    case "think": {
+      const service = serviceOf(sessionId);
+      const host = envOf(sessionId, SERVICE_HOSTS[service]);
+      if (!host) {
+        say(sessionId, "(no model address)");
+        return "end_turn";
+      }
+      for (let call = 0; call < (Number(rest[0]) || 1); call++) {
+        const answer = await fetch(`${host}/v1/messages`, { method: "POST", headers: { "x-api-key": envOf(sessionId, SERVICE_KEYS[service]), "content-type": "application/json" }, body: "{}" });
+        const words = await answer.text();
+        if (answer.status === 429) return { refused: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." };
+        // Any other refusal fails the reply with the maker's own words, as Claude Code's bridge passes them on.
+        if (!answer.ok) return { refused: `API Error: ${answer.status} ${words}` };
+        say(sessionId, words);
+      }
+      return "end_turn";
+    }
     case "home":
       say(sessionId, home);
       return "end_turn";
@@ -1249,6 +1301,14 @@ async function runPrompt(sessionId, text) {
     case "connectors":
       say(sessionId, JSON.stringify(connectors.get(sessionId) ?? []));
       return "end_turn";
+    case "pid":
+      // The number of this process, which stays the same for as long as the program is not started again.
+      say(sessionId, String(process.pid));
+      return "end_turn";
+    case "open-conversations":
+      // How many conversations the program holds open now, this one included.
+      say(sessionId, String(openSessions.size));
+      return "end_turn";
     case "system-prompt": {
       // What this conversation was given to add to the harness's own system prompt.
       const given = systemPrompts.get(sessionId);
@@ -1267,6 +1327,9 @@ async function runPrompt(sessionId, text) {
     case "deny-next-choice":
       denyNextChoice.add(sessionId);
       say(sessionId, "ready");
+      return "end_turn";
+    case "opened-on":
+      say(sessionId, openedOn.get(sessionId) ?? "unknown");
       return "end_turn";
     case "raw-model":
       say(sessionId, models.get(sessionId) ?? startModel());
@@ -1430,6 +1493,8 @@ async function runPrompt(sessionId, text) {
       });
       say(sessionId, "You've hit your 5-hour limit · resets 2am (America/New_York)");
       while (!cancelled.has(sessionId)) await sleep(20);
+      // "limit-hit <ms>": the turn takes that long to end after its cancel, as a real program that still stops its tools.
+      await sleep(Number(rest[0]) || 0);
       return "cancelled";
     }
     // The 5-hour limit is used up, but the account pays for extra usage, so the turn goes on.
@@ -1544,10 +1609,14 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "storage_unavailable" } } });
         return;
       }
+      // A file named "slow-open" makes it a program that takes that many milliseconds to open a conversation.
+      const slowOpen = path.join(fakeHome, "slow-open");
+      if (fs.existsSync(slowOpen)) await sleep(Number.parseInt(fs.readFileSync(slowOpen, "utf8"), 10) || 0);
       const sessionId = `fake-session-${Date.now().toString(36)}-${process.pid}-${nextSession++}`;
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
       sessionMetas.set(sessionId, params._meta);
+      openOnGivenModel(sessionId, params);
       openSessions.add(sessionId);
       fs.mkdirSync(sessionsDir, { recursive: true });
       fs.writeFileSync(sessionFile(sessionId), "");
@@ -1563,9 +1632,17 @@ async function handle(message) {
         send({ id, error: { code: -32002, message: "There is no such conversation to pick up." } });
         return;
       }
-      connectors.set(sessionId, params.mcpServers ?? []);
-      systemPrompts.set(sessionId, params.systemPrompt);
-      sessionMetas.set(sessionId, params._meta);
+      // A file named "keeps-servers-while-open" makes it a program that gives a conversation its connectors only when
+      // the conversation opens: a load of one that is open changes none of them (Codex, measured on 30 December 2026).
+      if (!(openSessions.has(sessionId) && fs.existsSync(path.join(fakeHome, "keeps-servers-while-open")))) {
+        connectors.set(sessionId, params.mcpServers ?? []);
+        systemPrompts.set(sessionId, params.systemPrompt);
+        sessionMetas.set(sessionId, params._meta);
+      }
+      // A file named "resets-on-load" makes it a program that picks a conversation up on its own model, effort and mode,
+      // whatever the conversation had before (Codex, and Claude Code for the effort).
+      if (fs.existsSync(path.join(fakeHome, "resets-on-load"))) for (const kept of [models, efforts, modes]) kept.delete(sessionId);
+      openOnGivenModel(sessionId, params);
       openSessions.add(sessionId);
       listCommands(sessionId);
       // A real harness plays the whole conversation back while it loads it.

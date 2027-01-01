@@ -1,3 +1,8 @@
+---
+title: "Give agents a Claude plan, a ChatGPT plan or an API key"
+description: How to add your own Claude plan, ChatGPT plan or API key to one agent, how the Model center keeps it apart, and what happens at a limit.
+---
+
 # Giving agents an AI model
 
 Each agent needs an AI model to think with, such as Claude or GPT. Catervas provides no AI model and no account for one. You bring your own keys and plans, and you pay their makers directly.
@@ -68,7 +73,7 @@ The list **Order** says which key the agent uses. Number 1, with the yellow badg
 
 **At a limit** says what happens when a maker refuses a reply because a key reached a limit, such as a rate limit or a used-up credit:
 
-- **Next in order**: the agent starts again on the next key that its program can use, and sends your message again in the same conversation.
+- **Next in order**: the agent moves to the next key that its program can use, and sends your message again in the same conversation. A Claude Code agent and a Gemini agent usually do not start again for this move, and their other conversations go on. A Codex agent starts again on its next ChatGPT plan.
 - **Stop**: the agent waits. The conversation says which key reached its limit.
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
@@ -95,7 +100,7 @@ The list **Model**, under the message box, holds the models that the agent's pro
 
 ### Which program can use which kind
 
-Codex can use a ChatGPT plan. Claude Code can use your Claude plan and Anthropic keys, but not a ChatGPT plan, because Claude Code talks only to Anthropic. For a fallback after a Claude subscription, add an Anthropic key. A change reaches a running agent at its next start, or at its next limit.
+Codex can use a ChatGPT plan. Claude Code can use your Claude plan and Anthropic keys, but not a ChatGPT plan, because Claude Code talks only to Anthropic. For a fallback after a Claude subscription, add an Anthropic key. A new key that stands before the key in use, and a change of the order, reach a running agent before its next message, at a moment when it writes no reply and no command of it runs in the background. A key that stands after the key in use waits for the next limit.
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
 
@@ -104,7 +109,7 @@ No agent holds a real API key from the Model center. An agent gets only a stand-
 - **A sign-in to Claude**: Claude Code keeps it in the agent's own folder on your computer, and Catervas does not read it. A command that the agent runs can read that folder.
 - **A ChatGPT plan**: the agent holds the plan's current pass, which ends after a short time, but never the sign-in that renews it.
 
-An agent starts on one kind, such as an API key or a ChatGPT plan, and it stays on that kind until it starts again. If only keys of other kinds are left, the chat says so. Then the agent changes kind the next time it starts.
+A Claude Code agent changes between its own sign-in to Claude, an API key and a pasted token while it runs. A conversation takes the change with its next message, and a reply that the agent writes at that moment ends with the key that it began with. A conversation with a command in the background keeps its key until the command ends. If a limit refuses a reply in such a conversation, the agent starts again, because that conversation cannot take the next key in another way. The agent also starts again after a new sign-in to Claude. An agent of each program starts again when Catervas continues a paused conversation after a limit with another key. A Codex agent changes to another ChatGPT plan when it starts again.
 
 ## Connect a new agent to a model
 
@@ -138,7 +143,7 @@ Gemini uses [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp
 
 Choose a Gemini model in each thread. The choices depend on your key. If the program lacks support for API keys over ACP, update Antigravity CLI.
 
-To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Remove the old key and restart the agent.
+To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Then remove the old key. The agent takes the new key at once, and you do not need to restart it. A reply that the agent writes at that moment goes on with the new key when both keys are of the same kind, for example two Anthropic API keys. If the next key is of another kind, that reply ends with an error. Then send your message again. A conversation with a command in the background cannot take a key of another kind until that command ends, and its replies end with the same error until then. To use it sooner, restart the agent. If no key is left, add one first.
 
 ## A sign-in to Claude
 

@@ -10,6 +10,9 @@ import { icon } from "./icons";
 const repo = "https://github.com/abdshaat/Catervas";
 const site = "https://docs.catervas.com";
 
+/** Pages that only point to their new place. Old links still open them. */
+const MOVED = ["guide/pages"];
+
 // The sidebar, grouped by what a reader wants to do, as Linear's docs are. It also gives the order of
 // llms.txt and llms-full.txt, which buildEnd writes below.
 const SIDEBAR = [
@@ -108,12 +111,20 @@ function writeAgentFiles(srcDir: string, outDir: string): void {
   const index: string[] = [
     "# Catervas docs",
     "",
-    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files, and nothing from one project reaches another. An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Gemini needs a Gemini API key and runs outside Docker. Catervas provides no AI model: people bring their own key or plan, keep it in the agent's own Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. The agents keep each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
+    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files. These workspaces are not a sandbox: an agent that runs outside Docker can read other files of the person's user account. An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Gemini needs a Gemini API key and runs outside Docker. Catervas provides no AI model: people bring their own key or plan, keep it in the agent's own Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. The agents keep each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
     "",
     `Every page below is Markdown. The same pages as web pages are at the same addresses without .md. All pages in one file: ${site}/llms-full.txt. The product and the company: https://catervas.com/llms.txt. Source code: ${repo}.`,
     "",
   ];
   const full: string[] = [`# Catervas docs: every page\n\nSource: ${site}. Index: ${site}/llms.txt.\n`];
+  // Search engines and AI assistants tell the pages apart by their descriptions, so each page needs one of its own.
+  const seen = new Map<string, string>();
+  for (const name of fs.readdirSync(path.join(srcDir, "guide")).filter((each) => each.endsWith(".md")).sort()) {
+    const written = fs.readFileSync(path.join(srcDir, "guide", name), "utf8").match(/^---\n([\s\S]*?)\n---\n/)?.[1].match(/^description:\s*(.+)$/m)?.[1].trim();
+    if (!written) throw new Error(`site/guide/${name} has no description at its top`);
+    if (seen.has(written)) throw new Error(`site/guide/${name} has the same description as ${seen.get(written)}`);
+    seen.set(written, name);
+  }
   for (const group of SIDEBAR) {
     index.push(`## ${group.text}`, "");
     for (const item of group.items) {
@@ -135,7 +146,7 @@ export default defineConfig({
   title: "Catervas",
   titleTemplate: ":title · Catervas",
   description:
-    "Catervas gives every project you work on its own workspace, with its own AI agent. Nothing from one project reaches another.",
+    "Catervas gives every project you work on its own workspace, with its own AI agent, GitHub account, skills and files.",
   lang: "en",
   cleanUrls: true,
   // site/README.md is for people working on the site, not a page of it.
@@ -144,7 +155,8 @@ export default defineConfig({
   // Light or dark follows the visitor's computer, as the dashboard's "Match my
   // computer" does; the switch in the top bar still changes it.
   appearance: true,
-  sitemap: { hostname: site },
+  // A page that only says where its subject went stays out of the list for search engines.
+  sitemap: { hostname: site, transformItems: (items) => items.filter((item) => !MOVED.includes(item.url)) },
   buildEnd: (config) => writeAgentFiles(config.srcDir, config.outDir),
   // Each page names its one address, without .html, as cleanUrls serves it, so that search engines and
   // AI assistants count /guide/threads and /guide/threads.html as one page.
@@ -152,6 +164,7 @@ export default defineConfig({
     const address = `${site}/${pageData.relativePath}`.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
     pageData.frontmatter.head ??= [];
     pageData.frontmatter.head.push(["link", { rel: "canonical", href: address }]);
+    if (MOVED.includes(pageData.relativePath.replace(/\.md$/, ""))) pageData.frontmatter.head.push(["meta", { name: "robots", content: "noindex" }]);
   },
 
   head: [
@@ -167,7 +180,7 @@ export default defineConfig({
       {
         property: "og:description",
         content:
-          "Catervas gives every project you work on its own workspace, with its own AI agent. Nothing from one project reaches another. Catervas provides no AI model: you bring your own account or key.",
+          "Catervas gives every project you work on its own workspace, with its own AI agent, GitHub account, skills and files. Catervas provides no AI model: you bring your own account or key.",
       },
     ],
   ],

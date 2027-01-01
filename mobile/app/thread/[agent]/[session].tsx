@@ -8,6 +8,7 @@ import { afterFailedSend, buildTranscript, type ChatItem } from "../../../../pac
 import { nowLine, stepLine } from "../../../../packages/web/src/phoneSteps";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
+import { ArtifactCard } from "../../../src/Artifacts";
 import { Approval, AskCard, Questions } from "../../../src/Asked";
 import { Icon, type IconName } from "../../../src/drawings";
 import { Markdown } from "../../../src/MarkdownText";
@@ -204,7 +205,7 @@ function Line({ children, icon, bad }: { children: ReactNode; icon?: IconName; b
   );
 }
 
-/** Something the agent made or changed. The phone names it, and the computer opens it. */
+/** A file, or something in another service. The phone names it, and the computer opens it. */
 function Made({ title, detail }: { title: string; detail: string }) {
   const colours = useColours();
   return (
@@ -354,7 +355,7 @@ const Item = memo(function Item({ item }: { item: Shown }) {
     case "file":
       return <Made title={item.name} detail="A file. Open it on your computer." />;
     case "item":
-      return <Made title={item.name} detail={`${item.made ? "Made" : "Changed"} in the workspace`} />;
+      return <ArtifactCard item={item} />;
     case "outside":
       return <Made title={item.link.title || item.link.url} detail="Changed outside Catervas" />;
     default:

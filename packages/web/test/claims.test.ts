@@ -4,10 +4,10 @@ import { buildTranscript } from "../src/chatLogic.js";
 import { subagentsOf } from "../src/subagents.js";
 
 /*
- * A reply can say that work was done that never happened (user test with a small model, 29 December 2026): "v20.19.0"
- * without a command, a file that nobody made, "the reviewer found no issues" while the agent reviewer had no work.
- * Catervas knows the steps, so it says what they were in one line under the reply. Each line is true by itself, also
- * where the agent meant something else.
+ * A reply can say that work was done that never happened (user test with a small model, 29 December 2026): a plan "in
+ * Artifacts" that nobody put there, "the reviewer found no issues" while the agent reviewer had no work. Catervas knows
+ * the steps, so it says so in one line under the reply. Each line is true by itself, also where the agent meant
+ * something else.
  */
 
 const at = (events: AgentEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 0, event }));
@@ -30,67 +30,32 @@ const turn = (asked: string, said: string, ...steps: AgentEvent[]): AgentEvent[]
   { type: "turn.end", reason: "done" },
 ];
 
-const NO_STEP = "The agent used no tool in this reply: it ran no command, and it opened or changed no file.";
-const ONLY_READ = "The agent only read in this reply: it ran no command, and it changed no file.";
-const EARLIER = "The agent used no tool in this reply. What it says was done comes from earlier in the thread, or was not done.";
-
 describe("a reply that says that something was done", () => {
+  // A line such as "The agent ran no command and changed no file" also stood below correct replies, so it left (30 December 2026).
   it.each([
-    ["Run `node --version` and tell me the answer.", "The version is v20.19.0."],
-    ["Please run node --version", "v20.19.0"],
-    ["Write the plan of the shop.", "I have created the file `plan.md` with the plan."],
-    ["Fix the login", "Done! I fixed the bug in `login.js`. All tests pass."],
-    ["Write the plan", "The document has been saved in the workspace."],
-  ])("says that it used no tool: %s", (asked, said) => {
-    expect(lines(turn(asked, said))).toEqual([NO_STEP]);
-  });
-
-  it.each([
-    ["What is a closure?", "A closure keeps the variables of its function."],
-    ["Write a haiku about the sea", "Waves run to the shore. I made it calm on purpose."],
-    ["Run me through the plan", "First comes the login, then the shop."],
-    ["How do I release?", "If the tests pass, you can merge. The file should be created first."],
-    ["Fix it", "Which file do you mean? I can change login.js when you say yes."],
-    ["Thanks!", "You are welcome."],
-    ["/compact", "I compacted the file `history`."],
-  ])("says nothing of words alone: %s", (asked, said) => {
-    expect(lines(turn(asked, said))).toEqual([]);
-  });
-
-  it("says nothing when a step did it", () => {
-    expect(lines(turn("Run node --version", "v24.1.0", ...step("node --version", "execute")))).toEqual([]);
-    expect(lines(turn("Write it", "I created the file `plan.md`.", ...step("Write plan.md", "edit")))).toEqual([]);
-    expect(lines(turn("Write it", "I created the page Plan.", ...step("notion: create_page")))).toEqual([]);
-  });
-
-  it("says that it only read when nothing else happened", () => {
-    expect(lines(turn("Fix the login", "I fixed the bug in `login.js`.", ...step("Read login.js", "read"), ...step("ToolSearch")))).toEqual([ONLY_READ]);
-    expect(lines(turn("Is the login right?", "I read `login.js`, and it is correct.", ...step("Read login.js", "read")))).toEqual([]);
-  });
-
-  it("does not take the notes that Catervas keeps for work", () => {
-    const quiet = "The agent ran no command and changed no file in this reply.";
-    expect(lines(turn("Fix the login", "I fixed the bug in `login.js`.", ...step("catervas-workspace: add_request"), ...step("Read login.js", "read"), ...step("catervas-workspace: settle_request")))).toEqual([quiet]);
-    // The words of another agent count as the words that were asked. Those of Catervas do not.
-    const handed = "ada, another agent of this workspace, hands you this work with hand_to_agent. Catervas recorded it as this thread's request.\n\nRun the tests.\n\nDo it, and settle the request with settle_request and its result when it is finished.";
-    expect(lines(turn(handed, "All tests pass."))).toEqual([NO_STEP]);
-  });
-
-  it("does not doubt an answer about earlier work, and says where another claim can come from", () => {
-    const before = turn("Fix the login", "I fixed the bug in `login.js`.", ...step("Edit login.js", "edit"));
-    expect(lines([...before, ...turn("What did you change?", "I changed the file `login.js`.")])).toEqual([]);
-    expect(lines([...before, ...turn("Now add a test", "I added the test in `login.test.js`.")])).toEqual([EARLIER]);
+    ["Run `node --version` and tell me the answer.", "The version is v20.19.0.", []],
+    ["Fix the login", "Done! I fixed the bug in `login.js`. All tests pass.", []],
+    ["Write the plan", "The document has been saved in the workspace.", []],
+    ["Fix the login", "I fixed the bug in `login.js`.", step("Read login.js", "read")],
+    ["Fix the login", "I fixed the bug in `login.js`.", step("catervas-workspace: add_request")],
+    ["Write it", "I created the file `plan.md`.", step("Write plan.md", "edit")],
+  ])("gets no line about commands and files: %s %s", (asked, said, steps) => {
+    expect(lines(turn(asked, said, ...steps))).toEqual([]);
+    const before = turn("Add a page", "I added the page `shop.md`.", ...step("Write shop.md", "edit"));
+    expect(lines([...before, ...turn(asked, said, ...steps)])).toEqual([]);
   });
 
   it("adds nothing to a line that says already what did not happen", () => {
-    expect(lines(turn("Make the job", "I created the job in the file `job.md`.", ...step("catervas-workspace: create_job", "other", "failed", "No End.")))).toEqual(["Not done: the job was not saved. Catervas answered: “No End.”"]);
+    expect(lines(turn("Make the job", "I created the job and saved its plan in Artifacts.", ...step("catervas-workspace: create_job", "other", "failed", "No End.")))).toEqual(["Not done: the job was not saved. Catervas answered: “No End.”"]);
   });
 
   it("says nothing while it works, after a stop, or where the person did not ask", () => {
-    const whole = turn("Run node --version", "v20.19.0");
+    const saved = "I saved the plan in Artifacts.";
+    const whole = turn("Write a plan", saved);
+    expect(lines(whole)).toEqual(["No artifact was made or changed in this reply."]);
     expect(lines(whole.slice(0, -1))).toEqual([]);
     expect(lines([...whole.slice(0, -1), { type: "turn.end", reason: "cancelled" }])).toEqual(["Stopped."]);
-    expect(lines(turn("From Catervas:\n\nRun the tests.", "I ran the tests in `test/`."))).toEqual([]);
+    expect(lines(turn("From Catervas:\n\nWrite a plan.", saved))).toEqual([]);
   });
 
   it("says that nothing reached Artifacts", () => {

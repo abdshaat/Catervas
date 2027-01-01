@@ -4,6 +4,8 @@ import type { PhoneWaiting } from "@catervas/remote";
 import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
 import { answeredWords, askedSteps, didNotWork, saidWords, sentLine, stepsWords, waitsFor, withSteps, type Shown, type ToolItem } from "../phoneWords";
+import { kindSymbol } from "../phoneArtifacts";
+import { ArtifactCard } from "./artifacts";
 import { Approval, AskCard, Questions } from "./asked";
 import { fits, giveBack, hasKeyboard, MessageBox, useDraft } from "./composer";
 import { useAway, useDeskOf, useShared } from "./context";
@@ -25,6 +27,8 @@ const NEAR_TOP = 600;
 const ASK_ROOM = 12;
 /** How much of a card must show before the person knows that it is there. */
 const ASK_SEEN = 60;
+/** How much of the card of an artifact must show before the person knows that it is there. */
+const WORK_SEEN = 40;
 /** The room above the message that the person just sent. */
 const TURN_ROOM = 14;
 /** How long the way to that message takes. */
@@ -107,7 +111,13 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
 
-  const { scroller, content, room, below, toEnd, toAsk, toSent } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), works, () => desk.earlier(agentId, session));
+  const { scroller, content, room, below, unseen, toEnd, toAsk, toWork, toSent } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), works, () => desk.earlier(agentId, session));
+
+  /** The artifacts of the newest reply whose cards are still out of sight below. */
+  const unseenWork = useMemo(() => {
+    const ids = unseen.split(" ");
+    return shown.flatMap((item) => (item.kind === "item" && ids.includes(item.itemId) ? [item] : [])).filter((item, at, all) => all.findLastIndex((each) => each.itemId === item.itemId) === at);
+  }, [shown, unseen]);
 
   const send = async (words: string, withFiles: boolean) => {
     if (sending) return;
@@ -196,6 +206,13 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
           </div>
           <div ref={room} aria-hidden />
         </div>
+        {below !== "ask" && unseenWork.length > 0 && (
+          <button type="button" className="d-unseen" onClick={() => (unseenWork.length === 1 ? push({ at: "artifact", id: unseenWork[0]!.itemId, group: unseenWork[0]!.groupId }) : toWork())}>
+            <Icon name={kindSymbol(unseenWork.length === 1 ? unseenWork[0]!.itemKind : "page")} size={18} />
+            <span>{unseenWork.length === 1 ? unseenWork[0]!.name : `${unseenWork.length} artifacts`}</span>
+            <Icon name={unseenWork.length === 1 ? "next" : "down"} size={18} />
+          </button>
+        )}
         {below && (
           <button type="button" className="d-newest" aria-label={below === "ask" ? "Go to what waits on you" : "Go to the newest message"} onClick={() => (below === "ask" ? toAsk() : toEnd())}>
             <Icon name="down" />
@@ -226,6 +243,8 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   /** What the thread holds on to: its end, the beginning of the first card, the turn that runs, or the place where the person reads. */
   const stays = useRef<"end" | "ask" | "turn" | null>("end");
   const [below, setBelow] = useState<"ask" | "newest" | null>(null);
+  /** The ids of the artifacts that the newest reply made and whose cards are out of sight below. */
+  const [unseen, setUnseen] = useState("");
   const ask = useRef(earlier);
   ask.current = earlier;
   const before = useRef({ first, height: 0 });
@@ -242,6 +261,12 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   const cardAt = () => {
     const card = content.current?.querySelector(".d-ask");
     return card ? card.getBoundingClientRect().top - field!.getBoundingClientRect().top : null;
+  };
+  /** The cards of artifacts under the person's newest message that are not in sight yet. */
+  const workBelow = () => {
+    const parts = [...content.current!.children];
+    const end = field!.getBoundingClientRect().bottom - WORK_SEEN;
+    return parts.slice(parts.findLastIndex((each) => each.matches(".d-mine")) + 1).filter((each): each is HTMLElement => each instanceof HTMLElement && each.dataset.artifact !== undefined && each.getBoundingClientRect().top > end);
   };
   /** Gives the turn the empty room that it needs, so that its message can stand at the top. Tells where the turn stands. */
   const makeRoom = () => {
@@ -316,6 +341,14 @@ function useReading(key: string, first: number | undefined, asks: string, works:
     glide(rest());
   };
 
+  const toWork = () => {
+    const first = field && workBelow()[0];
+    if (!field || !first) return;
+    glidesUntil.current = 0;
+    stays.current = null;
+    glide(Math.min(field.scrollHeight - field.clientHeight, topIn(first) - field.clientHeight * 0.4));
+  };
+
   useLayoutEffect(() => {
     if (!field) return;
     const grew = field.scrollHeight - before.current.height;
@@ -356,6 +389,7 @@ function useReading(key: string, first: number | undefined, asks: string, works:
       if ((stays.current !== "turn" && stays.current !== "ask") || (Date.now() > glidesUntil.current && Math.abs(field.scrollTop - putAt.current) > 4)) stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
       saw.current = { height: field.clientHeight, end: left <= 1 };
       setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > MORE_BELOW && card === null ? "newest" : null);
+      setUnseen(workBelow().map((each) => each.dataset.artifact).join(" "));
       if (field.scrollTop < NEAR_TOP) ask.current();
     };
     const sizes = new ResizeObserver(() => {
@@ -380,7 +414,7 @@ function useReading(key: string, first: number | undefined, asks: string, works:
       field.removeEventListener("scroll", look);
     };
   }, [key, field]);
-  return { scroller, content, room, below, toEnd, toAsk, toSent };
+  return { scroller, content, room, below, unseen, toEnd, toAsk, toWork, toSent };
 }
 
 /** What the agent does at this moment, and for how long it works. Its Cato is awake meanwhile. */
@@ -421,24 +455,16 @@ const Line = ({ children, icon, bad }: { children: ReactNode; icon?: SymbolName;
   </p>
 );
 
-/** Something the agent made or changed. An artifact opens here, and a file on the computer. */
-function Made({ title, detail, onPress }: { title: string; detail: string; onPress?: () => void }) {
-  const inside = (
-    <>
+/** Something that the agent changed in another service. */
+function Made({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className="d-made">
       <Icon name="file" />
       <span>
         <strong>{title}</strong>
         <small>{detail}</small>
       </span>
-      {onPress && <Icon name="next" size={18} />}
-    </>
-  );
-  return onPress ? (
-    <button type="button" className="d-made" onClick={onPress}>
-      {inside}
-    </button>
-  ) : (
-    <div className="d-made">{inside}</div>
+    </div>
   );
 }
 
@@ -666,9 +692,7 @@ const same = (before: Shown | TurnEnd, after: Shown | TurnEnd): boolean =>
 
 const Item = memo(
   function Item({ item }: { item: Shown | TurnEnd }) {
-    const desk = useDeskOf();
     const { agentId, session } = useContext(Here);
-    const older = useDesk(desk, (state) => state.older);
     switch (item.kind) {
       case "user":
         if (item.fromCatervas || item.automatic) return <Line>{sentLine(item.fromCatervas)}</Line>;
@@ -717,7 +741,7 @@ const Item = memo(
       case "file":
         return <GivenFile groupId={item.groupId} fileId={item.fileId} name={item.name} bytes={item.bytes} note={item.note} />;
       case "item":
-        return <Made title={item.name} detail={item.shown ? "In the workspace" : `${item.made ? "Made" : "Changed"} in the workspace`} {...(!older && { onPress: () => push({ at: "artifact", id: item.itemId }) })} />;
+        return <ArtifactCard item={item} />;
       case "outside":
         return <Made title={item.link.title || item.link.url} detail="Changed outside Catervas" />;
       default:

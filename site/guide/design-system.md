@@ -1,3 +1,8 @@
+---
+title: "Design systems: one look and voice for each project"
+description: How to keep the colours, text styles, components, screens and voice of a project in one place that you and its agent both read and change.
+---
+
 # Design systems
 
 A design system keeps the look and the voice of a project in one place: its colours, text styles, spacing, corners, shadows, lines, components, animations, whole screens, the way it talks to its users, and its logos and pictures. You and the workspace's agent both read and change it. Each workspace has its own design systems, so the design of one client never shows in another client's workspace.

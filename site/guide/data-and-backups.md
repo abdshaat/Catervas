@@ -1,3 +1,7 @@
+---
+description: Where Catervas keeps your agents, chats and sign-ins, what leaves your computer, and how to back up, restore, export or delete your data.
+---
+
 # Your data and backups
 
 ## Where Catervas keeps things

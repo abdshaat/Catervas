@@ -3,7 +3,8 @@ import type { BrowserAccess, Session } from "./browser";
 import { SharedContext, useSpaces, type Shared } from "./context";
 import { Desk, forgetChoices, useDesk } from "./desk";
 import { Find, NewThread } from "./home";
-import { AgentPage, Artifact, Artifacts, Devices, Schedule, Settled, WaitingOnYou } from "./places";
+import { Artifact, Artifacts } from "./artifacts";
+import { AgentPage, Devices, Schedule, Settled, WaitingOnYou } from "./places";
 import { addressOf, keepTop, topOf, usePlace, type Route } from "./route";
 import { Shell } from "./shell";
 import { Sidebar } from "./side";
@@ -108,7 +109,7 @@ function screenOf(route: Route) {
     case "artifacts":
       return <Artifacts />;
     case "artifact":
-      return <Artifact id={route.id} />;
+      return <Artifact id={route.id} from={route.group} />;
     case "schedule":
       return <Schedule />;
     case "devices":
